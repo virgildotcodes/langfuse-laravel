@@ -34,7 +34,7 @@ readonly class PromptFactory
     }
 
     /**
-     * @param array<int, array<string, string>> $messages
+     * @param array<int, array<string, mixed>> $messages
      */
     public static function fallbackChat(string $name, array $messages): PromptInterface
     {
@@ -86,7 +86,7 @@ readonly class PromptFactory
         /** @var int $version */
         $version = $data['version'] ?? 1;
 
-        /** @var array<int, array<string, string>> $messages */
+        /** @var array<int, array<string, mixed>> $messages */
         $messages = $data['prompt'] ?? [];
 
         /** @var array<string, mixed> $config */

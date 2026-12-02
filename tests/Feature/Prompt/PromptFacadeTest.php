@@ -68,3 +68,37 @@ it('uses fallback when api fails via facade', function () {
     expect($prompt->isFallback())->toBeTrue()
         ->and($prompt->compile(['var' => 'value']))->toBe('Fallback value');
 });
+
+it('compiles a chat prompt whose messages carry non-string fields', function () {
+    Http::fake([
+        'test.langfuse.com/api/public/v2/prompts/*' => Http::response([
+            'name' => 'greeter',
+            'version' => 2,
+            'type' => 'chat',
+            'prompt' => [
+                ['role' => 'user', 'content' => 'Hi {{name}}', 'type' => null],
+            ],
+        ]),
+    ]);
+
+    $prompt = LangfuseFacade::prompt('greeter');
+
+    expect($prompt->compile(['name' => 'Ada']))->toBe([
+        ['role' => 'user', 'content' => 'Hi Ada', 'type' => null],
+    ]);
+});
+
+it('compiles a fallback chat prompt whose messages carry non-string fields', function () {
+    Http::fake([
+        'test.langfuse.com/api/public/v2/prompts/*' => Http::response('Error', 500),
+    ]);
+
+    $prompt = LangfuseFacade::prompt('greeter', fallback: [
+        ['role' => 'user', 'content' => 'Hi {{name}}', 'type' => null, 'tags' => ['{{name}}']],
+    ]);
+
+    expect($prompt->isFallback())->toBeTrue()
+        ->and($prompt->compile(['name' => 'Ada']))->toBe([
+            ['role' => 'user', 'content' => 'Hi Ada', 'type' => null, 'tags' => ['{{name}}']],
+        ]);
+});

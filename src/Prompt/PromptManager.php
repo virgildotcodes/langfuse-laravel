@@ -19,7 +19,7 @@ class PromptManager
     ) {}
 
     /**
-     * @param string|array<int, array<string, string>>|null $fallback
+     * @param string|array<int, array<string, mixed>>|null $fallback
      */
     public function get(
         string $name,
@@ -70,7 +70,7 @@ class PromptManager
     }
 
     /**
-     * @param string|array<int, array<string, string>>|null $fallback
+     * @param string|array<int, array<string, mixed>>|null $fallback
      */
     private function resolveStaleOrFallback(
         string $cacheKey,
@@ -101,7 +101,7 @@ class PromptManager
     }
 
     /**
-     * @param string|array<int, array<string, string>> $fallback
+     * @param string|array<int, array<string, mixed>> $fallback
      */
     private function buildFallback(string $name, string|array $fallback): PromptInterface
     {

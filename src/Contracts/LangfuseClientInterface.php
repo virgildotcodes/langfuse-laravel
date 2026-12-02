@@ -93,7 +93,7 @@ interface LangfuseClientInterface
     public function isEnabled(): bool;
 
     /**
-     * @param string|array<int, array<string, string>>|null $fallback
+     * @param string|array<int, array<string, mixed>>|null $fallback
      */
     public function prompt(
         string $name,

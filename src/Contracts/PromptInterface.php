@@ -24,7 +24,7 @@ interface PromptInterface
 
     /**
      * @param array<string, string> $variables
-     * @return string|array<int, array<string, string>>
+     * @return string|array<int, array<string, mixed>>
      */
     public function compile(array $variables = []): string|array;
 
