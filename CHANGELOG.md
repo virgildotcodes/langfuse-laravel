@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Forked from axyr/laravel-langfuse 0.4.0 as virgildotcodes/langfuse-laravel; namespace is now `VirgilDotCodes\Langfuse`.
 
+### Changed
+
+- Requires PHP 8.3 or newer (PHP 8.2 reaches end of life on 2026-12-31). CI tests PHP 8.3, 8.4 and 8.5 against Laravel 12 and 13 at the lowest and the latest dependency versions.
+
 ## [0.4.0] - 2026-09-10
 
 Langfuse v4. Tracing moves to the OpenTelemetry endpoint and the read APIs move to

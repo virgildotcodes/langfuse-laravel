@@ -3,7 +3,7 @@
     "description": "Langfuse SDK for Laravel",
     "type": "library",
     "require": {
-        "php": "^8.2",
+        "php": "^8.3",
         "illuminate/contracts": "^12.0|^13.0",
         "illuminate/http": "^12.0|^13.0",
         "illuminate/support": "^12.0|^13.0"
@@ -37,7 +37,7 @@
     "scripts": {
         "test": "pest",
         "test:arch": "pest --filter=arch",
-        "analyse": "phpstan analyse",
+        "analyse": "phpstan analyse --memory-limit=1G",
         "format": "pint",
         "format:test": "pint --test",
         "complexity": "php -d error_reporting='E_ALL & ~E_DEPRECATED' vendor/bin/phpmd src text phpmd.xml",
@@ -54,7 +54,7 @@
             "@install-hooks"
         ],
         "install-hooks": [
-            "bash -c 'if [ -d .git ]; then git config core.hooksPath .githooks && echo \"Pre-commit hook configured (core.hooksPath=.githooks)\"; fi'"
+            "bash -c 'if [ \"$(git rev-parse --show-toplevel 2>/dev/null)\" = \"$(pwd -P)\" ]; then git config core.hooksPath .githooks && echo \"Pre-commit hook configured (core.hooksPath=.githooks)\"; fi'"
         ]
     },
     "config": {
