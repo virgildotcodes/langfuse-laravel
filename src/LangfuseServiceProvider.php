@@ -175,7 +175,7 @@ class LangfuseServiceProvider extends ServiceProvider
         /** @var LangfuseConfig $config */
         $config = $this->app->make(LangfuseConfig::class);
 
-        if (! $config->shouldEnablePrism()) {
+        if (! $config->prismEnabled) {
             return;
         }
 

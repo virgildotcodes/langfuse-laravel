@@ -12,8 +12,6 @@ Auto-instrumentation for [Prism](https://github.com/prism-php/prism) LLM calls. 
 LANGFUSE_PRISM_ENABLED=true
 ```
 
-**Note:** Prism is automatically enabled when you enable [Laravel AI integration](laravel-ai.md), since Laravel AI uses Prism under the hood.
-
 ## What gets traced
 
 The SDK wraps Prism's provider layer. Every `text()`, `structured()`, and `stream()` call automatically creates a trace and generation - including model parameters, token usage, and error tracking.

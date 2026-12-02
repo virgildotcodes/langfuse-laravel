@@ -32,7 +32,7 @@ it('wraps PrismManager when enabled', function () {
     expect($manager)->toBeInstanceOf(TracingPrismManager::class);
 });
 
-it('wraps PrismManager when Laravel AI is enabled', function () {
+it('does not wrap PrismManager when only Laravel AI tracing is enabled', function () {
     config([
         'langfuse.prism_enabled' => false,
         'langfuse.laravel_ai_enabled' => true,
@@ -51,5 +51,5 @@ it('wraps PrismManager when Laravel AI is enabled', function () {
 
     $manager = $this->app->make(PrismManager::class);
 
-    expect($manager)->toBeInstanceOf(TracingPrismManager::class);
+    expect($manager)->not->toBeInstanceOf(TracingPrismManager::class);
 });

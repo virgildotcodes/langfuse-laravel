@@ -146,7 +146,7 @@ LANGFUSE_LARAVEL_AI_ENABLED=true  # Must be explicitly enabled
 
 **Prism not tracing:**
 ```env
-LANGFUSE_PRISM_ENABLED=true  # Or enable Laravel AI (auto-enables Prism)
+LANGFUSE_PRISM_ENABLED=true  # Must be explicitly enabled
 ```
 
 **Neuron AI not tracing:**
