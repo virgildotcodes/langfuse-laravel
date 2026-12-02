@@ -9,7 +9,9 @@ namespace VirgilDotCodes\Langfuse\Dto;
  * rejections, so the synchronous batcher can ignore it.
  *
  * `accepted` means the server processed the request and it must not be sent
- * again: a 202, or a 207 that reports which scores it rejected.
+ * again: a 202, or a 207 that reports which scores it rejected. A failure is
+ * `retryable` on 429/502/503/504 and transport errors; the queued job uses it
+ * and `retryAfterSeconds` to decide whether to retry.
  */
 readonly class ScoreWriteResult
 {
@@ -23,6 +25,8 @@ readonly class ScoreWriteResult
         public int $acceptedScores = 0,
         public int $rejectedScores = 0,
         public array $errors = [],
+        public bool $retryable = false,
+        public ?int $retryAfterSeconds = null,
     ) {}
 
     public static function accepted(int $status, int $scores): self
@@ -47,9 +51,15 @@ readonly class ScoreWriteResult
         );
     }
 
-    public static function failed(int $status, ?string $errorMessage = null): self
+    public static function failed(int $status, bool $retryable, ?int $retryAfterSeconds = null, ?string $errorMessage = null): self
     {
-        return new self(accepted: false, status: $status, errorMessage: $errorMessage);
+        return new self(
+            accepted: false,
+            status: $status,
+            errorMessage: $errorMessage,
+            retryable: $retryable,
+            retryAfterSeconds: $retryAfterSeconds,
+        );
     }
 
     /**
@@ -57,6 +67,6 @@ readonly class ScoreWriteResult
      */
     public static function transportError(string $errorMessage): self
     {
-        return new self(accepted: false, errorMessage: $errorMessage);
+        return new self(accepted: false, errorMessage: $errorMessage, retryable: true);
     }
 }

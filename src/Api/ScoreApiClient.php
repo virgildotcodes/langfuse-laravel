@@ -28,6 +28,9 @@ class ScoreApiClient implements ScoreApiClientInterface
 
     private const JSON_FLAGS = JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES;
 
+    /** Statuses worth retrying, the same set the OTLP export retries. */
+    private const RETRYABLE_STATUSES = [429, 502, 503, 504];
+
     public function __construct(
         private readonly LangfuseConfig $config,
         private readonly IngestionApiClientInterface $ingestionApiClient,
@@ -98,13 +101,7 @@ class ScoreApiClient implements ScoreApiClientInterface
             ->post($this->config->scoresUrl());
 
         if (! $response->successful()) {
-            Log::warning('Langfuse score write failed', [
-                'status' => $response->status(),
-                'scores' => count($scores),
-                'body' => $response->body(),
-            ]);
-
-            return ScoreWriteResult::failed($response->status(), $response->body());
+            return $this->readFailure($response, count($scores));
         }
 
         if ($response->status() === 207) {
@@ -112,6 +109,28 @@ class ScoreApiClient implements ScoreApiClientInterface
         }
 
         return ScoreWriteResult::accepted($response->status(), count($scores));
+    }
+
+    private function readFailure(Response $response, int $scores): ScoreWriteResult
+    {
+        $status = $response->status();
+        $retryable = in_array($status, self::RETRYABLE_STATUSES, true);
+
+        Log::warning('Langfuse score write failed', [
+            'status' => $status,
+            'retryable' => $retryable,
+            'scores' => $scores,
+            'body' => $response->body(),
+        ]);
+
+        $retryAfter = $response->header('Retry-After');
+
+        return ScoreWriteResult::failed(
+            status: $status,
+            retryable: $retryable,
+            retryAfterSeconds: ctype_digit($retryAfter) ? (int) $retryAfter : null,
+            errorMessage: $response->body(),
+        );
     }
 
     /**
