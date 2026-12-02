@@ -163,7 +163,10 @@ v4 adds `AGENT`, `TOOL`, `CHAIN`, `RETRIEVER`, `EVALUATOR`, `EMBEDDING` and
 trace is the set of rows sharing a trace id and its root observation carries the
 trace-level attributes.
 
-Views: `observations`, `scores-numeric`, `scores-boolean`, `scores-categorical`.
+Views: `observations`, `scores-numeric`, `scores-boolean`, `scores-categorical`,
+`billable-units`. The `billable-units` view needs Langfuse v4.90.0 or later; older
+self-hosted servers reject it, and `queryMetrics()` logs the failure and returns
+`null`.
 `MetricQuery` rejects anything else at construction with an
 `InvalidArgumentException`, so a leftover `'traces'` query fails fast with a clear
 message instead of a logged 400.
