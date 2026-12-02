@@ -80,6 +80,10 @@ class ScoreApiClient implements ScoreApiClientInterface
     }
 
     /**
+     * Redirects are not followed: a redirected POST comes back as a GET, which
+     * lists scores with a 200 instead of writing them. Only 202 and 207 mean
+     * the array was written; any other status is a failed write.
+     *
      * @param list<array<string, mixed>> $scores
      */
     private function doSend(array $scores): ScoreWriteResult
@@ -87,16 +91,17 @@ class ScoreApiClient implements ScoreApiClientInterface
         $response = Http::withHeaders([
             'Authorization' => $this->config->authHeader(),
         ])
+            ->withoutRedirecting()
             ->timeout($this->config->requestTimeout)
             ->withBody(json_encode($scores, self::JSON_FLAGS), 'application/json')
             ->post($this->config->scoresUrl());
 
-        if (! $response->successful()) {
-            return $this->readFailure($response, count($scores));
-        }
-
         if ($response->status() === 207) {
             return $this->reportRejections($response);
+        }
+
+        if ($response->status() !== 202) {
+            return $this->readFailure($response, count($scores));
         }
 
         return ScoreWriteResult::accepted($response->status(), count($scores));

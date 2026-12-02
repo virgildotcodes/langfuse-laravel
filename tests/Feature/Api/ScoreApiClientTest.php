@@ -98,6 +98,40 @@ it('reports a wholly rejected score batch', function () {
         ->and($result->errors)->toBe(['Trace not found', 'Invalid value']);
 });
 
+it('does not follow a redirect when writing scores', function () {
+    Log::spy();
+    Http::fake([
+        'test.langfuse.com/api/public/scores' => Http::response('', 302, ['Location' => 'https://secure.langfuse.com/api/public/scores']),
+        'secure.langfuse.com/*' => Http::response(['data' => [], 'meta' => []], 200),
+    ]);
+
+    $result = $this->client->send(scoreWriteItems());
+
+    expect($result->accepted)->toBeFalse()
+        ->and($result->retryable)->toBeFalse()
+        ->and($result->status)->toBe(302);
+
+    Http::assertSentCount(1);
+    Log::shouldHaveReceived('warning')
+        ->with('Langfuse score write failed', Mockery::on(fn(array $context): bool => $context['status'] === 302))
+        ->once();
+});
+
+it('treats an unexpected 200 as a failed score write', function () {
+    Log::spy();
+    Http::fake(['test.langfuse.com/api/public/scores' => Http::response(['data' => [], 'meta' => []], 200)]);
+
+    $result = $this->client->send(scoreWriteItems());
+
+    expect($result->accepted)->toBeFalse()
+        ->and($result->retryable)->toBeFalse()
+        ->and($result->status)->toBe(200);
+
+    Log::shouldHaveReceived('warning')
+        ->with('Langfuse score write failed', Mockery::on(fn(array $context): bool => $context['status'] === 200))
+        ->once();
+});
+
 it('deletes score successfully', function () {
     Http::fake([
         'test.langfuse.com/api/public/scores/*' => Http::response('', 204),
