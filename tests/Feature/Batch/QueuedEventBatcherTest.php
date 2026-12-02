@@ -158,3 +158,31 @@ it('resets queue after flush even on dispatch error', function () {
 
     expect($batcher->count())->toBe(0);
 });
+
+it('a failed OTLP request does not discard the next OTLP request of the flush', function () {
+    $dispatched = [];
+    $calls = 0;
+
+    $dispatcher = Mockery::mock(\Illuminate\Contracts\Bus\Dispatcher::class);
+    $dispatcher->shouldReceive('dispatch')->andReturnUsing(function (object $job) use (&$dispatched, &$calls) {
+        if (++$calls === 1) {
+            throw new RuntimeException('Queue connection failed');
+        }
+
+        $dispatched[] = $job;
+
+        return;
+    });
+    $this->app->instance(\Illuminate\Contracts\Bus\Dispatcher::class, $dispatcher);
+
+    $big = str_repeat('x', (int) (OtlpRequestFactory::MAX_REQUEST_BYTES * 0.6));
+    $batcher = queuedBatcher(new LangfuseConfig(publicKey: 'pk', secretKey: 'sk', flushAt: 100, queue: 'langfuse'));
+
+    $batcher->enqueue(queuedObservation('one', $big));
+    $batcher->enqueue(queuedObservation('two', $big));
+    $batcher->flush();
+
+    expect($dispatched)->toHaveCount(1)
+        ->and($dispatched[0])->toBeInstanceOf(SendOtelBatchJob::class)
+        ->and($dispatched[0]->payload['resourceSpans'][0]['scopeSpans'][0]['spans'][0]['name'])->toBe('two');
+});
