@@ -154,15 +154,15 @@ class LangfuseFake implements LangfuseClientInterface
             return $this->promptResponses[$name];
         }
 
-        if (is_string($fallback)) {
-            return PromptFactory::fallbackText($name, $fallback);
+        if ($fallback === null) {
+            throw PromptNotFoundException::forName($name);
         }
 
-        if (is_array($fallback)) {
-            return PromptFactory::fallbackChat($name, $fallback);
-        }
+        $this->promptRegistry->clear();
 
-        throw PromptNotFoundException::forName($name);
+        return is_string($fallback)
+            ? PromptFactory::fallbackText($name, $fallback)
+            : PromptFactory::fallbackChat($name, $fallback);
     }
 
     public function createPrompt(CreatePromptBody $body): ?PromptInterface

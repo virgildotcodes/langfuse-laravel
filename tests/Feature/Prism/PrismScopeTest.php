@@ -16,7 +16,9 @@ use Prism\Prism\Text\Request as TextRequest;
 use Prism\Prism\Text\Response as TextResponse;
 use Prism\Prism\ValueObjects\Usage;
 use VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface;
+use VirgilDotCodes\Langfuse\Dto\TextPrompt;
 use VirgilDotCodes\Langfuse\LangfuseFacade;
+use VirgilDotCodes\Langfuse\Objects\LangfuseGeneration;
 
 const PRISM_SCOPE_OTEL_URL = 'https://prism-scope.langfuse.com/api/public/otel/v1/traces';
 
@@ -51,6 +53,7 @@ beforeEach(function () {
         'prism-scope.langfuse.com/api/public/v2/prompts/second-prompt*' => Http::response([
             'name' => 'second-prompt', 'version' => 1, 'type' => 'text', 'prompt' => 'Second',
         ]),
+        'prism-scope.langfuse.com/api/public/v2/prompts/missing-prompt*' => Http::response(['message' => 'Not found'], 404),
         'prism-scope.langfuse.com/*' => Http::response([]),
     ]);
 
@@ -183,4 +186,33 @@ it('a stream keeps the client it started with', function () {
 
     expect($startingExport)->toHaveKey('stream-model')
         ->and($currentExport)->not->toHaveKey('stream-model');
+});
+
+it('a fallback prompt clears the pending prompt link', function () {
+    LangfuseFacade::prompt('first-prompt');
+    LangfuseFacade::prompt('missing-prompt', fallback: 'Fallback text');
+    Prism::text()->using('scoped', 'fallback-model')->withPrompt('Hello')->asText();
+
+    LangfuseFacade::flush();
+    $export = prismScopeExportsSince(0);
+
+    expect($export)->toHaveKey('fallback-model')
+        ->and($export['fallback-model'])->not->toHaveKey('langfuse.observation.prompt.name');
+});
+
+it('a fallback prompt clears the pending prompt link on the fake', function () {
+    $fake = LangfuseFacade::fake();
+    $fake->withPrompt(new TextPrompt(name: 'first-prompt', version: 1, prompt: 'First'));
+
+    LangfuseFacade::prompt('first-prompt');
+    LangfuseFacade::prompt('missing-prompt', fallback: 'Fallback text');
+    Prism::text()->using('scoped', 'fallback-model')->withPrompt('Hello')->asText();
+
+    $generations = array_values(array_filter(
+        $fake->generations(),
+        fn(LangfuseGeneration $generation): bool => $generation->getBody()->name === 'fallback-model',
+    ));
+
+    expect($generations)->toHaveCount(1)
+        ->and($generations[0]->getBody()->promptName)->toBeNull();
 });

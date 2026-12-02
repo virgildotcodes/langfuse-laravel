@@ -246,6 +246,8 @@ class LangfuseClient implements LangfuseClientInterface
     ): PromptInterface {
         $prompt = $this->promptManager->get($name, $version, $label, $fallback);
 
+        // set() ignores fallbacks, so a fallback leaves no earlier prompt pending.
+        $this->promptRegistry->clear();
         $this->promptRegistry->set($prompt);
 
         return $prompt;
