@@ -155,7 +155,7 @@ class LangfuseServiceProvider extends ServiceProvider
 
     private function registerNeuronAiIntegration(): void
     {
-        if (! interface_exists(\NeuronAI\Observability\ObserverInterface::class)) {
+        if (! class_exists(\NeuronAI\Observability\ObservabilityEvent::class)) {
             return;
         }
 
@@ -166,7 +166,7 @@ class LangfuseServiceProvider extends ServiceProvider
             return;
         }
 
-        $this->app->scoped(NeuronAi\NeuronAiObserver::class);
+        $this->app->scoped(NeuronAi\NeuronAiListener::class);
     }
 
     private function registerPrismIntegration(): void

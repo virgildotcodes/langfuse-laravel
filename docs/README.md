@@ -16,7 +16,7 @@ For installation and quick start, see the [main README](../README.md).
 - **Integrations**
   - [Prism](integrations/prism.md) - auto-instrumentation for Prism LLM calls
   - [Laravel AI](integrations/laravel-ai.md) - auto-instrumentation for the Laravel AI SDK
-  - [Neuron AI](integrations/neuron-ai.md) - observer-based tracing for Neuron AI agents
+  - [Neuron AI](integrations/neuron-ai.md) - event-listener tracing for Neuron AI 4 agents and workflows
 - [Middleware](middleware.md) - request middleware for automatic trace context
 - [Batching and Flushing](batching-and-flushing.md) - auto-flush, manual flush, queued dispatch
 - [Testing](testing.md) - fakes, assertions, disabling tracing in tests
