@@ -7,12 +7,15 @@ namespace VirgilDotCodes\Langfuse\LaravelAi;
 use Closure;
 use DateTimeImmutable;
 use DateTimeZone;
+use Laravel\Ai\Events\AgentFailed;
 use Laravel\Ai\Events\AgentPrompted;
 use Laravel\Ai\Events\AgentStreamed;
 use Laravel\Ai\Events\InvokingTool;
 use Laravel\Ai\Events\PromptingAgent;
 use Laravel\Ai\Events\StreamingAgent;
+use Laravel\Ai\Events\ToolFailed;
 use Laravel\Ai\Events\ToolInvoked;
+use Laravel\Ai\Prompts\AgentPrompt;
 use Laravel\Ai\Responses\Data\TextUsage;
 use Laravel\Ai\Responses\Data\Usage as LaravelAiUsage;
 use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
@@ -22,7 +25,9 @@ use VirgilDotCodes\Langfuse\Dto\GenerationBody;
 use VirgilDotCodes\Langfuse\Dto\SpanBody;
 use VirgilDotCodes\Langfuse\Dto\TraceBody;
 use VirgilDotCodes\Langfuse\Dto\Usage;
+use VirgilDotCodes\Langfuse\Enums\ObservationLevel;
 use VirgilDotCodes\Langfuse\Enums\ObservationType;
+use VirgilDotCodes\Langfuse\Objects\LangfuseGeneration;
 use VirgilDotCodes\Langfuse\Objects\LangfuseSpan;
 use VirgilDotCodes\Langfuse\Objects\LangfuseTrace;
 use VirgilDotCodes\Langfuse\Objects\NullLangfuseTrace;
@@ -32,6 +37,12 @@ class LaravelAiSubscriber
 {
     /** @var array<string, float> */
     private array $startTimes = [];
+
+    /**
+     * @var array<string, AgentPrompt> The prompt each run started with, as revised by agent
+     *                                 middleware. AgentFailed carries the caller's unrevised prompt.
+     */
+    private array $startedPrompts = [];
 
     /** @var array<string, LangfuseTrace> */
     private array $traces = [];
@@ -57,16 +68,22 @@ class LaravelAiSubscriber
     public function handlePromptingAgent(PromptingAgent $event): void
     {
         $this->startTimes[$event->invocationId] = microtime(true);
+        $this->startedPrompts[$event->invocationId] = $event->prompt;
 
         // Capture the prompt resolved before this invocation right away, so prompts
         // resolved by tools or nested agents during the run cannot replace it.
+        $this->captureManagedPrompt($event->invocationId);
+
+        $this->resolveTrace($event->invocationId, fn(): TraceBody => $this->traceBodyFor($event));
+    }
+
+    private function captureManagedPrompt(string $invocationId): void
+    {
         $managedPrompt = $this->prompts->consume();
 
         if ($managedPrompt !== null) {
-            $this->managedPrompts[$event->invocationId] = $managedPrompt;
+            $this->managedPrompts[$invocationId] = $managedPrompt;
         }
-
-        $this->resolveTrace($event->invocationId, fn(): TraceBody => $this->traceBodyFor($event));
     }
 
     public function handleAgentPrompted(AgentPrompted $event): void
@@ -75,34 +92,71 @@ class LaravelAiSubscriber
         $endTime = microtime(true);
 
         $trace = $this->resolveTrace($event->invocationId, fn(): TraceBody => $this->traceBodyFor($event));
-
-        $this->recordGeneration($trace, $event, $startTime, $endTime);
-        $this->completeTrace($trace, $event);
-
-        unset($this->startTimes[$event->invocationId], $this->managedPrompts[$event->invocationId]);
-    }
-
-    private function recordGeneration(LangfuseTrace $trace, AgentPrompted $event, float $startTime, float $endTime): void
-    {
         $response = $event->response;
-        $model = $response->meta->model ?? $event->prompt->model;
 
-        $body = new GenerationBody(
-            name: $model,
-            model: $model,
-            input: $event->prompt->prompt,
-            startTime: $this->formatTime($startTime),
-        );
-
-        $generation = $trace->generation(
-            $body->withPrompt($this->managedPrompts[$event->invocationId] ?? null),
-        );
-
-        $generation->end(
+        $this->startGeneration($trace, $event->invocationId, $event->prompt, $response->meta->model, $startTime)->end(
             endTime: $this->formatTime($endTime),
             output: $response->text,
             usage: $this->mapUsage($response->usage),
         );
+
+        $this->completeTrace($trace, $event);
+    }
+
+    /**
+     * Records the failed run as an ERROR generation from the prompt the run started
+     * with. When agent middleware threw before the run started, PromptingAgent
+     * never fired: the generation then uses the event's prompt, starts and ends at
+     * the failure, and the pending prompt link is consumed here so the next agent
+     * does not inherit it.
+     */
+    public function handleAgentFailed(AgentFailed $event): void
+    {
+        $failedAt = microtime(true);
+
+        if (! isset($this->startTimes[$event->invocationId])) {
+            $this->captureManagedPrompt($event->invocationId);
+        }
+
+        $startTime = $this->startTimes[$event->invocationId] ?? $failedAt;
+        $message = $event->exception->getMessage();
+
+        // A root created here starts with the generation, so it never starts after its child.
+        $trace = $this->resolveTrace($event->invocationId, fn(): TraceBody => $this->traceBodyFor($event, $startTime));
+
+        $prompt = $this->startedPrompts[$event->invocationId] ?? $event->prompt;
+
+        $this->startGeneration($trace, $event->invocationId, $prompt, null, $startTime)->end(
+            endTime: $this->formatTime($failedAt),
+            statusMessage: $message,
+            level: ObservationLevel::ERROR,
+        );
+
+        // The root observation cannot carry a level yet, so an owned trace records the error as metadata.
+        if (isset($this->ownedInvocations[$event->invocationId])) {
+            $trace->update(new TraceBody(metadata: ['error' => $message]));
+        }
+
+        $this->endInvocation($event->invocationId, $trace);
+    }
+
+    private function startGeneration(
+        LangfuseTrace $trace,
+        string $invocationId,
+        AgentPrompt $prompt,
+        ?string $responseModel,
+        float $startTime,
+    ): LangfuseGeneration {
+        $model = $responseModel ?? $prompt->model;
+
+        $body = new GenerationBody(
+            name: $model,
+            model: $model,
+            input: $prompt->prompt,
+            startTime: $this->formatTime($startTime),
+        );
+
+        return $trace->generation($body->withPrompt($this->managedPrompts[$invocationId] ?? null));
     }
 
     public function handleInvokingTool(InvokingTool $event): void
@@ -127,18 +181,34 @@ class LaravelAiSubscriber
 
     public function handleToolInvoked(ToolInvoked $event): void
     {
-        $span = $this->toolSpans[$event->toolInvocationId] ?? null;
+        $this->endToolSpan($event->toolInvocationId, output: $event->result);
+    }
 
-        if ($span === null) {
-            return;
-        }
-
-        $span->end(
-            endTime: $this->formatTime(microtime(true)),
-            output: $event->result,
+    public function handleToolFailed(ToolFailed $event): void
+    {
+        $this->endToolSpan(
+            $event->toolInvocationId,
+            statusMessage: $event->exception->getMessage(),
+            level: ObservationLevel::ERROR,
         );
+    }
 
-        unset($this->toolSpans[$event->toolInvocationId], $this->toolStartTimes[$event->toolInvocationId]);
+    private function endToolSpan(
+        string $toolInvocationId,
+        mixed $output = null,
+        ?string $statusMessage = null,
+        ?ObservationLevel $level = null,
+    ): void {
+        $span = $this->toolSpans[$toolInvocationId] ?? null;
+
+        unset($this->toolSpans[$toolInvocationId], $this->toolStartTimes[$toolInvocationId]);
+
+        $span?->end(
+            endTime: $this->formatTime(microtime(true)),
+            output: $output,
+            statusMessage: $statusMessage,
+            level: $level,
+        );
     }
 
     /**
@@ -151,12 +221,14 @@ class LaravelAiSubscriber
             StreamingAgent::class => 'handlePromptingAgent',
             AgentPrompted::class => 'handleAgentPrompted',
             AgentStreamed::class => 'handleAgentPrompted',
+            AgentFailed::class => 'handleAgentFailed',
             InvokingTool::class => 'handleInvokingTool',
             ToolInvoked::class => 'handleToolInvoked',
+            ToolFailed::class => 'handleToolFailed',
         ];
     }
 
-    private function traceBodyFor(PromptingAgent|AgentPrompted $event): TraceBody
+    private function traceBodyFor(PromptingAgent|AgentPrompted|AgentFailed $event, ?float $startTime = null): TraceBody
     {
         $context = $this->contextFor($event->prompt->agent);
 
@@ -169,6 +241,7 @@ class LaravelAiSubscriber
                 'model' => $event->prompt->model,
                 'source' => 'laravel-ai-auto-instrumentation',
             ],
+            timestamp: $startTime === null ? null : $this->formatTime($startTime),
         );
     }
 
@@ -177,16 +250,30 @@ class LaravelAiSubscriber
      * trace output only for traces this subscriber created, so a request trace or
      * a manual workflow trace keeps its own output. Session and user ids are sent
      * for every trace, since a new conversation only gets its id after the run.
-     *
-     * A trace this subscriber owns is also ended here: in v4 the root
-     * observation is exported by `end()`. Adopted traces are left open for
-     * whoever owns them.
      */
     private function completeTrace(LangfuseTrace $trace, AgentPrompted $event): void
     {
-        $owned = isset($this->ownedInvocations[$event->invocationId]);
+        $this->updateTrace($trace, $event, isset($this->ownedInvocations[$event->invocationId]));
 
-        $this->updateTrace($trace, $event, $owned);
+        $this->endInvocation($event->invocationId, $trace);
+    }
+
+    /**
+     * Forgets the invocation on every terminal path. A trace this subscriber
+     * owns is also ended: in v4 the root observation is exported by `end()`.
+     * Adopted traces are left open for whoever owns them.
+     */
+    private function endInvocation(string $invocationId, LangfuseTrace $trace): void
+    {
+        $owned = isset($this->ownedInvocations[$invocationId]);
+
+        unset(
+            $this->traces[$invocationId],
+            $this->ownedInvocations[$invocationId],
+            $this->startTimes[$invocationId],
+            $this->startedPrompts[$invocationId],
+            $this->managedPrompts[$invocationId],
+        );
 
         if (! $owned) {
             return;
@@ -195,8 +282,6 @@ class LaravelAiSubscriber
         $trace->end();
 
         $this->langfuse->setCurrentTrace(new NullLangfuseTrace());
-
-        unset($this->traces[$event->invocationId], $this->ownedInvocations[$event->invocationId]);
     }
 
     private function updateTrace(LangfuseTrace $trace, AgentPrompted $event, bool $owned): void
