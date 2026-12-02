@@ -3,9 +3,11 @@
 declare(strict_types=1);
 
 use Prism\Prism\Enums\FinishReason;
+use Prism\Prism\PrismServiceProvider;
 use Prism\Prism\Providers\Provider;
 use Prism\Prism\Streaming\Events\StreamEndEvent;
 use Prism\Prism\Streaming\Events\TextDeltaEvent;
+use Prism\Prism\Text\PendingRequest as PendingTextRequest;
 use Prism\Prism\Text\Request as TextRequest;
 use Prism\Prism\Text\Response as TextResponse;
 use Prism\Prism\Text\Step;
@@ -20,6 +22,13 @@ use VirgilDotCodes\Langfuse\Objects\NullLangfuseTrace;
 use VirgilDotCodes\Langfuse\Prism\TracingProvider;
 use VirgilDotCodes\Langfuse\Prompt\CurrentPromptRegistry;
 use VirgilDotCodes\Langfuse\Testing\LangfuseFake;
+
+// Prism's request builder resolves its provider through Prism's container bindings and config.
+uses(Tests\TestCase::class);
+
+beforeEach(function () {
+    $this->app->register(PrismServiceProvider::class);
+});
 
 function makeTracingClient(): LangfuseFake
 {
@@ -47,21 +56,12 @@ function prismGenerationBodies(LangfuseFake $fake): array
 
 function makeTextRequest(string $model = 'gpt-4', string $provider = 'openai'): TextRequest
 {
-    return new TextRequest(
-        model: $model,
-        providerKey: $provider,
-        systemPrompts: [],
-        prompt: 'Hello',
-        messages: [],
-        maxSteps: 1,
-        maxTokens: 100,
-        temperature: 0.7,
-        topP: null,
-        tools: [],
-        clientOptions: [],
-        clientRetry: [0],
-        toolChoice: null,
-    );
+    return (new PendingTextRequest())
+        ->using($provider, $model)
+        ->withPrompt('Hello')
+        ->withMaxTokens(100)
+        ->usingTemperature(0.7)
+        ->toRequest();
 }
 
 function makeTextResponse(string $text = 'Hello world'): TextResponse
@@ -220,21 +220,13 @@ it('captures model parameters', function () {
     $innerProvider = Mockery::mock(Provider::class);
     $innerProvider->shouldReceive('text')->once()->andReturn(makeTextResponse());
 
-    $request = new TextRequest(
-        model: 'gpt-4',
-        providerKey: 'openai',
-        systemPrompts: [],
-        prompt: 'test',
-        messages: [],
-        maxSteps: 1,
-        maxTokens: 200,
-        temperature: 0.5,
-        topP: 0.9,
-        tools: [],
-        clientOptions: [],
-        clientRetry: [0],
-        toolChoice: null,
-    );
+    $request = (new PendingTextRequest())
+        ->using('openai', 'gpt-4')
+        ->withPrompt('test')
+        ->withMaxTokens(200)
+        ->usingTemperature(0.5)
+        ->usingTopP(0.9)
+        ->toRequest();
 
     (new TracingProvider($innerProvider, $fake))->text($request);
 
