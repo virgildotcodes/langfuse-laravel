@@ -2,17 +2,17 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Api;
+namespace VirgilDotCodes\Langfuse\Api;
 
-use Axyr\Langfuse\Config\LangfuseConfig;
-use Axyr\Langfuse\Contracts\ExperimentApiClientInterface;
-use Axyr\Langfuse\Dto\ExperimentItemListResponse;
-use Axyr\Langfuse\Dto\ExperimentItemQuery;
-use Axyr\Langfuse\Dto\ExperimentListResponse;
-use Axyr\Langfuse\Dto\ExperimentQuery;
-use Axyr\Langfuse\Dto\ExperimentResponse;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
+use VirgilDotCodes\Langfuse\Contracts\ExperimentApiClientInterface;
+use VirgilDotCodes\Langfuse\Dto\ExperimentItemListResponse;
+use VirgilDotCodes\Langfuse\Dto\ExperimentItemQuery;
+use VirgilDotCodes\Langfuse\Dto\ExperimentListResponse;
+use VirgilDotCodes\Langfuse\Dto\ExperimentQuery;
+use VirgilDotCodes\Langfuse\Dto\ExperimentResponse;
 
 /**
  * Reads experiments back, replacing the deprecated dataset-run endpoints.

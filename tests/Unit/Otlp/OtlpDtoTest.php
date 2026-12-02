@@ -2,11 +2,11 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Dto\CursorMeta;
-use Axyr\Langfuse\Dto\OtelExportResult;
-use Axyr\Langfuse\Dto\Otlp\OtlpAttribute;
-use Axyr\Langfuse\Dto\Otlp\OtlpExportRequest;
-use Axyr\Langfuse\Dto\Otlp\OtlpSpan;
+use VirgilDotCodes\Langfuse\Dto\CursorMeta;
+use VirgilDotCodes\Langfuse\Dto\OtelExportResult;
+use VirgilDotCodes\Langfuse\Dto\Otlp\OtlpAttribute;
+use VirgilDotCodes\Langfuse\Dto\Otlp\OtlpExportRequest;
+use VirgilDotCodes\Langfuse\Dto\Otlp\OtlpSpan;
 
 it('serialises each attribute value kind', function () {
     expect(OtlpAttribute::string('k', 'v')->toArray())->toBe(['key' => 'k', 'value' => ['stringValue' => 'v']])
@@ -70,8 +70,8 @@ it('wraps spans in one resourceSpans entry', function () {
             endTimeUnixNano: '2',
         )],
         resourceAttributes: [OtlpAttribute::string('service.name', 'my-app')],
-        scopeName: 'langfuse-php',
-        scopeVersion: '0.4.0',
+        scopeName: 'langfuse-laravel',
+        scopeVersion: '0.5.0',
     );
 
     $payload = $request->toArray();
@@ -81,7 +81,7 @@ it('wraps spans in one resourceSpans entry', function () {
         ->and($payload['resourceSpans'][0]['resource']['attributes'])
         ->toBe([['key' => 'service.name', 'value' => ['stringValue' => 'my-app']]])
         ->and($payload['resourceSpans'][0]['scopeSpans'][0]['scope'])
-        ->toBe(['name' => 'langfuse-php', 'version' => '0.4.0'])
+        ->toBe(['name' => 'langfuse-laravel', 'version' => '0.5.0'])
         ->and($payload['resourceSpans'][0]['scopeSpans'][0]['spans'])->toHaveCount(1);
 });
 

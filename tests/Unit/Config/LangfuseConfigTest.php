@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Config\LangfuseConfig;
+use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
 
 it('can be constructed with all parameters', function () {
     $config = new LangfuseConfig(
@@ -79,18 +79,6 @@ it('generates correct auth header', function () {
     $expected = 'Basic ' . base64_encode('pk-test:sk-test');
 
     expect($config->authHeader())->toBe($expected);
-});
-
-it('generates correct ingestion url', function () {
-    $config = new LangfuseConfig(publicKey: 'pk', secretKey: 'sk', baseUrl: 'https://cloud.langfuse.com');
-
-    expect($config->ingestionUrl())->toBe('https://cloud.langfuse.com/api/public/ingestion');
-});
-
-it('strips trailing slash from base url in ingestion url', function () {
-    $config = new LangfuseConfig(publicKey: 'pk', secretKey: 'sk', baseUrl: 'https://cloud.langfuse.com/');
-
-    expect($config->ingestionUrl())->toBe('https://cloud.langfuse.com/api/public/ingestion');
 });
 
 it('coerces string values from env in fromArray', function () {
@@ -196,50 +184,6 @@ it('generates correct prompts list url', function () {
     $config = new LangfuseConfig(publicKey: 'pk', secretKey: 'sk');
 
     expect($config->promptsUrl())->toBe('https://cloud.langfuse.com/api/public/v2/prompts');
-});
-
-it('should enable prism when explicitly enabled', function () {
-    $config = new LangfuseConfig(
-        publicKey: 'pk',
-        secretKey: 'sk',
-        prismEnabled: true,
-        laravelAiEnabled: false,
-    );
-
-    expect($config->shouldEnablePrism())->toBeTrue();
-});
-
-it('should enable prism when laravel ai is enabled', function () {
-    $config = new LangfuseConfig(
-        publicKey: 'pk',
-        secretKey: 'sk',
-        prismEnabled: false,
-        laravelAiEnabled: true,
-    );
-
-    expect($config->shouldEnablePrism())->toBeTrue();
-});
-
-it('should enable prism when both are enabled', function () {
-    $config = new LangfuseConfig(
-        publicKey: 'pk',
-        secretKey: 'sk',
-        prismEnabled: true,
-        laravelAiEnabled: true,
-    );
-
-    expect($config->shouldEnablePrism())->toBeTrue();
-});
-
-it('should not enable prism when both are disabled', function () {
-    $config = new LangfuseConfig(
-        publicKey: 'pk',
-        secretKey: 'sk',
-        prismEnabled: false,
-        laravelAiEnabled: false,
-    );
-
-    expect($config->shouldEnablePrism())->toBeFalse();
 });
 
 it('parses the environment from config', function () {

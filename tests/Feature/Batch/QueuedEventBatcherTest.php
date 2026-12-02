@@ -2,19 +2,18 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Batch\QueuedEventBatcher;
-use Axyr\Langfuse\Batch\ScoreBatchFactory;
-use Axyr\Langfuse\Config\LangfuseConfig;
-use Axyr\Langfuse\Dto\ScoreBody;
-use Axyr\Langfuse\Dto\SpanBody;
-use Axyr\Langfuse\Dto\TraceBody;
-use Axyr\Langfuse\Jobs\SendIngestionBatchJob;
-use Axyr\Langfuse\Jobs\SendOtelBatchJob;
-use Axyr\Langfuse\Otlp\OtlpRequestFactory;
-use Axyr\Langfuse\Tracing\CompletedObservation;
-use Axyr\Langfuse\Tracing\TraceContext;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
+use VirgilDotCodes\Langfuse\Batch\QueuedEventBatcher;
+use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
+use VirgilDotCodes\Langfuse\Dto\ScoreBody;
+use VirgilDotCodes\Langfuse\Dto\SpanBody;
+use VirgilDotCodes\Langfuse\Dto\TraceBody;
+use VirgilDotCodes\Langfuse\Jobs\SendOtelBatchJob;
+use VirgilDotCodes\Langfuse\Jobs\SendScoresBatchJob;
+use VirgilDotCodes\Langfuse\Otlp\OtlpRequestFactory;
+use VirgilDotCodes\Langfuse\Tracing\CompletedObservation;
+use VirgilDotCodes\Langfuse\Tracing\TraceContext;
 
 function queuedObservation(string $name = 'work', mixed $input = null): CompletedObservation
 {
@@ -31,7 +30,6 @@ function queuedBatcher(LangfuseConfig $config): QueuedEventBatcher
     return new QueuedEventBatcher(
         config: $config,
         requestFactory: new OtlpRequestFactory($config),
-        scoreBatchFactory: new ScoreBatchFactory($config),
     );
 }
 
@@ -67,7 +65,7 @@ it('dispatches an otlp job with the serialised payload on flush', function () {
             && $spans[0]['name'] === 'work';
     });
 
-    Queue::assertNotPushed(SendIngestionBatchJob::class);
+    Queue::assertNotPushed(SendScoresBatchJob::class);
 });
 
 it('dispatches the score job only when scores are queued', function () {
@@ -75,20 +73,14 @@ it('dispatches the score job only when scores are queued', function () {
 
     $batcher = queuedBatcher(new LangfuseConfig(publicKey: 'pk-test', secretKey: 'sk', flushAt: 100, queue: 'langfuse'));
 
-    $batcher->enqueueScore(new ScoreBody(name: 'accuracy', value: 1.0));
+    $batcher->enqueueScore(new ScoreBody(traceId: 'abcdefabcdefabcdefabcdefabcdefab', name: 'accuracy', id: 'score-1', value: 1.0, timestamp: '2024-01-01T00:00:00Z'));
     $batcher->flush();
 
     Queue::assertNotPushed(SendOtelBatchJob::class);
 
-    Queue::assertPushed(SendIngestionBatchJob::class, function (SendIngestionBatchJob $job) {
-        $metadata = (array) $job->payload['metadata'];
-
+    Queue::assertPushed(SendScoresBatchJob::class, function (SendScoresBatchJob $job) {
         return $job->queue === 'langfuse'
-            && count($job->payload['batch']) === 1
-            && $job->payload['batch'][0]['type'] === 'score-create'
-            && $metadata['batch_size'] === 1
-            && $metadata['sdk_name'] === 'langfuse-php'
-            && $metadata['public_key'] === 'pk-test';
+            && $job->scores === ['{"id":"score-1","traceId":"abcdefabcdefabcdefabcdefabcdefab","name":"accuracy","timestamp":"2024-01-01T00:00:00Z","value":1.0}'];
     });
 });
 
@@ -165,4 +157,32 @@ it('resets queue after flush even on dispatch error', function () {
     $batcher->flush();
 
     expect($batcher->count())->toBe(0);
+});
+
+it('a failed OTLP request does not discard the next OTLP request of the flush', function () {
+    $dispatched = [];
+    $calls = 0;
+
+    $dispatcher = Mockery::mock(\Illuminate\Contracts\Bus\Dispatcher::class);
+    $dispatcher->shouldReceive('dispatch')->andReturnUsing(function (object $job) use (&$dispatched, &$calls) {
+        if (++$calls === 1) {
+            throw new RuntimeException('Queue connection failed');
+        }
+
+        $dispatched[] = $job;
+
+        return;
+    });
+    $this->app->instance(\Illuminate\Contracts\Bus\Dispatcher::class, $dispatcher);
+
+    $big = str_repeat('x', (int) (OtlpRequestFactory::MAX_REQUEST_BYTES * 0.6));
+    $batcher = queuedBatcher(new LangfuseConfig(publicKey: 'pk', secretKey: 'sk', flushAt: 100, queue: 'langfuse'));
+
+    $batcher->enqueue(queuedObservation('one', $big));
+    $batcher->enqueue(queuedObservation('two', $big));
+    $batcher->flush();
+
+    expect($dispatched)->toHaveCount(1)
+        ->and($dispatched[0])->toBeInstanceOf(SendOtelBatchJob::class)
+        ->and($dispatched[0]->payload['resourceSpans'][0]['scopeSpans'][0]['spans'][0]['name'])->toBe('two');
 });

@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Dto;
+namespace VirgilDotCodes\Langfuse\Dto;
 
 /**
  * Experiment a trace belongs to. Langfuse creates the experiment implicitly from

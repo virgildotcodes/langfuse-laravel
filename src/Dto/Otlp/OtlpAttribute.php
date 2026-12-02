@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Dto\Otlp;
+namespace VirgilDotCodes\Langfuse\Dto\Otlp;
 
-use Axyr\Langfuse\Contracts\SerializableInterface;
+use VirgilDotCodes\Langfuse\Contracts\SerializableInterface;
 
 /**
  * One OTLP key/value attribute. The value is already encoded in the OTLP/JSON

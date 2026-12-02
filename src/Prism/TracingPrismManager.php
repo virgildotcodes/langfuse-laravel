@@ -2,10 +2,8 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Prism;
+namespace VirgilDotCodes\Langfuse\Prism;
 
-use Axyr\Langfuse\Contracts\LangfuseClientInterface;
-use Axyr\Langfuse\Prompt\CurrentPromptRegistry;
 use Closure;
 use Illuminate\Contracts\Foundation\Application;
 use Prism\Prism\Enums\Provider as ProviderEnum;
@@ -17,8 +15,6 @@ class TracingPrismManager extends PrismManager
     public function __construct(
         Application $app,
         private readonly PrismManager $inner,
-        private readonly LangfuseClientInterface $langfuse,
-        private readonly CurrentPromptRegistry $prompts = new CurrentPromptRegistry(),
     ) {
         parent::__construct($app);
     }
@@ -30,7 +26,7 @@ class TracingPrismManager extends PrismManager
     {
         $provider = $this->inner->resolve($name, $providerConfig);
 
-        return new TracingProvider($provider, $this->langfuse, $this->prompts);
+        return new TracingProvider($provider);
     }
 
     public function extend(string $provider, Closure $callback): PrismManager

@@ -9,7 +9,7 @@ vendor/bin/pint --test
 
 echo ""
 echo "==> PHPStan (static analysis)"
-vendor/bin/phpstan analyse
+vendor/bin/phpstan analyse --memory-limit=1G
 
 echo ""
 echo "==> PHPMD (complexity)"

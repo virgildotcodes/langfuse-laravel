@@ -2,17 +2,17 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Objects;
+namespace VirgilDotCodes\Langfuse\Objects;
 
-use Axyr\Langfuse\Contracts\EndsOnShutdownInterface;
-use Axyr\Langfuse\Contracts\EventBatcherInterface;
-use Axyr\Langfuse\Dto\GenerationBody;
-use Axyr\Langfuse\Dto\IdGenerator;
-use Axyr\Langfuse\Dto\Usage;
-use Axyr\Langfuse\Enums\ObservationLevel;
-use Axyr\Langfuse\Tracing\CompletedObservation;
-use Axyr\Langfuse\Tracing\TraceContext;
 use Illuminate\Support\Facades\Log;
+use VirgilDotCodes\Langfuse\Contracts\EndsOnShutdownInterface;
+use VirgilDotCodes\Langfuse\Contracts\EventBatcherInterface;
+use VirgilDotCodes\Langfuse\Dto\GenerationBody;
+use VirgilDotCodes\Langfuse\Dto\IdGenerator;
+use VirgilDotCodes\Langfuse\Dto\Usage;
+use VirgilDotCodes\Langfuse\Enums\ObservationLevel;
+use VirgilDotCodes\Langfuse\Tracing\CompletedObservation;
+use VirgilDotCodes\Langfuse\Tracing\TraceContext;
 
 /**
  * A generation is built in memory and exported once, by `end()`.

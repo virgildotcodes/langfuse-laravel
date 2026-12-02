@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Contracts\PromptInterface;
-use Axyr\Langfuse\LangfuseFacade;
 use Illuminate\Support\Facades\Http;
+use VirgilDotCodes\Langfuse\Contracts\PromptInterface;
+use VirgilDotCodes\Langfuse\LangfuseFacade;
 
 beforeEach(function () {
     config([
@@ -15,13 +15,13 @@ beforeEach(function () {
         'langfuse.flush_at' => 100,
     ]);
 
-    $this->app->forgetInstance(\Axyr\Langfuse\Config\LangfuseConfig::class);
-    $this->app->forgetInstance(\Axyr\Langfuse\Contracts\EventBatcherInterface::class);
-    $this->app->forgetInstance(\Axyr\Langfuse\Contracts\IngestionApiClientInterface::class);
-    $this->app->forgetInstance(\Axyr\Langfuse\Contracts\LangfuseClientInterface::class);
-    $this->app->forgetInstance(\Axyr\Langfuse\Contracts\PromptApiClientInterface::class);
-    $this->app->forgetInstance(\Axyr\Langfuse\Contracts\PromptCacheInterface::class);
-    $this->app->forgetInstance(\Axyr\Langfuse\Prompt\PromptManager::class);
+    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Config\LangfuseConfig::class);
+    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\EventBatcherInterface::class);
+    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\ScoreApiClientInterface::class);
+    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface::class);
+    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\PromptApiClientInterface::class);
+    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\PromptCacheInterface::class);
+    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Prompt\PromptManager::class);
 });
 
 it('fetches prompt via facade', function () {
@@ -67,4 +67,38 @@ it('uses fallback when api fails via facade', function () {
 
     expect($prompt->isFallback())->toBeTrue()
         ->and($prompt->compile(['var' => 'value']))->toBe('Fallback value');
+});
+
+it('compiles a chat prompt whose messages carry non-string fields', function () {
+    Http::fake([
+        'test.langfuse.com/api/public/v2/prompts/*' => Http::response([
+            'name' => 'greeter',
+            'version' => 2,
+            'type' => 'chat',
+            'prompt' => [
+                ['role' => 'user', 'content' => 'Hi {{name}}', 'type' => null],
+            ],
+        ]),
+    ]);
+
+    $prompt = LangfuseFacade::prompt('greeter');
+
+    expect($prompt->compile(['name' => 'Ada']))->toBe([
+        ['role' => 'user', 'content' => 'Hi Ada', 'type' => null],
+    ]);
+});
+
+it('compiles a fallback chat prompt whose messages carry non-string fields', function () {
+    Http::fake([
+        'test.langfuse.com/api/public/v2/prompts/*' => Http::response('Error', 500),
+    ]);
+
+    $prompt = LangfuseFacade::prompt('greeter', fallback: [
+        ['role' => 'user', 'content' => 'Hi {{name}}', 'type' => null, 'tags' => ['{{name}}']],
+    ]);
+
+    expect($prompt->isFallback())->toBeTrue()
+        ->and($prompt->compile(['name' => 'Ada']))->toBe([
+            ['role' => 'user', 'content' => 'Hi Ada', 'type' => null, 'tags' => ['{{name}}']],
+        ]);
 });

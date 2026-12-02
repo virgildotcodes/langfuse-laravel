@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\LaravelAi;
+namespace VirgilDotCodes\Langfuse\LaravelAi;
 
-use Axyr\Langfuse\Tracing\TraceUserId;
+use VirgilDotCodes\Langfuse\Tracing\TraceUserId;
 
 /**
  * The Langfuse sessionId and userId an agent run belongs to, taken from

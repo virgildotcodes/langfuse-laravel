@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Contracts;
+namespace VirgilDotCodes\Langfuse\Contracts;
 
 interface SerializableInterface
 {

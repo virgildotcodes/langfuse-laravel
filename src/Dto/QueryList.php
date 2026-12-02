@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Dto;
+namespace VirgilDotCodes\Langfuse\Dto;
 
 /**
  * The v3 and experiment endpoints take list filters as one comma-separated

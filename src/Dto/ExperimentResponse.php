@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Dto;
+namespace VirgilDotCodes\Langfuse\Dto;
 
 /**
  * Mirrors the Experiment schema. Experiments replace dataset runs in v4.

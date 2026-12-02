@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Enums;
+namespace VirgilDotCodes\Langfuse\Enums;
 
 /**
  * Values Langfuse v4 recognises for `langfuse.observation.type`. Spans default

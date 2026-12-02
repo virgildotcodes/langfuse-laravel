@@ -2,9 +2,9 @@
 
 # Laravel Langfuse
 
-[![CI](https://github.com/axyr/laravel-langfuse/actions/workflows/ci.yml/badge.svg)](https://github.com/axyr/laravel-langfuse/actions/workflows/ci.yml)
+[![CI](https://github.com/virgildotcodes/langfuse-laravel/actions/workflows/ci.yml/badge.svg)](https://github.com/virgildotcodes/langfuse-laravel/actions/workflows/ci.yml)
 [![PHPStan](https://img.shields.io/badge/PHPStan-level%209-brightgreen.svg?style=flat)](https://phpstan.org/)
-[![PHP Version](https://img.shields.io/badge/PHP-8.2%2B-777BB4.svg?style=flat&logo=php)](https://www.php.net/)
+[![PHP Version](https://img.shields.io/badge/PHP-8.3%2B-777BB4.svg?style=flat&logo=php)](https://www.php.net/)
 [![Laravel](https://img.shields.io/badge/Laravel-12%20|%2013-FF2D20.svg?style=flat&logo=laravel)](https://laravel.com)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
@@ -13,7 +13,7 @@
 This package connects your Laravel app to Langfuse. Send traces, generations, scores, and prompts with a clean, idiomatic API - or let the auto-instrumentation do it for you.
 
 ```php
-use Axyr\Langfuse\LangfuseFacade as Langfuse;
+use VirgilDotCodes\Langfuse\LangfuseFacade as Langfuse;
 
 $trace = Langfuse::trace(new TraceBody(name: 'chat-request'));
 
@@ -47,20 +47,23 @@ Observations are batched and flushed automatically. Zero-code auto-instrumentati
 
 ## Installation
 
-Requires PHP 8.2+ and Laravel 12 or 13. No PHP extensions beyond the core `hash`, `random_bytes` and `json`; `zlib` is only needed when you turn on `LANGFUSE_COMPRESSION`.
+Requires PHP 8.3+ and Laravel 12 or 13. No PHP extensions beyond the core `hash`, `random_bytes` and `json`; `zlib` is only needed when you turn on `LANGFUSE_COMPRESSION`.
 
-**Langfuse compatibility.** Since 0.4.0 the package writes traces over OpenTelemetry (OTLP) and reads back from the v2/v3 APIs:
+**Compatibility (0.5.0).** Traces go over OpenTelemetry (OTLP), scores to `POST /api/public/scores`, and reads use the v2/v3 APIs:
 
-| Surface | Requirement |
+| Dependency | Supported |
 |---|---|
-| Tracing | Langfuse Cloud (v3 and v4) and self-hosted **3.22.0+** |
-| Scores (write and read) | Langfuse Cloud (v3 and v4) and self-hosted v3+ |
-| Observations, metrics and experiments read APIs | **Langfuse v4** |
+| Langfuse | Langfuse Cloud, or self-hosted **v4.59.0+** (score array writes need v4.55.0+; the `billable-units` metrics view needs v4.90.0+) |
+| PHP | 8.3, 8.4, 8.5 |
+| Laravel | 12.x, 13.x |
+| laravel/ai (optional) | ^1.0 |
+| neuron-core/neuron-ai (optional) | ^4.0 |
+| prism-php/prism (optional) | 0.100 - 0.103 |
 
-Langfuse Cloud removes the deprecated ingestion and read endpoints on **2026-11-16**. Upgrading to 0.4.0 before that date is required; see the [upgrade guide](docs/upgrade-to-0.4.md).
+Installing needs no extra Composer plugins to be allowed.
 
 ```bash
-composer require axyr/laravel-langfuse
+composer require virgildotcodes/langfuse-laravel
 ```
 
 Add your Langfuse credentials to `.env`:
@@ -78,7 +81,7 @@ php artisan vendor:publish --tag=langfuse-config
 
 ## Examples
 
-Working example projects for each integration:
+Working example projects for each integration, maintained upstream for axyr/laravel-langfuse (they use its `Axyr\Langfuse` namespace and package name; replace those with `VirgilDotCodes\Langfuse` and `virgildotcodes/langfuse-laravel`):
 
 - [Laravel AI + Langfuse](https://github.com/axyr/laravel-langfuse-ai-examples) - agents, tools, streaming, and scoring with the official Laravel AI SDK
 - [Prism + Langfuse](https://github.com/axyr/laravel-langfuse-prism-examples) - text, structured output, and streaming with Prism
@@ -116,8 +119,8 @@ composer pint        # Fix code style
 
 ## License
 
-MIT
+MIT. See [LICENSE](LICENSE).
 
 ## Author
 
-Built by [Martijn van Nieuwenhoven](https://martijnvannieuwenhoven.com) - Laravel developer specializing in AI integrations and observability tooling.
+Originally built by [Martijn van Nieuwenhoven](https://martijnvannieuwenhoven.com) as [axyr/laravel-langfuse](https://github.com/axyr/laravel-langfuse). This package is a fork maintained by Virgil.

@@ -2,11 +2,11 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Dto;
+namespace VirgilDotCodes\Langfuse\Dto;
 
-use Axyr\Langfuse\Contracts\PromptInterface;
-use Axyr\Langfuse\Contracts\SerializableInterface;
-use Axyr\Langfuse\Enums\ObservationLevel;
+use VirgilDotCodes\Langfuse\Contracts\PromptInterface;
+use VirgilDotCodes\Langfuse\Contracts\SerializableInterface;
+use VirgilDotCodes\Langfuse\Enums\ObservationLevel;
 
 /**
  * A custom `id` is normalised into a 16 hex character OTLP span id and a custom

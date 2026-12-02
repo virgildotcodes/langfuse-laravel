@@ -2,7 +2,7 @@
 
 # Laravel AI Integration
 
-> See the [example project](https://github.com/axyr/laravel-langfuse-ai-examples) for a working demo.
+> See the [example project](https://github.com/axyr/laravel-langfuse-ai-examples) for a working demo. It is an upstream axyr/laravel-langfuse example that uses the `Axyr\Langfuse` namespace; replace it with `VirgilDotCodes\Langfuse`.
 
 Auto-instrumentation for the official [Laravel AI SDK](https://laravel.com/docs/ai-sdk). No code changes required.
 
@@ -11,8 +11,6 @@ Auto-instrumentation for the official [Laravel AI SDK](https://laravel.com/docs/
 ```env
 LANGFUSE_LARAVEL_AI_ENABLED=true
 ```
-
-**Note:** Laravel AI uses Prism under the hood. When you enable Laravel AI tracing, Prism tracing is automatically enabled as well - you don't need to set `LANGFUSE_PRISM_ENABLED=true` separately.
 
 ## What gets traced
 
@@ -59,8 +57,8 @@ If a trace is already current, agent generations nest under it and multiple agen
 Set a custom trace before the agent call. Laravel AI generations will nest under it:
 
 ```php
-use Axyr\Langfuse\LangfuseFacade as Langfuse;
-use Axyr\Langfuse\Dto\TraceBody;
+use VirgilDotCodes\Langfuse\LangfuseFacade as Langfuse;
+use VirgilDotCodes\Langfuse\Dto\TraceBody;
 
 $trace = Langfuse::trace(new TraceBody(
     name: 'my-custom-workflow',
@@ -75,7 +73,7 @@ $response = (new MyAgent)->prompt('Do something');
 $trace->end(output: $response->text);
 ```
 
-In a queue worker or a CLI command, call `Langfuse::shutdown()` when the job is done: it ends anything still open and flushes.
+In a queued job, anything still open is ended and flushed after the attempt. In a long-running CLI command, call `Langfuse::shutdown()` at the end of each unit of work.
 
 ---
 

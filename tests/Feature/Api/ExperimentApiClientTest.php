@@ -2,15 +2,15 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Api\ExperimentApiClient;
-use Axyr\Langfuse\Config\LangfuseConfig;
-use Axyr\Langfuse\Dto\ExperimentItemListResponse;
-use Axyr\Langfuse\Dto\ExperimentItemQuery;
-use Axyr\Langfuse\Dto\ExperimentListResponse;
-use Axyr\Langfuse\Dto\ExperimentQuery;
-use Axyr\Langfuse\Dto\ExperimentResponse;
 use Illuminate\Support\Facades\Http;
 use Tests\Fixtures\ExperimentFixtures;
+use VirgilDotCodes\Langfuse\Api\ExperimentApiClient;
+use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
+use VirgilDotCodes\Langfuse\Dto\ExperimentItemListResponse;
+use VirgilDotCodes\Langfuse\Dto\ExperimentItemQuery;
+use VirgilDotCodes\Langfuse\Dto\ExperimentListResponse;
+use VirgilDotCodes\Langfuse\Dto\ExperimentQuery;
+use VirgilDotCodes\Langfuse\Dto\ExperimentResponse;
 
 beforeEach(function () {
     $this->config = new LangfuseConfig(

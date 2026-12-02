@@ -2,6 +2,8 @@
 
 # Upgrading to 0.4
 
+> Since 0.5.0, scores are sent to `POST /api/public/scores` and the score `timestamp` is a `ScoreBody` field instead of a second `score()` argument; see [Scores](scores.md).
+
 0.4.0 moves the package to Langfuse v4. It is a breaking release, and it is not
 optional: **Langfuse Cloud removes every deprecated endpoint on 2026-11-16**,
 including the ingestion endpoint this package used for traces, spans, generations
@@ -9,7 +11,7 @@ and events, and the read endpoints it used for observations, metrics, scores and
 dataset runs.
 
 ```bash
-composer require axyr/laravel-langfuse:^0.4
+composer require virgildotcodes/langfuse-laravel
 ```
 
 ## What changed, in one paragraph
@@ -48,8 +50,9 @@ $trace->end(output: $answer);   // ← new
   so HTTP requests keep working without code changes. Observations ended that way
   are marked `WARNING` with the status message `ended by shutdown`, which is a
   useful signal that a code path is missing an explicit `end()`.
-- **In a queue worker, an Octane server or a long-running command, call
-  `Langfuse::shutdown()`** at the end of the unit of work. It ends every open
+- Queue jobs are ended and flushed after every attempt (since 0.5.0), and Octane
+  requests by the terminate hook. **In a long-running command, call
+  `Langfuse::shutdown()`** at the end of each unit of work. It ends every open
   observation and flushes.
 - `update()` after `end()` is ignored and logs a warning. A second `end()` likewise.
 
@@ -164,8 +167,8 @@ There is no "create experiment" call. An experiment is created implicitly by
 tracing: attach an `ExperimentContext` to each item's trace.
 
 ```php
-use Axyr\Langfuse\Dto\ExperimentContext;
-use Axyr\Langfuse\Dto\ExperimentItemContext;
+use VirgilDotCodes\Langfuse\Dto\ExperimentContext;
+use VirgilDotCodes\Langfuse\Dto\ExperimentItemContext;
 
 $experiment = ExperimentContext::named('run-2026-01', datasetId: 'ds-1');
 

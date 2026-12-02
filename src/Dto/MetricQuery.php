@@ -2,14 +2,15 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Dto;
+namespace VirgilDotCodes\Langfuse\Dto;
 
 /**
  * Structured query for the Langfuse Metrics API (GET /api/public/v2/metrics).
  *
- * v2 views: `observations`, `scores-numeric`, `scores-boolean` and
- * `scores-categorical`. The v1 `traces` view is gone; use `observations` with a
- * filter or grouping on `isRootObservation` for trace-level numbers.
+ * v2 views: `observations`, `scores-numeric`, `scores-boolean`,
+ * `scores-categorical` and `billable-units` (Langfuse v4.90.0+). The v1 `traces`
+ * view is gone; use `observations` with a filter or grouping on
+ * `isRootObservation` for trace-level numbers.
  *
  * Grouping on a high-cardinality dimension (`id`, `traceId`, `userId`,
  * `sessionId`, `parentObservationId`, `observationId`) returns 400; those stay
@@ -25,7 +26,7 @@ namespace Axyr\Langfuse\Dto;
  */
 readonly class MetricQuery
 {
-    public const VIEWS = ['observations', 'scores-numeric', 'scores-boolean', 'scores-categorical'];
+    public const VIEWS = ['observations', 'scores-numeric', 'scores-boolean', 'scores-categorical', 'billable-units'];
 
     /**
      * @param  array<int, array<string, mixed>>  $metrics

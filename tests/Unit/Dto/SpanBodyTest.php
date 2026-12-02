@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Dto\IdGenerator;
-use Axyr\Langfuse\Dto\SpanBody;
-use Axyr\Langfuse\Enums\ObservationLevel;
-use Axyr\Langfuse\Enums\ObservationType;
+use VirgilDotCodes\Langfuse\Dto\IdGenerator;
+use VirgilDotCodes\Langfuse\Dto\SpanBody;
+use VirgilDotCodes\Langfuse\Enums\ObservationLevel;
+use VirgilDotCodes\Langfuse\Enums\ObservationType;
 
 const SPAN_TRACE_ID = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const SPAN_ID = 'bbbbbbbbbbbbbbbb';
@@ -142,7 +142,7 @@ it('includes environment and type in serialization', function () {
 });
 
 it('implements SerializableInterface', function () {
-    expect(new SpanBody(id: SPAN_ID))->toBeInstanceOf(\Axyr\Langfuse\Contracts\SerializableInterface::class);
+    expect(new SpanBody(id: SPAN_ID))->toBeInstanceOf(\VirgilDotCodes\Langfuse\Contracts\SerializableInterface::class);
 });
 
 it('stamps an environment only when none is set', function () {

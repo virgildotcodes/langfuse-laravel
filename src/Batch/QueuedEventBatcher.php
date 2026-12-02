@@ -2,15 +2,14 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Batch;
+namespace VirgilDotCodes\Langfuse\Batch;
 
-use Axyr\Langfuse\Dto\IngestionBatch;
-use Axyr\Langfuse\Dto\Otlp\OtlpExportRequest;
-use Axyr\Langfuse\Jobs\SendIngestionBatchJob;
-use Axyr\Langfuse\Jobs\SendOtelBatchJob;
+use VirgilDotCodes\Langfuse\Dto\Otlp\OtlpExportRequest;
+use VirgilDotCodes\Langfuse\Jobs\SendOtelBatchJob;
+use VirgilDotCodes\Langfuse\Jobs\SendScoresBatchJob;
 
 /**
- * Hands the serialised payloads to the queue. The 4 MB split happens before
+ * Hands the serialised payloads to the queue. Splitting happens before
  * dispatch, so a queued payload stays bounded.
  */
 class QueuedEventBatcher extends AbstractEventBatcher
@@ -21,9 +20,14 @@ class QueuedEventBatcher extends AbstractEventBatcher
             ->onQueue($this->config->queue);
     }
 
-    protected function sendScores(IngestionBatch $batch): void
+    protected function scoreChunks(array $scores): array
     {
-        SendIngestionBatchJob::dispatch($batch->toArray())
+        return ScoreChunker::forQueue($scores);
+    }
+
+    protected function sendScores(array $scores): void
+    {
+        SendScoresBatchJob::dispatch($scores)
             ->onQueue($this->config->queue);
     }
 }

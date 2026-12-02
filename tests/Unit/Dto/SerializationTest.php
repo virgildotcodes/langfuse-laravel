@@ -2,16 +2,16 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Config\LangfuseConfig;
-use Axyr\Langfuse\Dto\GenerationBody;
-use Axyr\Langfuse\Dto\SpanBody;
-use Axyr\Langfuse\Dto\Timestamp;
-use Axyr\Langfuse\Dto\TraceBody;
-use Axyr\Langfuse\Dto\Usage;
-use Axyr\Langfuse\Objects\LangfuseTrace;
-use Axyr\Langfuse\Otlp\OtlpRequestFactory;
-use Axyr\Langfuse\Testing\RecordingEventBatcher;
-use Axyr\Langfuse\Version;
+use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
+use VirgilDotCodes\Langfuse\Dto\GenerationBody;
+use VirgilDotCodes\Langfuse\Dto\SpanBody;
+use VirgilDotCodes\Langfuse\Dto\Timestamp;
+use VirgilDotCodes\Langfuse\Dto\TraceBody;
+use VirgilDotCodes\Langfuse\Dto\Usage;
+use VirgilDotCodes\Langfuse\Objects\LangfuseTrace;
+use VirgilDotCodes\Langfuse\Otlp\OtlpRequestFactory;
+use VirgilDotCodes\Langfuse\Testing\RecordingEventBatcher;
+use VirgilDotCodes\Langfuse\Version;
 
 /**
  * The canary payload: one trace with a root span, one generation and one child
@@ -121,12 +121,12 @@ it('posts one resourceSpans entry with the resource and the scope', function () 
         ->and($payload['resourceSpans'])->toHaveCount(1)
         ->and($payload['resourceSpans'][0]['resource']['attributes'])->toBe([
             ['key' => 'service.name', 'value' => ['stringValue' => 'canary-app']],
-            ['key' => 'telemetry.sdk.name', 'value' => ['stringValue' => 'langfuse-php']],
+            ['key' => 'telemetry.sdk.name', 'value' => ['stringValue' => 'langfuse-laravel']],
             ['key' => 'telemetry.sdk.language', 'value' => ['stringValue' => 'php']],
             ['key' => 'telemetry.sdk.version', 'value' => ['stringValue' => Version::SDK_VERSION]],
         ])
         ->and($payload['resourceSpans'][0]['scopeSpans'][0]['scope'])->toBe([
-            'name' => 'langfuse-php',
+            'name' => 'langfuse-laravel',
             'version' => Version::SDK_VERSION,
         ]);
 });

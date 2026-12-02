@@ -2,51 +2,54 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse;
+namespace VirgilDotCodes\Langfuse;
 
-use Axyr\Langfuse\Api\DatasetApiClient;
-use Axyr\Langfuse\Api\DatasetItemApiClient;
-use Axyr\Langfuse\Api\ExperimentApiClient;
-use Axyr\Langfuse\Api\IngestionApiClient;
-use Axyr\Langfuse\Api\MetricsApiClient;
-use Axyr\Langfuse\Api\ObservationApiClient;
-use Axyr\Langfuse\Api\OtelTraceApiClient;
-use Axyr\Langfuse\Api\PromptApiClient;
-use Axyr\Langfuse\Api\ScoreApiClient;
-use Axyr\Langfuse\Batch\EventBatcher;
-use Axyr\Langfuse\Batch\NullEventBatcher;
-use Axyr\Langfuse\Batch\QueuedEventBatcher;
-use Axyr\Langfuse\Cache\PromptCache;
-use Axyr\Langfuse\Config\LangfuseConfig;
-use Axyr\Langfuse\Contracts\DatasetApiClientInterface;
-use Axyr\Langfuse\Contracts\DatasetItemApiClientInterface;
-use Axyr\Langfuse\Contracts\EventBatcherInterface;
-use Axyr\Langfuse\Contracts\ExperimentApiClientInterface;
-use Axyr\Langfuse\Contracts\IngestionApiClientInterface;
-use Axyr\Langfuse\Contracts\LangfuseClientInterface;
-use Axyr\Langfuse\Contracts\MetricsApiClientInterface;
-use Axyr\Langfuse\Contracts\ObservationApiClientInterface;
-use Axyr\Langfuse\Contracts\OtelTraceApiClientInterface;
-use Axyr\Langfuse\Contracts\PromptApiClientInterface;
-use Axyr\Langfuse\Contracts\PromptCacheInterface;
-use Axyr\Langfuse\Contracts\ScoreApiClientInterface;
-use Axyr\Langfuse\Contracts\TraceContextResolverInterface;
-use Axyr\Langfuse\Objects\OpenObservationRegistry;
-use Axyr\Langfuse\Prompt\CurrentPromptRegistry;
-use Axyr\Langfuse\Prompt\PromptManager;
-use Axyr\Langfuse\Tracing\AuthTraceContextResolver;
 use Illuminate\Contracts\Config\Repository;
+use Illuminate\Contracts\Foundation\Application;
+use Illuminate\Queue\Events\JobAttempted;
+use Illuminate\Queue\Jobs\SyncJob;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
+use VirgilDotCodes\Langfuse\Api\DatasetApiClient;
+use VirgilDotCodes\Langfuse\Api\DatasetItemApiClient;
+use VirgilDotCodes\Langfuse\Api\ExperimentApiClient;
+use VirgilDotCodes\Langfuse\Api\MetricsApiClient;
+use VirgilDotCodes\Langfuse\Api\ObservationApiClient;
+use VirgilDotCodes\Langfuse\Api\OtelTraceApiClient;
+use VirgilDotCodes\Langfuse\Api\PromptApiClient;
+use VirgilDotCodes\Langfuse\Api\ScoreApiClient;
+use VirgilDotCodes\Langfuse\Batch\EventBatcher;
+use VirgilDotCodes\Langfuse\Batch\NullEventBatcher;
+use VirgilDotCodes\Langfuse\Batch\QueuedEventBatcher;
+use VirgilDotCodes\Langfuse\Cache\PromptCache;
+use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
+use VirgilDotCodes\Langfuse\Contracts\DatasetApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\DatasetItemApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\EventBatcherInterface;
+use VirgilDotCodes\Langfuse\Contracts\ExperimentApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\MetricsApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\ObservationApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\OtelTraceApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\PromptApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\PromptCacheInterface;
+use VirgilDotCodes\Langfuse\Contracts\ScoreApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\TraceContextResolverInterface;
+use VirgilDotCodes\Langfuse\Objects\OpenObservationRegistry;
+use VirgilDotCodes\Langfuse\Prompt\CurrentPromptRegistry;
+use VirgilDotCodes\Langfuse\Prompt\PromptManager;
+use VirgilDotCodes\Langfuse\Tracing\AuthTraceContextResolver;
 
 class LangfuseServiceProvider extends ServiceProvider
 {
+    private bool $shuttingDown = false;
+
     public function register(): void
     {
         $this->mergeConfigFrom(__DIR__ . '/../config/langfuse.php', 'langfuse');
 
         $this->registerConfig();
-        $this->registerIngestion();
+        $this->registerApiClients();
         $this->registerPrompts();
 
         $this->app->singleton(TraceContextResolverInterface::class, AuthTraceContextResolver::class);
@@ -61,15 +64,54 @@ class LangfuseServiceProvider extends ServiceProvider
 
         // v4 exports an observation only when it ends, so the terminate hook
         // ends whatever is still open before the final flush.
-        $this->app->terminating(function () {
-            /** @var LangfuseClientInterface $langfuse */
-            $langfuse = $this->app->make(LangfuseClientInterface::class);
-            $langfuse->shutdown();
+        // Resolved from the application being terminated, which under Octane is
+        // the request's sandbox rather than the application that booted.
+        $this->app->terminating(function (Application $app) {
+            $this->shutdown($app);
         });
+
+        $this->registerQueueLifecycle();
 
         $this->registerPrismIntegration();
         $this->registerLaravelAiIntegration();
         $this->registerNeuronAiIntegration();
+    }
+
+    /**
+     * Every attempt of a queued job - completed, failed or released - is a unit
+     * of work, and a worker never terminates between them. A SyncJob runs inside
+     * its caller (dispatchSync, a sync-driver connection of any name), whose
+     * trace must stay open; a job that never resolved the client has nothing to end.
+     */
+    private function registerQueueLifecycle(): void
+    {
+        Event::listen(JobAttempted::class, function (JobAttempted $event) {
+            if ($event->job instanceof SyncJob || ! $this->app->resolved(LangfuseClientInterface::class)) {
+                return;
+            }
+
+            $this->shutdown($this->app);
+        });
+    }
+
+    /**
+     * Guarded against re-entry: a shutdown's own export can run a job inline.
+     */
+    private function shutdown(Application $app): void
+    {
+        if ($this->shuttingDown) {
+            return;
+        }
+
+        $this->shuttingDown = true;
+
+        try {
+            /** @var LangfuseClientInterface $langfuse */
+            $langfuse = $app->make(LangfuseClientInterface::class);
+            $langfuse->shutdown();
+        } finally {
+            $this->shuttingDown = false;
+        }
     }
 
     private function registerConfig(): void
@@ -85,9 +127,8 @@ class LangfuseServiceProvider extends ServiceProvider
         });
     }
 
-    private function registerIngestion(): void
+    private function registerApiClients(): void
     {
-        $this->app->singleton(IngestionApiClientInterface::class, IngestionApiClient::class);
         $this->app->singleton(OtelTraceApiClientInterface::class, OtelTraceApiClient::class);
         $this->app->singleton(ScoreApiClientInterface::class, ScoreApiClient::class);
         $this->app->singleton(ObservationApiClientInterface::class, ObservationApiClient::class);
@@ -152,7 +193,7 @@ class LangfuseServiceProvider extends ServiceProvider
 
     private function registerNeuronAiIntegration(): void
     {
-        if (! interface_exists(\NeuronAI\Observability\ObserverInterface::class)) {
+        if (! class_exists(\NeuronAI\Observability\ObservabilityEvent::class)) {
             return;
         }
 
@@ -163,7 +204,7 @@ class LangfuseServiceProvider extends ServiceProvider
             return;
         }
 
-        $this->app->scoped(NeuronAi\NeuronAiObserver::class);
+        $this->app->scoped(NeuronAi\NeuronAiListener::class);
     }
 
     private function registerPrismIntegration(): void
@@ -175,17 +216,12 @@ class LangfuseServiceProvider extends ServiceProvider
         /** @var LangfuseConfig $config */
         $config = $this->app->make(LangfuseConfig::class);
 
-        if (! $config->shouldEnablePrism()) {
+        if (! $config->prismEnabled) {
             return;
         }
 
         $this->app->extend(\Prism\Prism\PrismManager::class, function (\Prism\Prism\PrismManager $manager) {
-            return new Prism\TracingPrismManager(
-                app: $this->app,
-                inner: $manager,
-                langfuse: $this->app->make(LangfuseClientInterface::class),
-                prompts: $this->app->make(CurrentPromptRegistry::class),
-            );
+            return new Prism\TracingPrismManager(app: $this->app, inner: $manager);
         });
     }
 }

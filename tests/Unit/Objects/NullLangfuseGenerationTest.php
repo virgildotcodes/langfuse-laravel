@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Objects\NullLangfuseGeneration;
+use VirgilDotCodes\Langfuse\Objects\NullLangfuseGeneration;
 
 it('does not enqueue events on construction', function () {
     $generation = new NullLangfuseGeneration();

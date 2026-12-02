@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Api\Concerns;
+namespace VirgilDotCodes\Langfuse\Api\Concerns;
 
 trait SerializesQueryParameters
 {

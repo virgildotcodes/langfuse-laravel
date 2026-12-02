@@ -2,16 +2,16 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Jobs;
+namespace VirgilDotCodes\Langfuse\Jobs;
 
-use Axyr\Langfuse\Contracts\OtelTraceApiClientInterface;
-use Axyr\Langfuse\Dto\OtelExportResult;
-use Axyr\Langfuse\Exceptions\LangfuseExportRetryException;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Support\Facades\Log;
+use VirgilDotCodes\Langfuse\Contracts\OtelTraceApiClientInterface;
+use VirgilDotCodes\Langfuse\Dto\OtelExportResult;
+use VirgilDotCodes\Langfuse\Exceptions\LangfuseExportRetryException;
 
 class SendOtelBatchJob implements ShouldQueue
 {

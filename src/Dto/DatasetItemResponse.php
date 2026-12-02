@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Dto;
+namespace VirgilDotCodes\Langfuse\Dto;
 
-use Axyr\Langfuse\Enums\DatasetStatus;
+use VirgilDotCodes\Langfuse\Enums\DatasetStatus;
 
 readonly class DatasetItemResponse
 {

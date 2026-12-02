@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Dto\ChatPrompt;
-use Axyr\Langfuse\Dto\PromptFactory;
-use Axyr\Langfuse\Dto\TextPrompt;
+use VirgilDotCodes\Langfuse\Dto\ChatPrompt;
+use VirgilDotCodes\Langfuse\Dto\PromptFactory;
+use VirgilDotCodes\Langfuse\Dto\TextPrompt;
 
 it('creates text prompt from api response', function () {
     $prompt = PromptFactory::fromApiResponse([

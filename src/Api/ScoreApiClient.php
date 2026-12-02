@@ -2,37 +2,46 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Api;
+namespace VirgilDotCodes\Langfuse\Api;
 
-use Axyr\Langfuse\Config\LangfuseConfig;
-use Axyr\Langfuse\Contracts\IngestionApiClientInterface;
-use Axyr\Langfuse\Contracts\ScoreApiClientInterface;
-use Axyr\Langfuse\Dto\IngestionBatch;
-use Axyr\Langfuse\Dto\IngestionResponse;
-use Axyr\Langfuse\Dto\ScoreListResponse;
-use Axyr\Langfuse\Dto\ScoreQuery;
-use Axyr\Langfuse\Dto\ScoreResponse;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
+use VirgilDotCodes\Langfuse\Contracts\ScoreApiClientInterface;
+use VirgilDotCodes\Langfuse\Dto\ScoreListResponse;
+use VirgilDotCodes\Langfuse\Dto\ScoreQuery;
+use VirgilDotCodes\Langfuse\Dto\ScoreResponse;
+use VirgilDotCodes\Langfuse\Dto\ScoreWriteResult;
 
 /**
- * Owns every score call. Reads use v3, writes still go through the ingestion
- * endpoint as `score-create` events, which v4 keeps supporting; moving them to
- * POST /api/public/scores later is a change to this file alone.
+ * Owns every score call. Reads use v3; writes POST arrays of encoded scores
+ * to /api/public/scores, for both the synchronous batcher and the queued job.
  */
 class ScoreApiClient implements ScoreApiClientInterface
 {
     /** Everything the get-by-id lookup can return about a single score. */
     private const ALL_FIELDS = 'details,subject,annotation';
 
+    /** Statuses worth retrying, the same set the OTLP export retries. */
+    private const RETRYABLE_STATUSES = [429, 502, 503, 504];
+
     public function __construct(
         private readonly LangfuseConfig $config,
-        private readonly IngestionApiClientInterface $ingestionApiClient,
     ) {}
 
-    public function ingest(IngestionBatch $batch): ?IngestionResponse
+    /**
+     * @param list<string> $scores
+     */
+    public function send(array $scores): ScoreWriteResult
     {
-        return $this->ingestionApiClient->send($batch);
+        try {
+            return $this->doSend($scores);
+        } catch (\Throwable $throwable) {
+            Log::warning('Langfuse score write error', ['message' => $throwable->getMessage()]);
+
+            return ScoreWriteResult::transportError($throwable->getMessage());
+        }
     }
 
     public function get(string $scoreId): ?ScoreResponse
@@ -66,6 +75,94 @@ class ScoreApiClient implements ScoreApiClientInterface
 
             return false;
         }
+    }
+
+    /**
+     * Redirects are not followed: a redirected POST comes back as a GET, which
+     * lists scores with a 200 instead of writing them. Only 202 and 207 mean
+     * the array was written; any other status is a failed write.
+     *
+     * @param list<string> $scores
+     */
+    private function doSend(array $scores): ScoreWriteResult
+    {
+        $response = Http::withHeaders([
+            'Authorization' => $this->config->authHeader(),
+        ])
+            ->withoutRedirecting()
+            ->timeout($this->config->requestTimeout)
+            ->withBody('[' . implode(',', $scores) . ']', 'application/json')
+            ->post($this->config->scoresUrl());
+
+        if ($response->status() === 207) {
+            return $this->reportRejections($response);
+        }
+
+        if ($response->status() !== 202) {
+            return $this->readFailure($response, count($scores));
+        }
+
+        return ScoreWriteResult::accepted($response->status(), count($scores));
+    }
+
+    private function readFailure(Response $response, int $scores): ScoreWriteResult
+    {
+        $status = $response->status();
+        $retryable = in_array($status, self::RETRYABLE_STATUSES, true);
+
+        Log::warning('Langfuse score write failed', [
+            'status' => $status,
+            'retryable' => $retryable,
+            'scores' => $scores,
+            'body' => $response->body(),
+        ]);
+
+        $retryAfter = $response->header('Retry-After');
+
+        return ScoreWriteResult::failed(
+            status: $status,
+            retryable: $retryable,
+            retryAfterSeconds: ctype_digit($retryAfter) ? (int) $retryAfter : null,
+            errorMessage: $response->body(),
+        );
+    }
+
+    /**
+     * A 207 carries `{accepted, rejected, errors: [{message}]}`; it is logged
+     * here, once, and never retried.
+     */
+    private function reportRejections(Response $response): ScoreWriteResult
+    {
+        $accepted = $response->json('accepted');
+        $rejected = $response->json('rejected');
+        $errors = $this->errorMessages($response->json('errors'));
+
+        $result = ScoreWriteResult::partial(
+            acceptedScores: is_int($accepted) ? $accepted : 0,
+            rejectedScores: is_int($rejected) ? $rejected : 0,
+            errors: $errors,
+        );
+
+        Log::warning('Langfuse rejected scores', [
+            'accepted' => $result->acceptedScores,
+            'rejected' => $result->rejectedScores,
+            'errors' => $result->errors,
+        ]);
+
+        return $result;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function errorMessages(mixed $errors): array
+    {
+        $messages = array_map(
+            fn(mixed $error): mixed => is_array($error) ? ($error['message'] ?? null) : null,
+            is_array($errors) ? array_values($errors) : [],
+        );
+
+        return array_values(array_filter($messages, is_string(...)));
     }
 
     /**

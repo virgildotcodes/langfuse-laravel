@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Contracts;
+namespace VirgilDotCodes\Langfuse\Contracts;
 
 /**
  * Supplies default userId and sessionId values for traces that do not set

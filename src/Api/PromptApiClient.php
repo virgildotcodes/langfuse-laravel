@@ -2,16 +2,16 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Api;
+namespace VirgilDotCodes\Langfuse\Api;
 
-use Axyr\Langfuse\Config\LangfuseConfig;
-use Axyr\Langfuse\Contracts\PromptApiClientInterface;
-use Axyr\Langfuse\Contracts\PromptInterface;
-use Axyr\Langfuse\Dto\CreatePromptBody;
-use Axyr\Langfuse\Dto\PromptFactory;
-use Axyr\Langfuse\Dto\PromptListResponse;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
+use VirgilDotCodes\Langfuse\Contracts\PromptApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\PromptInterface;
+use VirgilDotCodes\Langfuse\Dto\CreatePromptBody;
+use VirgilDotCodes\Langfuse\Dto\PromptFactory;
+use VirgilDotCodes\Langfuse\Dto\PromptListResponse;
 
 class PromptApiClient implements PromptApiClientInterface
 {

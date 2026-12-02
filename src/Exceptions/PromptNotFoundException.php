@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Exceptions;
+namespace VirgilDotCodes\Langfuse\Exceptions;
 
 use RuntimeException;
 

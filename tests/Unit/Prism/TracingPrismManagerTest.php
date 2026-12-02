@@ -2,12 +2,11 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Contracts\LangfuseClientInterface;
-use Axyr\Langfuse\Prism\TracingPrismManager;
-use Axyr\Langfuse\Prism\TracingProvider;
 use Illuminate\Contracts\Foundation\Application;
 use Prism\Prism\PrismManager;
 use Prism\Prism\Providers\Provider;
+use VirgilDotCodes\Langfuse\Prism\TracingPrismManager;
+use VirgilDotCodes\Langfuse\Prism\TracingProvider;
 
 it('wraps resolved provider with TracingProvider', function () {
     $innerProvider = Mockery::mock(Provider::class);
@@ -18,13 +17,11 @@ it('wraps resolved provider with TracingProvider', function () {
         ->once()
         ->andReturn($innerProvider);
 
-    $langfuse = Mockery::mock(LangfuseClientInterface::class);
     $app = Mockery::mock(Application::class);
 
     $manager = new TracingPrismManager(
         app: $app,
         inner: $innerManager,
-        langfuse: $langfuse,
     );
 
     $provider = $manager->resolve('openai');
@@ -39,13 +36,11 @@ it('delegates extend to inner manager', function () {
         ->once()
         ->andReturnSelf();
 
-    $langfuse = Mockery::mock(LangfuseClientInterface::class);
     $app = Mockery::mock(Application::class);
 
     $manager = new TracingPrismManager(
         app: $app,
         inner: $innerManager,
-        langfuse: $langfuse,
     );
 
     $result = $manager->extend('custom', fn() => Mockery::mock(Provider::class));
@@ -63,13 +58,11 @@ it('passes provider config to inner resolve', function () {
         ->once()
         ->andReturn($innerProvider);
 
-    $langfuse = Mockery::mock(LangfuseClientInterface::class);
     $app = Mockery::mock(Application::class);
 
     $manager = new TracingPrismManager(
         app: $app,
         inner: $innerManager,
-        langfuse: $langfuse,
     );
 
     $provider = $manager->resolve('openai', $config);

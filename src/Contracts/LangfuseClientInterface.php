@@ -2,33 +2,33 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Contracts;
+namespace VirgilDotCodes\Langfuse\Contracts;
 
-use Axyr\Langfuse\Dto\CreateDatasetBody;
-use Axyr\Langfuse\Dto\CreateDatasetItemBody;
-use Axyr\Langfuse\Dto\CreatePromptBody;
-use Axyr\Langfuse\Dto\DatasetItemListResponse;
-use Axyr\Langfuse\Dto\DatasetItemQuery;
-use Axyr\Langfuse\Dto\DatasetItemResponse;
-use Axyr\Langfuse\Dto\DatasetListResponse;
-use Axyr\Langfuse\Dto\DatasetResponse;
-use Axyr\Langfuse\Dto\ExperimentItemListResponse;
-use Axyr\Langfuse\Dto\ExperimentItemQuery;
-use Axyr\Langfuse\Dto\ExperimentListResponse;
-use Axyr\Langfuse\Dto\ExperimentQuery;
-use Axyr\Langfuse\Dto\ExperimentResponse;
-use Axyr\Langfuse\Dto\MetricQuery;
-use Axyr\Langfuse\Dto\MetricsResponse;
-use Axyr\Langfuse\Dto\ObservationListResponse;
-use Axyr\Langfuse\Dto\ObservationQuery;
-use Axyr\Langfuse\Dto\ObservationResponse;
-use Axyr\Langfuse\Dto\PromptListResponse;
-use Axyr\Langfuse\Dto\ScoreBody;
-use Axyr\Langfuse\Dto\ScoreListResponse;
-use Axyr\Langfuse\Dto\ScoreQuery;
-use Axyr\Langfuse\Dto\ScoreResponse;
-use Axyr\Langfuse\Dto\TraceBody;
-use Axyr\Langfuse\Objects\LangfuseTrace;
+use VirgilDotCodes\Langfuse\Dto\CreateDatasetBody;
+use VirgilDotCodes\Langfuse\Dto\CreateDatasetItemBody;
+use VirgilDotCodes\Langfuse\Dto\CreatePromptBody;
+use VirgilDotCodes\Langfuse\Dto\DatasetItemListResponse;
+use VirgilDotCodes\Langfuse\Dto\DatasetItemQuery;
+use VirgilDotCodes\Langfuse\Dto\DatasetItemResponse;
+use VirgilDotCodes\Langfuse\Dto\DatasetListResponse;
+use VirgilDotCodes\Langfuse\Dto\DatasetResponse;
+use VirgilDotCodes\Langfuse\Dto\ExperimentItemListResponse;
+use VirgilDotCodes\Langfuse\Dto\ExperimentItemQuery;
+use VirgilDotCodes\Langfuse\Dto\ExperimentListResponse;
+use VirgilDotCodes\Langfuse\Dto\ExperimentQuery;
+use VirgilDotCodes\Langfuse\Dto\ExperimentResponse;
+use VirgilDotCodes\Langfuse\Dto\MetricQuery;
+use VirgilDotCodes\Langfuse\Dto\MetricsResponse;
+use VirgilDotCodes\Langfuse\Dto\ObservationListResponse;
+use VirgilDotCodes\Langfuse\Dto\ObservationQuery;
+use VirgilDotCodes\Langfuse\Dto\ObservationResponse;
+use VirgilDotCodes\Langfuse\Dto\PromptListResponse;
+use VirgilDotCodes\Langfuse\Dto\ScoreBody;
+use VirgilDotCodes\Langfuse\Dto\ScoreListResponse;
+use VirgilDotCodes\Langfuse\Dto\ScoreQuery;
+use VirgilDotCodes\Langfuse\Dto\ScoreResponse;
+use VirgilDotCodes\Langfuse\Dto\TraceBody;
+use VirgilDotCodes\Langfuse\Objects\LangfuseTrace;
 
 interface LangfuseClientInterface
 {
@@ -39,10 +39,10 @@ interface LangfuseClientInterface
     public function setCurrentTrace(LangfuseTrace $trace): void;
 
     /**
-     * `$timestamp` sets the ingestion envelope timestamp, which together with
-     * the score id and name decides whether a score overwrites an earlier one.
+     * The body's `timestamp`, together with its id and name, decides whether a
+     * score overwrites an earlier one.
      */
-    public function score(ScoreBody $body, ?string $timestamp = null): void;
+    public function score(ScoreBody $body): void;
 
     public function getScore(string $scoreId): ?ScoreResponse;
 
@@ -93,7 +93,7 @@ interface LangfuseClientInterface
     public function isEnabled(): bool;
 
     /**
-     * @param string|array<int, array<string, string>>|null $fallback
+     * @param string|array<int, array<string, mixed>>|null $fallback
      */
     public function prompt(
         string $name,

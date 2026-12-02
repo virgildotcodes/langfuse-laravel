@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Dto;
+namespace VirgilDotCodes\Langfuse\Dto;
 
 /**
  * OTLP carries span edges as `startTimeUnixNano` / `endTimeUnixNano`: 64-bit

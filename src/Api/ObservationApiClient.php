@@ -2,16 +2,16 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Api;
+namespace VirgilDotCodes\Langfuse\Api;
 
-use Axyr\Langfuse\Api\Concerns\SerializesQueryParameters;
-use Axyr\Langfuse\Config\LangfuseConfig;
-use Axyr\Langfuse\Contracts\ObservationApiClientInterface;
-use Axyr\Langfuse\Dto\ObservationListResponse;
-use Axyr\Langfuse\Dto\ObservationQuery;
-use Axyr\Langfuse\Dto\ObservationResponse;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use VirgilDotCodes\Langfuse\Api\Concerns\SerializesQueryParameters;
+use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
+use VirgilDotCodes\Langfuse\Contracts\ObservationApiClientInterface;
+use VirgilDotCodes\Langfuse\Dto\ObservationListResponse;
+use VirgilDotCodes\Langfuse\Dto\ObservationQuery;
+use VirgilDotCodes\Langfuse\Dto\ObservationResponse;
 
 class ObservationApiClient implements ObservationApiClientInterface
 {

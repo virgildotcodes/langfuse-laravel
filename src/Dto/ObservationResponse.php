@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Dto;
+namespace VirgilDotCodes\Langfuse\Dto;
 
-use Axyr\Langfuse\Enums\ObservationLevel;
+use VirgilDotCodes\Langfuse\Enums\ObservationLevel;
 
 /**
  * Mirrors the ObservationV2 schema; the wide constructor maps the response

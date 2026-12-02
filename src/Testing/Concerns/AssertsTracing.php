@@ -2,18 +2,18 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Testing\Concerns;
+namespace VirgilDotCodes\Langfuse\Testing\Concerns;
 
-use Axyr\Langfuse\Contracts\EndsOnShutdownInterface;
-use Axyr\Langfuse\Dto\ScoreBody;
-use Axyr\Langfuse\Enums\ObservationType;
-use Axyr\Langfuse\Objects\LangfuseGeneration;
-use Axyr\Langfuse\Objects\LangfuseSpan;
-use Axyr\Langfuse\Objects\LangfuseTrace;
-use Axyr\Langfuse\Objects\OpenObservationRegistry;
-use Axyr\Langfuse\Testing\RecordingEventBatcher;
-use Axyr\Langfuse\Tracing\CompletedObservation;
 use PHPUnit\Framework\Assert;
+use VirgilDotCodes\Langfuse\Contracts\EndsOnShutdownInterface;
+use VirgilDotCodes\Langfuse\Dto\ScoreBody;
+use VirgilDotCodes\Langfuse\Enums\ObservationType;
+use VirgilDotCodes\Langfuse\Objects\LangfuseGeneration;
+use VirgilDotCodes\Langfuse\Objects\LangfuseSpan;
+use VirgilDotCodes\Langfuse\Objects\LangfuseTrace;
+use VirgilDotCodes\Langfuse\Objects\OpenObservationRegistry;
+use VirgilDotCodes\Langfuse\Testing\RecordingEventBatcher;
+use VirgilDotCodes\Langfuse\Tracing\CompletedObservation;
 
 /**
  * Assertions on the v4 lifecycle: an object is "created" as soon as it exists,

@@ -2,12 +2,12 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Contracts;
+namespace VirgilDotCodes\Langfuse\Contracts;
 
-use Axyr\Langfuse\Dto\CreateDatasetItemBody;
-use Axyr\Langfuse\Dto\DatasetItemListResponse;
-use Axyr\Langfuse\Dto\DatasetItemQuery;
-use Axyr\Langfuse\Dto\DatasetItemResponse;
+use VirgilDotCodes\Langfuse\Dto\CreateDatasetItemBody;
+use VirgilDotCodes\Langfuse\Dto\DatasetItemListResponse;
+use VirgilDotCodes\Langfuse\Dto\DatasetItemQuery;
+use VirgilDotCodes\Langfuse\Dto\DatasetItemResponse;
 
 interface DatasetItemApiClientInterface
 {

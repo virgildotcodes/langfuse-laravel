@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Tracing;
+namespace VirgilDotCodes\Langfuse\Tracing;
 
 use Illuminate\Contracts\Auth\Authenticatable;
 use Stringable;

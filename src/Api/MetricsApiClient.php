@@ -2,14 +2,14 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Api;
+namespace VirgilDotCodes\Langfuse\Api;
 
-use Axyr\Langfuse\Config\LangfuseConfig;
-use Axyr\Langfuse\Contracts\MetricsApiClientInterface;
-use Axyr\Langfuse\Dto\MetricQuery;
-use Axyr\Langfuse\Dto\MetricsResponse;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
+use VirgilDotCodes\Langfuse\Contracts\MetricsApiClientInterface;
+use VirgilDotCodes\Langfuse\Dto\MetricQuery;
+use VirgilDotCodes\Langfuse\Dto\MetricsResponse;
 
 class MetricsApiClient implements MetricsApiClientInterface
 {

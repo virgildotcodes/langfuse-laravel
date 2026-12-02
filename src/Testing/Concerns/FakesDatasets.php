@@ -2,17 +2,17 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Testing\Concerns;
+namespace VirgilDotCodes\Langfuse\Testing\Concerns;
 
-use Axyr\Langfuse\Dto\CreateDatasetBody;
-use Axyr\Langfuse\Dto\CreateDatasetItemBody;
-use Axyr\Langfuse\Dto\DatasetItemListResponse;
-use Axyr\Langfuse\Dto\DatasetItemQuery;
-use Axyr\Langfuse\Dto\DatasetItemResponse;
-use Axyr\Langfuse\Dto\DatasetListResponse;
-use Axyr\Langfuse\Dto\DatasetResponse;
-use Axyr\Langfuse\Dto\PromptListMeta;
 use PHPUnit\Framework\Assert;
+use VirgilDotCodes\Langfuse\Dto\CreateDatasetBody;
+use VirgilDotCodes\Langfuse\Dto\CreateDatasetItemBody;
+use VirgilDotCodes\Langfuse\Dto\DatasetItemListResponse;
+use VirgilDotCodes\Langfuse\Dto\DatasetItemQuery;
+use VirgilDotCodes\Langfuse\Dto\DatasetItemResponse;
+use VirgilDotCodes\Langfuse\Dto\DatasetListResponse;
+use VirgilDotCodes\Langfuse\Dto\DatasetResponse;
+use VirgilDotCodes\Langfuse\Dto\PromptListMeta;
 
 /**
  * Datasets and dataset items are unchanged in v4 and keep page-style meta.

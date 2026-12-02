@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Dto\ObservationQuery;
+use VirgilDotCodes\Langfuse\Dto\ObservationQuery;
 
 it('returns an empty query when no filters are set', function () {
     expect((new ObservationQuery())->toQuery())->toBe([]);

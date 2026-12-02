@@ -2,19 +2,19 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Objects;
+namespace VirgilDotCodes\Langfuse\Objects;
 
-use Axyr\Langfuse\Contracts\EndsOnShutdownInterface;
-use Axyr\Langfuse\Contracts\EventBatcherInterface;
-use Axyr\Langfuse\Dto\EventBody;
-use Axyr\Langfuse\Dto\GenerationBody;
-use Axyr\Langfuse\Dto\IdGenerator;
-use Axyr\Langfuse\Dto\ScoreBody;
-use Axyr\Langfuse\Dto\SpanBody;
-use Axyr\Langfuse\Dto\TraceBody;
-use Axyr\Langfuse\Tracing\CompletedObservation;
-use Axyr\Langfuse\Tracing\TraceContext;
 use Illuminate\Support\Facades\Log;
+use VirgilDotCodes\Langfuse\Contracts\EndsOnShutdownInterface;
+use VirgilDotCodes\Langfuse\Contracts\EventBatcherInterface;
+use VirgilDotCodes\Langfuse\Dto\EventBody;
+use VirgilDotCodes\Langfuse\Dto\GenerationBody;
+use VirgilDotCodes\Langfuse\Dto\IdGenerator;
+use VirgilDotCodes\Langfuse\Dto\ScoreBody;
+use VirgilDotCodes\Langfuse\Dto\SpanBody;
+use VirgilDotCodes\Langfuse\Dto\TraceBody;
+use VirgilDotCodes\Langfuse\Tracing\CompletedObservation;
+use VirgilDotCodes\Langfuse\Tracing\TraceContext;
 
 /**
  * The root observation of a trace. Nothing is sent when the trace is created:
@@ -120,11 +120,10 @@ class LangfuseTrace implements EndsOnShutdownInterface
         $this->batcher->enqueue(CompletedObservation::event($body, $this->context));
     }
 
-    public function score(ScoreBody $score, ?string $timestamp = null): void
+    public function score(ScoreBody $score): void
     {
         $this->batcher->enqueueScore(
             $score->withTraceId($this->getId())->withEnvironment($this->context->environment()),
-            $timestamp,
         );
     }
 

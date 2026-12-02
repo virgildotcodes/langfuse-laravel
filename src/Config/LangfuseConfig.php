@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Config;
+namespace VirgilDotCodes\Langfuse\Config;
 
 use InvalidArgumentException;
 
@@ -130,17 +130,11 @@ readonly class LangfuseConfig
     }
 
     /**
-     * The OTLP endpoint that replaces the deprecated ingestion endpoint for
-     * observations. Scores keep using ingestionUrl().
+     * The OTLP endpoint for observations. Scores use scoresUrl().
      */
     public function otelTracesUrl(): string
     {
         return rtrim($this->baseUrl, '/') . '/api/public/otel/v1/traces';
-    }
-
-    public function ingestionUrl(): string
-    {
-        return rtrim($this->baseUrl, '/') . '/api/public/ingestion';
     }
 
     public function scoresUrl(?string $scoreId = null): string
@@ -210,16 +204,5 @@ readonly class LangfuseConfig
         }
 
         return $url;
-    }
-
-    /**
-     * Determines if Prism tracing should be enabled.
-     *
-     * Prism is automatically enabled when Laravel AI is enabled,
-     * since Laravel AI uses Prism under the hood.
-     */
-    public function shouldEnablePrism(): bool
-    {
-        return $this->prismEnabled || $this->laravelAiEnabled;
     }
 }

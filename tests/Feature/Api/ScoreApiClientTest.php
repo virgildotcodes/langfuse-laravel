@@ -2,19 +2,14 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Api\ScoreApiClient;
-use Axyr\Langfuse\Config\LangfuseConfig;
-use Axyr\Langfuse\Contracts\IngestionApiClientInterface;
-use Axyr\Langfuse\Dto\IngestionBatch;
-use Axyr\Langfuse\Dto\IngestionEvent;
-use Axyr\Langfuse\Dto\IngestionResponse;
-use Axyr\Langfuse\Dto\ScoreBody;
-use Axyr\Langfuse\Dto\ScoreListResponse;
-use Axyr\Langfuse\Dto\ScoreQuery;
-use Axyr\Langfuse\Dto\ScoreResponse;
-use Axyr\Langfuse\Enums\EventType;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Tests\Fixtures\ScoreFixtures;
+use VirgilDotCodes\Langfuse\Api\ScoreApiClient;
+use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
+use VirgilDotCodes\Langfuse\Dto\ScoreListResponse;
+use VirgilDotCodes\Langfuse\Dto\ScoreQuery;
+use VirgilDotCodes\Langfuse\Dto\ScoreResponse;
 
 beforeEach(function () {
     $this->config = new LangfuseConfig(
@@ -22,25 +17,127 @@ beforeEach(function () {
         secretKey: 'sk-test',
         baseUrl: 'https://test.langfuse.com',
     );
-    $this->ingestion = Mockery::mock(IngestionApiClientInterface::class);
-    $this->client = new ScoreApiClient($this->config, $this->ingestion);
+    $this->client = new ScoreApiClient($this->config);
 });
 
-it('writes a score batch through the ingestion endpoint', function () {
-    $batch = new IngestionBatch(batch: [
-        new IngestionEvent(
-            id: 'evt-1',
-            type: EventType::ScoreCreate,
-            timestamp: '2024-01-01T00:00:00Z',
-            body: new ScoreBody(name: 'accuracy', id: 'score-1', value: 1.0),
-        ),
+/**
+ * @return list<array<string, mixed>>
+ */
+function scoreWriteItems(): array
+{
+    return [
+        ['id' => 'score-1', 'traceId' => 'abcdefabcdefabcdefabcdefabcdefab', 'name' => 'accuracy', 'timestamp' => '2024-01-01T00:00:00.000000Z', 'value' => 0.9],
+        ['id' => 'score-2', 'traceId' => 'abcdefabcdefabcdefabcdefabcdefab', 'name' => 'tone', 'timestamp' => '2024-01-01T00:00:00.000000Z', 'value' => 'friendly'],
+    ];
+}
+
+/**
+ * @return list<string>
+ */
+function encodedScoreWriteItems(): array
+{
+    return array_map(fn(array $item): string => json_encode($item, JSON_THROW_ON_ERROR), scoreWriteItems());
+}
+
+it('treats 202 as accepted', function () {
+    Log::spy();
+    Http::fake(['test.langfuse.com/api/public/scores' => Http::response(['message' => 'Scores queued'], 202)]);
+
+    $result = $this->client->send(encodedScoreWriteItems());
+
+    expect($result->accepted)->toBeTrue()
+        ->and($result->status)->toBe(202)
+        ->and($result->acceptedScores)->toBe(2)
+        ->and($result->rejectedScores)->toBe(0)
+        ->and($result->errors)->toBe([]);
+
+    Log::shouldNotHaveReceived('warning');
+    Http::assertSent(fn($request) => $request->method() === 'POST'
+        && $request->url() === 'https://test.langfuse.com/api/public/scores'
+        && $request->data() === scoreWriteItems());
+});
+
+it('reports a partially accepted score batch', function () {
+    Log::spy();
+    Http::fake(['test.langfuse.com/api/public/scores' => Http::response([
+        'accepted' => 1,
+        'rejected' => 1,
+        'errors' => [['message' => 'Score config not found']],
+    ], 207)]);
+
+    $result = $this->client->send(encodedScoreWriteItems());
+
+    Log::shouldHaveReceived('warning')
+        ->with('Langfuse rejected scores', [
+            'accepted' => 1,
+            'rejected' => 1,
+            'errors' => ['Score config not found'],
+        ])
+        ->once();
+
+    expect($result->accepted)->toBeTrue()
+        ->and($result->status)->toBe(207)
+        ->and($result->acceptedScores)->toBe(1)
+        ->and($result->rejectedScores)->toBe(1)
+        ->and($result->errors)->toBe(['Score config not found']);
+});
+
+it('reports a wholly rejected score batch', function () {
+    Log::spy();
+    Http::fake(['test.langfuse.com/api/public/scores' => Http::response([
+        'accepted' => 0,
+        'rejected' => 2,
+        'errors' => [['message' => 'Trace not found'], ['message' => 'Invalid value']],
+    ], 207)]);
+
+    $result = $this->client->send(encodedScoreWriteItems());
+
+    Log::shouldHaveReceived('warning')
+        ->with('Langfuse rejected scores', [
+            'accepted' => 0,
+            'rejected' => 2,
+            'errors' => ['Trace not found', 'Invalid value'],
+        ])
+        ->once();
+
+    expect($result->status)->toBe(207)
+        ->and($result->acceptedScores)->toBe(0)
+        ->and($result->rejectedScores)->toBe(2)
+        ->and($result->errors)->toBe(['Trace not found', 'Invalid value']);
+});
+
+it('does not follow a redirect when writing scores', function () {
+    Log::spy();
+    Http::fake([
+        'test.langfuse.com/api/public/scores' => Http::response('', 302, ['Location' => 'https://secure.langfuse.com/api/public/scores']),
+        'secure.langfuse.com/*' => Http::response(['data' => [], 'meta' => []], 200),
     ]);
 
-    $response = IngestionResponse::fromArray(['successes' => [['id' => 'evt-1', 'status' => 201]], 'errors' => []]);
+    $result = $this->client->send(encodedScoreWriteItems());
 
-    $this->ingestion->shouldReceive('send')->once()->with($batch)->andReturn($response);
+    expect($result->accepted)->toBeFalse()
+        ->and($result->retryable)->toBeFalse()
+        ->and($result->status)->toBe(302);
 
-    expect($this->client->ingest($batch))->toBe($response);
+    Http::assertSentCount(1);
+    Log::shouldHaveReceived('warning')
+        ->with('Langfuse score write failed', Mockery::on(fn(array $context): bool => $context['status'] === 302))
+        ->once();
+});
+
+it('treats an unexpected 200 as a failed score write', function () {
+    Log::spy();
+    Http::fake(['test.langfuse.com/api/public/scores' => Http::response(['data' => [], 'meta' => []], 200)]);
+
+    $result = $this->client->send(encodedScoreWriteItems());
+
+    expect($result->accepted)->toBeFalse()
+        ->and($result->retryable)->toBeFalse()
+        ->and($result->status)->toBe(200);
+
+    Log::shouldHaveReceived('warning')
+        ->with('Langfuse score write failed', Mockery::on(fn(array $context): bool => $context['status'] === 200))
+        ->once();
 });
 
 it('deletes score successfully', function () {

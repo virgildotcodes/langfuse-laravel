@@ -2,14 +2,14 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Http\Middleware;
+namespace VirgilDotCodes\Langfuse\Http\Middleware;
 
-use Axyr\Langfuse\Contracts\LangfuseClientInterface;
-use Axyr\Langfuse\Dto\TraceBody;
-use Axyr\Langfuse\Tracing\TraceUserId;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
+use VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface;
+use VirgilDotCodes\Langfuse\Dto\TraceBody;
+use VirgilDotCodes\Langfuse\Tracing\TraceUserId;
 
 class LangfuseMiddleware
 {

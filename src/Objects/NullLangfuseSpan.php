@@ -2,12 +2,12 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Objects;
+namespace VirgilDotCodes\Langfuse\Objects;
 
-use Axyr\Langfuse\Dto\EventBody;
-use Axyr\Langfuse\Dto\GenerationBody;
-use Axyr\Langfuse\Dto\SpanBody;
-use Axyr\Langfuse\Enums\ObservationLevel;
+use VirgilDotCodes\Langfuse\Dto\EventBody;
+use VirgilDotCodes\Langfuse\Dto\GenerationBody;
+use VirgilDotCodes\Langfuse\Dto\SpanBody;
+use VirgilDotCodes\Langfuse\Enums\ObservationLevel;
 
 class NullLangfuseSpan extends LangfuseSpan
 {

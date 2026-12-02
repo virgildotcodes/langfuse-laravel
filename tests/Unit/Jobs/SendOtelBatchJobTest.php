@@ -2,12 +2,12 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Contracts\OtelTraceApiClientInterface;
-use Axyr\Langfuse\Dto\OtelExportResult;
-use Axyr\Langfuse\Exceptions\LangfuseExportRetryException;
-use Axyr\Langfuse\Jobs\SendOtelBatchJob;
 use Illuminate\Contracts\Queue\Job as QueueJobContract;
 use Illuminate\Support\Facades\Log;
+use VirgilDotCodes\Langfuse\Contracts\OtelTraceApiClientInterface;
+use VirgilDotCodes\Langfuse\Dto\OtelExportResult;
+use VirgilDotCodes\Langfuse\Exceptions\LangfuseExportRetryException;
+use VirgilDotCodes\Langfuse\Jobs\SendOtelBatchJob;
 
 function otelPayload(): array
 {

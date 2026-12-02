@@ -7,7 +7,7 @@ Fetch, cache, compile, create, and list prompts from your Langfuse project.
 ## Fetching and compiling
 
 ```php
-use Axyr\Langfuse\LangfuseFacade as Langfuse;
+use VirgilDotCodes\Langfuse\LangfuseFacade as Langfuse;
 
 // Fetch and compile a text prompt
 $prompt = Langfuse::prompt('movie-critic');
@@ -58,7 +58,7 @@ $generation = $trace->generation(new GenerationBody(
 ## Creating prompts
 
 ```php
-use Axyr\Langfuse\Dto\CreatePromptBody;
+use VirgilDotCodes\Langfuse\Dto\CreatePromptBody;
 
 $prompt = Langfuse::createPrompt(new CreatePromptBody(
     name: 'movie-critic',

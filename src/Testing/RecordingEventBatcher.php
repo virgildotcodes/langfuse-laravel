@@ -2,16 +2,16 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Testing;
+namespace VirgilDotCodes\Langfuse\Testing;
 
-use Axyr\Langfuse\Contracts\EventBatcherInterface;
-use Axyr\Langfuse\Dto\ScoreBody;
-use Axyr\Langfuse\Enums\ObservationType;
-use Axyr\Langfuse\Tracing\CompletedObservation;
+use VirgilDotCodes\Langfuse\Contracts\EventBatcherInterface;
+use VirgilDotCodes\Langfuse\Dto\ScoreBody;
+use VirgilDotCodes\Langfuse\Enums\ObservationType;
+use VirgilDotCodes\Langfuse\Tracing\CompletedObservation;
 
 /**
  * Records what a flush would send: completed observations for the OTLP endpoint
- * and scores for the ingestion endpoint. Nothing leaves the process.
+ * and scores for the scores endpoint. Nothing leaves the process.
  */
 class RecordingEventBatcher implements EventBatcherInterface
 {
@@ -26,7 +26,7 @@ class RecordingEventBatcher implements EventBatcherInterface
         $this->observations[] = $observation;
     }
 
-    public function enqueueScore(ScoreBody $score, ?string $timestamp = null): void
+    public function enqueueScore(ScoreBody $score): void
     {
         $this->scores[] = $score;
     }

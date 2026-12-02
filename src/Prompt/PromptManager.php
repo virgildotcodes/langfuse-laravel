@@ -2,13 +2,13 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Prompt;
+namespace VirgilDotCodes\Langfuse\Prompt;
 
-use Axyr\Langfuse\Contracts\PromptApiClientInterface;
-use Axyr\Langfuse\Contracts\PromptCacheInterface;
-use Axyr\Langfuse\Contracts\PromptInterface;
-use Axyr\Langfuse\Dto\PromptFactory;
-use Axyr\Langfuse\Exceptions\PromptNotFoundException;
+use VirgilDotCodes\Langfuse\Contracts\PromptApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\PromptCacheInterface;
+use VirgilDotCodes\Langfuse\Contracts\PromptInterface;
+use VirgilDotCodes\Langfuse\Dto\PromptFactory;
+use VirgilDotCodes\Langfuse\Exceptions\PromptNotFoundException;
 
 class PromptManager
 {
@@ -19,7 +19,7 @@ class PromptManager
     ) {}
 
     /**
-     * @param string|array<int, array<string, string>>|null $fallback
+     * @param string|array<int, array<string, mixed>>|null $fallback
      */
     public function get(
         string $name,
@@ -70,7 +70,7 @@ class PromptManager
     }
 
     /**
-     * @param string|array<int, array<string, string>>|null $fallback
+     * @param string|array<int, array<string, mixed>>|null $fallback
      */
     private function resolveStaleOrFallback(
         string $cacheKey,
@@ -101,7 +101,7 @@ class PromptManager
     }
 
     /**
-     * @param string|array<int, array<string, string>> $fallback
+     * @param string|array<int, array<string, mixed>> $fallback
      */
     private function buildFallback(string $name, string|array $fallback): PromptInterface
     {

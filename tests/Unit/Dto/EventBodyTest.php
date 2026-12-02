@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Dto\EventBody;
-use Axyr\Langfuse\Dto\IdGenerator;
-use Axyr\Langfuse\Enums\ObservationLevel;
+use VirgilDotCodes\Langfuse\Dto\EventBody;
+use VirgilDotCodes\Langfuse\Dto\IdGenerator;
+use VirgilDotCodes\Langfuse\Enums\ObservationLevel;
 
 const EVENT_TRACE_ID = '11111111111111111111111111111111';
 const EVENT_ID = '2222222222222222';
@@ -101,7 +101,7 @@ it('includes environment in serialization', function () {
 });
 
 it('implements SerializableInterface', function () {
-    expect(new EventBody(id: EVENT_ID))->toBeInstanceOf(\Axyr\Langfuse\Contracts\SerializableInterface::class);
+    expect(new EventBody(id: EVENT_ID))->toBeInstanceOf(\VirgilDotCodes\Langfuse\Contracts\SerializableInterface::class);
 });
 
 it('stamps an environment only when none is set', function () {

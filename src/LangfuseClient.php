@@ -2,51 +2,51 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse;
+namespace VirgilDotCodes\Langfuse;
 
-use Axyr\Langfuse\Config\LangfuseConfig;
-use Axyr\Langfuse\Contracts\DatasetApiClientInterface;
-use Axyr\Langfuse\Contracts\DatasetItemApiClientInterface;
-use Axyr\Langfuse\Contracts\EventBatcherInterface;
-use Axyr\Langfuse\Contracts\ExperimentApiClientInterface;
-use Axyr\Langfuse\Contracts\LangfuseClientInterface;
-use Axyr\Langfuse\Contracts\MetricsApiClientInterface;
-use Axyr\Langfuse\Contracts\ObservationApiClientInterface;
-use Axyr\Langfuse\Contracts\PromptApiClientInterface;
-use Axyr\Langfuse\Contracts\PromptInterface;
-use Axyr\Langfuse\Contracts\ScoreApiClientInterface;
-use Axyr\Langfuse\Contracts\TraceContextResolverInterface;
-use Axyr\Langfuse\Dto\CreateDatasetBody;
-use Axyr\Langfuse\Dto\CreateDatasetItemBody;
-use Axyr\Langfuse\Dto\CreatePromptBody;
-use Axyr\Langfuse\Dto\DatasetItemListResponse;
-use Axyr\Langfuse\Dto\DatasetItemQuery;
-use Axyr\Langfuse\Dto\DatasetItemResponse;
-use Axyr\Langfuse\Dto\DatasetListResponse;
-use Axyr\Langfuse\Dto\DatasetResponse;
-use Axyr\Langfuse\Dto\ExperimentItemListResponse;
-use Axyr\Langfuse\Dto\ExperimentItemQuery;
-use Axyr\Langfuse\Dto\ExperimentListResponse;
-use Axyr\Langfuse\Dto\ExperimentQuery;
-use Axyr\Langfuse\Dto\ExperimentResponse;
-use Axyr\Langfuse\Dto\MetricQuery;
-use Axyr\Langfuse\Dto\MetricsResponse;
-use Axyr\Langfuse\Dto\ObservationListResponse;
-use Axyr\Langfuse\Dto\ObservationQuery;
-use Axyr\Langfuse\Dto\ObservationResponse;
-use Axyr\Langfuse\Dto\PromptListResponse;
-use Axyr\Langfuse\Dto\ScoreBody;
-use Axyr\Langfuse\Dto\ScoreListResponse;
-use Axyr\Langfuse\Dto\ScoreQuery;
-use Axyr\Langfuse\Dto\ScoreResponse;
-use Axyr\Langfuse\Dto\TraceBody;
-use Axyr\Langfuse\Objects\LangfuseTrace;
-use Axyr\Langfuse\Objects\NullLangfuseTrace;
-use Axyr\Langfuse\Objects\OpenObservationRegistry;
-use Axyr\Langfuse\Prompt\CurrentPromptRegistry;
-use Axyr\Langfuse\Prompt\PromptManager;
-use Axyr\Langfuse\Tracing\NullTraceContextResolver;
 use Illuminate\Support\Facades\Log;
+use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
+use VirgilDotCodes\Langfuse\Contracts\DatasetApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\DatasetItemApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\EventBatcherInterface;
+use VirgilDotCodes\Langfuse\Contracts\ExperimentApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\MetricsApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\ObservationApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\PromptApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\PromptInterface;
+use VirgilDotCodes\Langfuse\Contracts\ScoreApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\TraceContextResolverInterface;
+use VirgilDotCodes\Langfuse\Dto\CreateDatasetBody;
+use VirgilDotCodes\Langfuse\Dto\CreateDatasetItemBody;
+use VirgilDotCodes\Langfuse\Dto\CreatePromptBody;
+use VirgilDotCodes\Langfuse\Dto\DatasetItemListResponse;
+use VirgilDotCodes\Langfuse\Dto\DatasetItemQuery;
+use VirgilDotCodes\Langfuse\Dto\DatasetItemResponse;
+use VirgilDotCodes\Langfuse\Dto\DatasetListResponse;
+use VirgilDotCodes\Langfuse\Dto\DatasetResponse;
+use VirgilDotCodes\Langfuse\Dto\ExperimentItemListResponse;
+use VirgilDotCodes\Langfuse\Dto\ExperimentItemQuery;
+use VirgilDotCodes\Langfuse\Dto\ExperimentListResponse;
+use VirgilDotCodes\Langfuse\Dto\ExperimentQuery;
+use VirgilDotCodes\Langfuse\Dto\ExperimentResponse;
+use VirgilDotCodes\Langfuse\Dto\MetricQuery;
+use VirgilDotCodes\Langfuse\Dto\MetricsResponse;
+use VirgilDotCodes\Langfuse\Dto\ObservationListResponse;
+use VirgilDotCodes\Langfuse\Dto\ObservationQuery;
+use VirgilDotCodes\Langfuse\Dto\ObservationResponse;
+use VirgilDotCodes\Langfuse\Dto\PromptListResponse;
+use VirgilDotCodes\Langfuse\Dto\ScoreBody;
+use VirgilDotCodes\Langfuse\Dto\ScoreListResponse;
+use VirgilDotCodes\Langfuse\Dto\ScoreQuery;
+use VirgilDotCodes\Langfuse\Dto\ScoreResponse;
+use VirgilDotCodes\Langfuse\Dto\TraceBody;
+use VirgilDotCodes\Langfuse\Objects\LangfuseTrace;
+use VirgilDotCodes\Langfuse\Objects\NullLangfuseTrace;
+use VirgilDotCodes\Langfuse\Objects\OpenObservationRegistry;
+use VirgilDotCodes\Langfuse\Prompt\CurrentPromptRegistry;
+use VirgilDotCodes\Langfuse\Prompt\PromptManager;
+use VirgilDotCodes\Langfuse\Tracing\NullTraceContextResolver;
 
 /**
  * @SuppressWarnings("PHPMD.ExcessiveParameterList")
@@ -129,9 +129,9 @@ class LangfuseClient implements LangfuseClientInterface
         $this->currentTrace = $trace;
     }
 
-    public function score(ScoreBody $body, ?string $timestamp = null): void
+    public function score(ScoreBody $body): void
     {
-        $this->batcher->enqueueScore($body->withEnvironment($this->config->environment), $timestamp);
+        $this->batcher->enqueueScore($body->withEnvironment($this->config->environment));
     }
 
     public function getScore(string $scoreId): ?ScoreResponse
@@ -229,8 +229,11 @@ class LangfuseClient implements LangfuseClientInterface
         $this->batcher->flush();
 
         // The unit of work is over: drop the references so a long-running process
-        // that shuts down repeatedly does not accumulate them.
+        // that shuts down repeatedly does not accumulate them, and so the next
+        // unit of work starts without the ended trace or an unconsumed prompt.
         $this->registry->reset();
+        $this->currentTrace = new NullLangfuseTrace();
+        $this->promptRegistry->clear();
     }
 
     public function isEnabled(): bool
@@ -246,6 +249,8 @@ class LangfuseClient implements LangfuseClientInterface
     ): PromptInterface {
         $prompt = $this->promptManager->get($name, $version, $label, $fallback);
 
+        // set() ignores fallbacks, so a fallback leaves no earlier prompt pending.
+        $this->promptRegistry->clear();
         $this->promptRegistry->set($prompt);
 
         return $prompt;

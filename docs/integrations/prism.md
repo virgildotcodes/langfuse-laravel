@@ -2,7 +2,7 @@
 
 # Prism Integration
 
-> See the [example project](https://github.com/axyr/laravel-langfuse-prism-examples) for a working demo.
+> See the [example project](https://github.com/axyr/laravel-langfuse-prism-examples) for a working demo. It is an upstream axyr/laravel-langfuse example that uses the `Axyr\Langfuse` namespace; replace it with `VirgilDotCodes\Langfuse`.
 
 Auto-instrumentation for [Prism](https://github.com/prism-php/prism) LLM calls. No code changes required.
 
@@ -11,8 +11,6 @@ Auto-instrumentation for [Prism](https://github.com/prism-php/prism) LLM calls. 
 ```env
 LANGFUSE_PRISM_ENABLED=true
 ```
-
-**Note:** Prism is automatically enabled when you enable [Laravel AI integration](laravel-ai.md), since Laravel AI uses Prism under the hood.
 
 ## What gets traced
 
@@ -24,7 +22,7 @@ Other Prism methods (`embeddings()`, `images()`, etc.) pass through without trac
 
 If a trace is already current - from `LangfuseMiddleware` or from manual tracing - Prism generations nest under it, and it is left open for whoever owns it. Multiple Prism calls then share that single trace.
 
-When there is no current trace, Prism creates one for the call, ends it as soon as the generation ends, with the response text as the trace output. That keeps each standalone Prism call a complete unit of work, which matters in queue workers and CLI commands where the terminate hook fires late or not at all.
+When there is no current trace, Prism creates one for the call, ends it as soon as the generation ends, with the response text as the trace output. That keeps each standalone Prism call a complete unit of work, which matters in long-running CLI commands where the terminate hook fires late or not at all.
 
 If you want several standalone Prism calls in one trace, set a trace yourself:
 

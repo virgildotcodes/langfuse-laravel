@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Dto\PromptFactory;
-use Axyr\Langfuse\Dto\TextPrompt;
-use Axyr\Langfuse\Prompt\CurrentPromptRegistry;
+use VirgilDotCodes\Langfuse\Dto\PromptFactory;
+use VirgilDotCodes\Langfuse\Dto\TextPrompt;
+use VirgilDotCodes\Langfuse\Prompt\CurrentPromptRegistry;
 
 it('holds the registered prompt until consumed', function () {
     $registry = new CurrentPromptRegistry();

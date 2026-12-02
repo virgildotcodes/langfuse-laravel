@@ -14,7 +14,7 @@ abstract class TestCase extends BaseTestCase
     protected function getPackageProviders($app): array
     {
         return [
-            \Axyr\Langfuse\LangfuseServiceProvider::class,
+            \VirgilDotCodes\Langfuse\LangfuseServiceProvider::class,
         ];
     }
 }

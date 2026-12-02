@@ -7,8 +7,8 @@ Generations represent LLM calls. This is the core observation type for tracking 
 ## Tracking a generation
 
 ```php
-use Axyr\Langfuse\Dto\GenerationBody;
-use Axyr\Langfuse\Dto\Usage;
+use VirgilDotCodes\Langfuse\Dto\GenerationBody;
+use VirgilDotCodes\Langfuse\Dto\Usage;
 
 $generation = $trace->generation(new GenerationBody(
     name: 'chat-completion',
@@ -74,7 +74,7 @@ $generation->end(
 Mark failed operations with a level and status message. Available levels: `DEBUG`, `DEFAULT`, `WARNING`, `ERROR`.
 
 ```php
-use Axyr\Langfuse\Enums\ObservationLevel;
+use VirgilDotCodes\Langfuse\Enums\ObservationLevel;
 
 $generation->end(
     level: ObservationLevel::ERROR,

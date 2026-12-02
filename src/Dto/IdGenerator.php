@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Dto;
+namespace VirgilDotCodes\Langfuse\Dto;
 
 /**
  * OTLP identifies a span by a 16-byte trace id and an 8-byte span id, hex
@@ -18,7 +18,7 @@ readonly class IdGenerator
     private const OBSERVATION_ID_LENGTH = 16;
 
     /**
-     * Free-form id, kept for scores and ingestion envelopes which are not OTLP ids.
+     * Free-form id, kept for scores, which are not OTLP ids.
      */
     public static function uuid(): string
     {

@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Dto\ScoreQuery;
+use VirgilDotCodes\Langfuse\Dto\ScoreQuery;
 
 it('returns an empty query when no filters are set', function () {
     expect((new ScoreQuery())->toQuery())->toBe([]);

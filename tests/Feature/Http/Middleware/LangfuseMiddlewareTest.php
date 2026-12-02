@@ -2,11 +2,11 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Http\Middleware\LangfuseMiddleware;
-use Axyr\Langfuse\LangfuseFacade as Langfuse;
-use Axyr\Langfuse\Objects\NullLangfuseTrace;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use VirgilDotCodes\Langfuse\Http\Middleware\LangfuseMiddleware;
+use VirgilDotCodes\Langfuse\LangfuseFacade as Langfuse;
+use VirgilDotCodes\Langfuse\Objects\NullLangfuseTrace;
 
 it('creates a trace for the request', function () {
     $fake = Langfuse::fake();
@@ -49,7 +49,7 @@ it('skips trace creation when disabled', function () {
     config(['langfuse.enabled' => false]);
 
     $this->app->forgetScopedInstances();
-    $this->app->forgetInstance(\Axyr\Langfuse\Config\LangfuseConfig::class);
+    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Config\LangfuseConfig::class);
 
     $middleware = app(LangfuseMiddleware::class);
     $request = Request::create('/test', 'GET');

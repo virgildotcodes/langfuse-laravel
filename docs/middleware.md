@@ -7,7 +7,7 @@ The `LangfuseMiddleware` auto-creates a trace for each HTTP request. All observa
 ## Setup
 
 ```php
-use Axyr\Langfuse\Http\Middleware\LangfuseMiddleware;
+use VirgilDotCodes\Langfuse\Http\Middleware\LangfuseMiddleware;
 
 Route::middleware(LangfuseMiddleware::class)->group(function () {
     Route::post('/chat', ChatController::class);
@@ -31,7 +31,7 @@ Langfuse::setCurrentTrace($trace);
 $trace->end(output: $result);
 ```
 
-You own a trace you set yourself: the integrations adopt it but never end it. End it when the unit of work is done, or call `Langfuse::shutdown()` - in a queue worker or a long-running command there is no terminate hook to fall back on.
+You own a trace you set yourself: the integrations adopt it but never end it. End it when the unit of work is done; otherwise the terminate hook, or the end of the queue job attempt, ends it for you. In a long-running command there is neither to fall back on, so call `Langfuse::shutdown()`.
 
 Use `Langfuse::currentTrace()` to get the current request trace. Returns a `NullLangfuseTrace` no-op instance if none is set.
 

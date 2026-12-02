@@ -20,7 +20,7 @@ list DTO whose `data` array is empty (not `null`). Consumers should treat the tw
 cases differently: retry/alert on `null`, treat empty `data` as "no results".
 
 Examples use the `Langfuse` facade; the same methods exist on the injected
-`Axyr\Langfuse\Contracts\LangfuseClientInterface`.
+`VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface`.
 
 ## Scores
 
@@ -28,7 +28,7 @@ Reads go to `GET /api/public/v3/scores`, which uses cursor pagination and
 comma-separated list filters.
 
 ```php
-use Axyr\Langfuse\Dto\ScoreQuery;
+use VirgilDotCodes\Langfuse\Dto\ScoreQuery;
 
 // A single score by id
 $score = Langfuse::getScore('score-abc');
@@ -95,7 +95,7 @@ selection. There is no get-by-id route any more: a single observation is an `id`
 filter on the list, which `getObservation()` builds for you.
 
 ```php
-use Axyr\Langfuse\Dto\ObservationQuery;
+use VirgilDotCodes\Langfuse\Dto\ObservationQuery;
 
 // A single observation (event, span, or generation)
 $observation = Langfuse::getObservation(
@@ -163,13 +163,16 @@ v4 adds `AGENT`, `TOOL`, `CHAIN`, `RETRIEVER`, `EVALUATOR`, `EMBEDDING` and
 trace is the set of rows sharing a trace id and its root observation carries the
 trace-level attributes.
 
-Views: `observations`, `scores-numeric`, `scores-boolean`, `scores-categorical`.
+Views: `observations`, `scores-numeric`, `scores-boolean`, `scores-categorical`,
+`billable-units`. The `billable-units` view needs Langfuse v4.90.0 or later; older
+self-hosted servers reject it, and `queryMetrics()` logs the failure and returns
+`null`.
 `MetricQuery` rejects anything else at construction with an
 `InvalidArgumentException`, so a leftover `'traces'` query fails fast with a clear
 message instead of a logged 400.
 
 ```php
-use Axyr\Langfuse\Dto\MetricQuery;
+use VirgilDotCodes\Langfuse\Dto\MetricQuery;
 
 $response = Langfuse::queryMetrics(new MetricQuery(
     view: 'observations',
@@ -219,7 +222,7 @@ Aggregations: `sum`, `avg`, `count`, `max`, `min`, `p50`, `p75`, `p90`, `p95`, `
 ## Datasets
 
 ```php
-use Axyr\Langfuse\Dto\CreateDatasetBody;
+use VirgilDotCodes\Langfuse\Dto\CreateDatasetBody;
 
 $dataset = Langfuse::getDataset('qa-eval');
 
@@ -238,9 +241,9 @@ $created = Langfuse::createDataset(new CreateDatasetBody(
 ## Dataset items
 
 ```php
-use Axyr\Langfuse\Dto\CreateDatasetItemBody;
-use Axyr\Langfuse\Dto\DatasetItemQuery;
-use Axyr\Langfuse\Enums\DatasetStatus;
+use VirgilDotCodes\Langfuse\Dto\CreateDatasetItemBody;
+use VirgilDotCodes\Langfuse\Dto\DatasetItemQuery;
+use VirgilDotCodes\Langfuse\Enums\DatasetStatus;
 
 $item = Langfuse::getDatasetItem('di-1');
 
@@ -270,9 +273,9 @@ experiment from the attributes those traces carry.
 ### Writing an experiment item
 
 ```php
-use Axyr\Langfuse\Dto\ExperimentContext;
-use Axyr\Langfuse\Dto\ExperimentItemContext;
-use Axyr\Langfuse\Dto\TraceBody;
+use VirgilDotCodes\Langfuse\Dto\ExperimentContext;
+use VirgilDotCodes\Langfuse\Dto\ExperimentItemContext;
+use VirgilDotCodes\Langfuse\Dto\TraceBody;
 
 $experiment = ExperimentContext::named('run-2026-01', datasetId: 'ds-1');
 
@@ -314,8 +317,8 @@ kept its v2 name but now holds the experiment id.
 Both endpoints require a `fromStartTime` window and use cursor pagination.
 
 ```php
-use Axyr\Langfuse\Dto\ExperimentItemQuery;
-use Axyr\Langfuse\Dto\ExperimentQuery;
+use VirgilDotCodes\Langfuse\Dto\ExperimentItemQuery;
+use VirgilDotCodes\Langfuse\Dto\ExperimentQuery;
 
 $experiments = Langfuse::listExperiments(new ExperimentQuery(
     fromStartTime: '2026-01-01T00:00:00Z',
@@ -369,13 +372,13 @@ A typical external evaluation app (for example a RAG quality harness) uses the
 write side to produce item traces and the read side to pull results back:
 
 ```php
-use Axyr\Langfuse\Dto\DatasetItemQuery;
-use Axyr\Langfuse\Dto\ExperimentContext;
-use Axyr\Langfuse\Dto\ExperimentItemContext;
-use Axyr\Langfuse\Dto\ExperimentItemQuery;
-use Axyr\Langfuse\Dto\MetricQuery;
-use Axyr\Langfuse\Dto\ScoreQuery;
-use Axyr\Langfuse\Dto\TraceBody;
+use VirgilDotCodes\Langfuse\Dto\DatasetItemQuery;
+use VirgilDotCodes\Langfuse\Dto\ExperimentContext;
+use VirgilDotCodes\Langfuse\Dto\ExperimentItemContext;
+use VirgilDotCodes\Langfuse\Dto\ExperimentItemQuery;
+use VirgilDotCodes\Langfuse\Dto\MetricQuery;
+use VirgilDotCodes\Langfuse\Dto\ScoreQuery;
+use VirgilDotCodes\Langfuse\Dto\TraceBody;
 
 $experiment = ExperimentContext::named('run-2026-01', datasetId: 'ds-1');
 $startedAt = now()->toIso8601ZuluString();
@@ -427,7 +430,7 @@ $metrics = Langfuse::queryMetrics(new MetricQuery(
 calls work in tests without hitting the API:
 
 ```php
-use Axyr\Langfuse\Dto\ScoreResponse;
+use VirgilDotCodes\Langfuse\Dto\ScoreResponse;
 
 $fake = Langfuse::fake();
 $fake->withScore(ScoreResponse::fromArray([

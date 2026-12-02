@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Otlp;
+namespace VirgilDotCodes\Langfuse\Otlp;
 
-use Axyr\Langfuse\Dto\Otlp\OtlpAttribute;
 use Illuminate\Support\Facades\Log;
+use VirgilDotCodes\Langfuse\Dto\Otlp\OtlpAttribute;
 
 /**
  * Turns PHP values into OTLP attribute values. Anything that is not a scalar is

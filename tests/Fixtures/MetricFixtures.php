@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Fixtures;
 
-use Axyr\Langfuse\Dto\MetricQuery;
+use VirgilDotCodes\Langfuse\Dto\MetricQuery;
 
 /**
  * Shared metrics read-API fixtures, modelled on the payloads in

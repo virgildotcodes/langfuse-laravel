@@ -7,7 +7,7 @@
 Spans track non-LLM operations within a trace - database queries, API calls, processing steps:
 
 ```php
-use Axyr\Langfuse\Dto\SpanBody;
+use VirgilDotCodes\Langfuse\Dto\SpanBody;
 
 $span = $trace->span(new SpanBody(
     name: 'retrieve-context',
@@ -30,7 +30,7 @@ Spans nest. Call `$span->span()`, `$span->generation()`, or `$span->event()` to 
 Langfuse v4 recognises more than span, generation and event. Pass a `type` to mark what a span actually did, so it is filterable in the UI and in the observations API:
 
 ```php
-use Axyr\Langfuse\Enums\ObservationType;
+use VirgilDotCodes\Langfuse\Enums\ObservationType;
 
 $span = $trace->span(new SpanBody(
     name: 'web-search',
@@ -45,7 +45,7 @@ Available: `Span` (the default), `Generation`, `Event`, `Agent`, `Tool`, `Chain`
 Lightweight observations for discrete moments. No start/end lifecycle, so they are exported immediately with equal start and end times:
 
 ```php
-use Axyr\Langfuse\Dto\EventBody;
+use VirgilDotCodes\Langfuse\Dto\EventBody;
 
 $trace->event(new EventBody(
     name: 'cache-hit',

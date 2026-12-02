@@ -2,16 +2,16 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Dto\GenerationBody;
-use Axyr\Langfuse\Dto\TraceBody;
-use Axyr\Langfuse\Dto\Usage;
-use Axyr\Langfuse\Enums\ObservationLevel;
-use Axyr\Langfuse\Enums\ObservationType;
-use Axyr\Langfuse\Objects\LangfuseGeneration;
-use Axyr\Langfuse\Objects\OpenObservationRegistry;
-use Axyr\Langfuse\Testing\RecordingEventBatcher;
-use Axyr\Langfuse\Tracing\TraceContext;
 use Illuminate\Support\Facades\Log;
+use VirgilDotCodes\Langfuse\Dto\GenerationBody;
+use VirgilDotCodes\Langfuse\Dto\TraceBody;
+use VirgilDotCodes\Langfuse\Dto\Usage;
+use VirgilDotCodes\Langfuse\Enums\ObservationLevel;
+use VirgilDotCodes\Langfuse\Enums\ObservationType;
+use VirgilDotCodes\Langfuse\Objects\LangfuseGeneration;
+use VirgilDotCodes\Langfuse\Objects\OpenObservationRegistry;
+use VirgilDotCodes\Langfuse\Testing\RecordingEventBatcher;
+use VirgilDotCodes\Langfuse\Tracing\TraceContext;
 
 function generationOn(RecordingEventBatcher $batcher, ?GenerationBody $body = null, ?OpenObservationRegistry $registry = null): LangfuseGeneration
 {

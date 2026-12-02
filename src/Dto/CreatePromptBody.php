@@ -2,16 +2,16 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Dto;
+namespace VirgilDotCodes\Langfuse\Dto;
 
-use Axyr\Langfuse\Contracts\SerializableInterface;
+use VirgilDotCodes\Langfuse\Contracts\SerializableInterface;
 
 readonly class CreatePromptBody implements SerializableInterface
 {
     /**
      * @param  string  $name  Prompt name
      * @param  string  $type  Prompt type: "text" or "chat"
-     * @param  string|array<int, array<string, string>>  $prompt  Text content or chat messages
+     * @param  string|array<int, array<string, mixed>>  $prompt  Text content or chat messages
      * @param  array<string, mixed>|null  $config  Optional model config
      * @param  array<string>|null  $labels  Optional labels
      */

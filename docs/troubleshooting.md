@@ -6,10 +6,9 @@ Common issues and solutions when using Laravel Langfuse.
 
 ## Langfuse v4 tracing
 
-Since 0.4.0 the package writes observations to the OTLP endpoint
-`POST /api/public/otel/v1/traces` and only sends scores to
-`POST /api/public/ingestion`. Langfuse Cloud removes the deprecated ingestion and
-read endpoints on **2026-11-16**.
+The package writes observations to the OTLP endpoint
+`POST /api/public/otel/v1/traces` and, since 0.5.0, scores to
+`POST /api/public/scores`. It no longer uses the deprecated ingestion endpoint.
 
 ### Nothing appears in Langfuse
 
@@ -18,13 +17,15 @@ work is in flight, and an observation that never ends is never exported.
 
 - Call `end()` on the spans, generations and traces you create.
 - The application terminate hook ends whatever is still open, so HTTP requests
-  are covered without extra code.
-- In a queue worker, an Octane server or a long-running command, call
-  `Langfuse::shutdown()` at the end of the unit of work: it ends every open
-  observation and flushes.
-- An observation ended by the shutdown hook is marked `WARNING` with the status
-  message `ended by shutdown`. Seeing those in Langfuse means the code path is
-  missing an explicit `end()`.
+  and Octane requests are covered without extra code; queue jobs are covered
+  the same way after every attempt.
+- In a long-running command, call `Langfuse::shutdown()` at the end of each
+  unit of work: it ends every open observation, flushes, and resets the current
+  trace.
+- A span or generation ended by the shutdown hook is marked `WARNING` with the
+  status message `ended by shutdown`. Seeing those in Langfuse means the code path
+  is missing an explicit `end()`. The trace's root observation is ended without
+  that marker in 0.5.0.
 
 ### Traces show up 10-15 minutes late
 
@@ -86,12 +87,12 @@ the Media API, so upload large payloads elsewhere and reference them.
 | Surface | Requirement |
 |---|---|
 | Tracing (OTLP) | Cloud v3 and v4, self-hosted OSS 3.22.0+ |
-| Scores (write, read v3) | Cloud v3 and v4, self-hosted v3+ |
+| Scores (write) | Cloud, self-hosted v4.59.0+ |
+| Scores (read v3) | Cloud v3 and v4, self-hosted v3+ |
 | Observations v2, Metrics v2, Experiments | Langfuse v4 |
 
-A self-hosted v4 in its default mode (`LANGFUSE_MIGRATION_V4_WRITE_MODE=events_only`)
-returns `400` for every ingestion event type except `score-create`, which is
-exactly what this package still sends there.
+Score writes send arrays to `POST /api/public/scores`, which needs self-hosted
+v4.59.0 or later (array writes arrived in v4.55.0).
 
 ### Checking for errors
 
@@ -117,7 +118,7 @@ php artisan tinker
 
 **Force a manual flush:**
 ```php
-use Axyr\Langfuse\LangfuseFacade as Langfuse;
+use VirgilDotCodes\Langfuse\LangfuseFacade as Langfuse;
 
 // Ends everything still open, then flushes
 Langfuse::shutdown();
@@ -146,7 +147,7 @@ LANGFUSE_LARAVEL_AI_ENABLED=true  # Must be explicitly enabled
 
 **Prism not tracing:**
 ```env
-LANGFUSE_PRISM_ENABLED=true  # Or enable Laravel AI (auto-enables Prism)
+LANGFUSE_PRISM_ENABLED=true  # Must be explicitly enabled
 ```
 
 **Neuron AI not tracing:**
@@ -159,7 +160,7 @@ LANGFUSE_NEURON_AI_ENABLED=true
 If tests are failing due to Langfuse API calls, use the fake:
 
 ```php
-use Axyr\Langfuse\LangfuseFacade as Langfuse;
+use VirgilDotCodes\Langfuse\LangfuseFacade as Langfuse;
 
 Langfuse::fake();
 
@@ -173,10 +174,10 @@ Langfuse::assertNothingSent();
 If you're still experiencing issues:
 
 1. **Enable debug logging** - Set `LOG_LEVEL=debug` in `.env`
-2. **Check compatibility** - Verify PHP 8.2+, Laravel 12/13, and a Langfuse version from the table above
+2. **Check compatibility** - Verify PHP 8.3+, Laravel 12/13, and a Langfuse version from the table above
 3. **Review logs** - Check both Laravel and Langfuse logs
-4. **Create an issue** - [GitHub Issues](https://github.com/axyr/laravel-langfuse/issues) with:
-   - Package version (`composer show axyr/laravel-langfuse`)
+4. **Create an issue** - [GitHub Issues](https://github.com/virgildotcodes/langfuse-laravel/issues) with:
+   - Package version (`composer show virgildotcodes/langfuse-laravel`)
    - Langfuse version (cloud or self-hosted version)
    - Error messages from logs
    - Minimal reproduction steps

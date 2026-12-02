@@ -2,14 +2,14 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Dto\GenerationBody;
-use Axyr\Langfuse\Dto\ScoreBody;
-use Axyr\Langfuse\Dto\SpanBody;
-use Axyr\Langfuse\Dto\TraceBody;
-use Axyr\Langfuse\Enums\ObservationType;
-use Axyr\Langfuse\Testing\RecordingEventBatcher;
-use Axyr\Langfuse\Tracing\CompletedObservation;
-use Axyr\Langfuse\Tracing\TraceContext;
+use VirgilDotCodes\Langfuse\Dto\GenerationBody;
+use VirgilDotCodes\Langfuse\Dto\ScoreBody;
+use VirgilDotCodes\Langfuse\Dto\SpanBody;
+use VirgilDotCodes\Langfuse\Dto\TraceBody;
+use VirgilDotCodes\Langfuse\Enums\ObservationType;
+use VirgilDotCodes\Langfuse\Testing\RecordingEventBatcher;
+use VirgilDotCodes\Langfuse\Tracing\CompletedObservation;
+use VirgilDotCodes\Langfuse\Tracing\TraceContext;
 
 function recordedSpan(string $name = 'work'): CompletedObservation
 {
@@ -39,9 +39,9 @@ it('records enqueued observations', function () {
 
 it('records enqueued scores separately', function () {
     $batcher = new RecordingEventBatcher();
-    $score = new ScoreBody(name: 'accuracy', value: 1.0);
+    $score = new ScoreBody(traceId: 'abcdefabcdefabcdefabcdefabcdefab', name: 'accuracy', value: 1.0);
 
-    $batcher->enqueueScore($score, '2024-01-01T00:00:00Z');
+    $batcher->enqueueScore($score);
 
     expect($batcher->scores())->toHaveCount(1)
         ->and($batcher->scores()[0])->toBe($score)
@@ -54,7 +54,7 @@ it('counts observations and scores together', function () {
     expect($batcher->count())->toBe(0);
 
     $batcher->enqueue(recordedSpan());
-    $batcher->enqueueScore(new ScoreBody(name: 'accuracy'));
+    $batcher->enqueueScore(new ScoreBody(traceId: 'abcdefabcdefabcdefabcdefabcdefab', name: 'accuracy'));
 
     expect($batcher->count())->toBe(2);
 });
@@ -74,7 +74,7 @@ it('resets both queues', function () {
     $batcher = new RecordingEventBatcher();
 
     $batcher->enqueue(recordedSpan());
-    $batcher->enqueueScore(new ScoreBody(name: 'accuracy'));
+    $batcher->enqueueScore(new ScoreBody(traceId: 'abcdefabcdefabcdefabcdefabcdefab', name: 'accuracy'));
 
     $batcher->reset();
 

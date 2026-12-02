@@ -2,14 +2,13 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Batch;
+namespace VirgilDotCodes\Langfuse\Batch;
 
-use Axyr\Langfuse\Config\LangfuseConfig;
-use Axyr\Langfuse\Contracts\OtelTraceApiClientInterface;
-use Axyr\Langfuse\Contracts\ScoreApiClientInterface;
-use Axyr\Langfuse\Dto\IngestionBatch;
-use Axyr\Langfuse\Dto\Otlp\OtlpExportRequest;
-use Axyr\Langfuse\Otlp\OtlpRequestFactory;
+use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
+use VirgilDotCodes\Langfuse\Contracts\OtelTraceApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\ScoreApiClientInterface;
+use VirgilDotCodes\Langfuse\Dto\Otlp\OtlpExportRequest;
+use VirgilDotCodes\Langfuse\Otlp\OtlpRequestFactory;
 
 /**
  * Sends the batch inside the current process.
@@ -21,9 +20,8 @@ class EventBatcher extends AbstractEventBatcher
         private readonly ScoreApiClientInterface $scoreApiClient,
         LangfuseConfig $config,
         OtlpRequestFactory $requestFactory,
-        ScoreBatchFactory $scoreBatchFactory,
     ) {
-        parent::__construct($config, $requestFactory, $scoreBatchFactory);
+        parent::__construct($config, $requestFactory);
     }
 
     protected function sendObservations(OtlpExportRequest $request): void
@@ -31,8 +29,13 @@ class EventBatcher extends AbstractEventBatcher
         $this->otelClient->export($request);
     }
 
-    protected function sendScores(IngestionBatch $batch): void
+    protected function scoreChunks(array $scores): array
     {
-        $this->scoreApiClient->ingest($batch);
+        return ScoreChunker::forRequests($scores);
+    }
+
+    protected function sendScores(array $scores): void
+    {
+        $this->scoreApiClient->send($scores);
     }
 }

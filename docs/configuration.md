@@ -13,7 +13,7 @@ All configuration lives in `config/langfuse.php`. Override anything via environm
 | `LANGFUSE_FLUSH_AT` | `10` | Completed observations and scores queued before auto-flushing |
 | `LANGFUSE_REQUEST_TIMEOUT` | `15` | HTTP timeout in seconds |
 | `LANGFUSE_PROMPT_CACHE_TTL` | `60` | Prompt cache TTL in seconds |
-| `LANGFUSE_QUEUE` | `null` | Queue name for async batching (e.g. `langfuse`). Dispatches `SendOtelBatchJob` for observations and `SendIngestionBatchJob` for scores |
+| `LANGFUSE_QUEUE` | `null` | Queue name for async batching (e.g. `langfuse`). Dispatches `SendOtelBatchJob` for observations and `SendScoresBatchJob` for scores |
 | `LANGFUSE_SERVICE_NAME` | `APP_NAME` | Reported as the OpenTelemetry `service.name` resource attribute |
 | `LANGFUSE_COMPRESSION` | `false` | Gzip the OTLP request body |
 | `LANGFUSE_RELEASE` | `null` | Default release stamped on traces that do not set one |
@@ -21,7 +21,7 @@ All configuration lives in `config/langfuse.php`. Override anything via environm
 | `LANGFUSE_USER_TRACING` | `true` | Fill the trace `userId` from the authenticated user, or from the agent's conversation participant for Laravel AI |
 | `LANGFUSE_SESSION_TRACING` | `true` | Fill the trace `sessionId` from the Laravel AI conversation, or from a custom resolver |
 | `LANGFUSE_PRISM_ENABLED` | `false` | Auto-trace Prism LLM calls |
-| `LANGFUSE_LARAVEL_AI_ENABLED` | `false` | Auto-trace Laravel AI SDK calls (also enables Prism tracing) |
+| `LANGFUSE_LARAVEL_AI_ENABLED` | `false` | Auto-trace Laravel AI SDK calls |
 | `LANGFUSE_NEURON_AI_ENABLED` | `false` | Auto-trace Neuron AI agents |
 
 ## Publishing the config file
@@ -50,7 +50,7 @@ Both are on by default and can be switched off with `LANGFUSE_USER_TRACING=false
 To change where the defaults come from, bind your own `TraceContextResolverInterface`:
 
 ```php
-use Axyr\Langfuse\Contracts\TraceContextResolverInterface;
+use VirgilDotCodes\Langfuse\Contracts\TraceContextResolverInterface;
 
 $this->app->singleton(TraceContextResolverInterface::class, fn() => new class () implements TraceContextResolverInterface {
     public function resolveUserId(): ?string

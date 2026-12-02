@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Dto\MetricQuery;
+use VirgilDotCodes\Langfuse\Dto\MetricQuery;
 
 it('builds a minimal query, omitting empty optionals', function () {
     $query = new MetricQuery(

@@ -2,15 +2,15 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Tracing;
+namespace VirgilDotCodes\Langfuse\Tracing;
 
-use Axyr\Langfuse\Dto\EventBody;
-use Axyr\Langfuse\Dto\GenerationBody;
-use Axyr\Langfuse\Dto\IdGenerator;
-use Axyr\Langfuse\Dto\SpanBody;
-use Axyr\Langfuse\Dto\TraceBody;
-use Axyr\Langfuse\Enums\ObservationLevel;
-use Axyr\Langfuse\Enums\ObservationType;
+use VirgilDotCodes\Langfuse\Dto\EventBody;
+use VirgilDotCodes\Langfuse\Dto\GenerationBody;
+use VirgilDotCodes\Langfuse\Dto\IdGenerator;
+use VirgilDotCodes\Langfuse\Dto\SpanBody;
+use VirgilDotCodes\Langfuse\Dto\TraceBody;
+use VirgilDotCodes\Langfuse\Enums\ObservationLevel;
+use VirgilDotCodes\Langfuse\Enums\ObservationType;
 
 /**
  * One finished observation waiting to be exported, together with the live trace

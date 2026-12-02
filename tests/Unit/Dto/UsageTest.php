@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Dto\Usage;
+use VirgilDotCodes\Langfuse\Dto\Usage;
 
 it('can be constructed with no fields', function () {
     $usage = new Usage();

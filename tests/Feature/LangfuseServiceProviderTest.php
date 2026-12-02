@@ -2,26 +2,27 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Batch\NullEventBatcher;
-use Axyr\Langfuse\Batch\QueuedEventBatcher;
-use Axyr\Langfuse\Config\LangfuseConfig;
-use Axyr\Langfuse\Contracts\EventBatcherInterface;
-use Axyr\Langfuse\Contracts\ExperimentApiClientInterface;
-use Axyr\Langfuse\Contracts\IngestionApiClientInterface;
-use Axyr\Langfuse\Contracts\LangfuseClientInterface;
-use Axyr\Langfuse\Contracts\MetricsApiClientInterface;
-use Axyr\Langfuse\Contracts\ObservationApiClientInterface;
-use Axyr\Langfuse\Contracts\OtelTraceApiClientInterface;
-use Axyr\Langfuse\Contracts\PromptApiClientInterface;
-use Axyr\Langfuse\Contracts\PromptCacheInterface;
-use Axyr\Langfuse\Contracts\ScoreApiClientInterface;
-use Axyr\Langfuse\Dto\SpanBody;
-use Axyr\Langfuse\Dto\TraceBody;
-use Axyr\Langfuse\LangfuseClient;
-use Axyr\Langfuse\LangfuseServiceProvider;
-use Axyr\Langfuse\Objects\OpenObservationRegistry;
-use Axyr\Langfuse\Prompt\CurrentPromptRegistry;
-use Axyr\Langfuse\Prompt\PromptManager;
+use Illuminate\Container\Container;
+use Illuminate\Support\Facades\Http;
+use VirgilDotCodes\Langfuse\Batch\NullEventBatcher;
+use VirgilDotCodes\Langfuse\Batch\QueuedEventBatcher;
+use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
+use VirgilDotCodes\Langfuse\Contracts\EventBatcherInterface;
+use VirgilDotCodes\Langfuse\Contracts\ExperimentApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\MetricsApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\ObservationApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\OtelTraceApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\PromptApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\PromptCacheInterface;
+use VirgilDotCodes\Langfuse\Contracts\ScoreApiClientInterface;
+use VirgilDotCodes\Langfuse\Dto\SpanBody;
+use VirgilDotCodes\Langfuse\Dto\TraceBody;
+use VirgilDotCodes\Langfuse\LangfuseClient;
+use VirgilDotCodes\Langfuse\LangfuseServiceProvider;
+use VirgilDotCodes\Langfuse\Objects\OpenObservationRegistry;
+use VirgilDotCodes\Langfuse\Prompt\CurrentPromptRegistry;
+use VirgilDotCodes\Langfuse\Prompt\PromptManager;
 
 it('registers the service provider', function () {
     expect($this->app->getProviders(LangfuseServiceProvider::class))->not->toBeEmpty();
@@ -39,13 +40,6 @@ it('binds LangfuseConfig as singleton', function () {
 
     expect($config1)->toBeInstanceOf(LangfuseConfig::class)
         ->and($config1)->toBe($config2);
-});
-
-it('binds IngestionApiClientInterface as singleton', function () {
-    $client1 = $this->app->make(IngestionApiClientInterface::class);
-    $client2 = $this->app->make(IngestionApiClientInterface::class);
-
-    expect($client1)->toBe($client2);
 });
 
 it('binds EventBatcherInterface as scoped', function () {
@@ -159,7 +153,7 @@ it('binds the observation registry as scoped', function () {
 });
 
 it('no longer binds the removed dataset run client', function () {
-    expect(interface_exists('Axyr\\Langfuse\\Contracts\\DatasetRunApiClientInterface'))->toBeFalse();
+    expect(interface_exists('VirgilDotCodes\\Langfuse\\Contracts\\DatasetRunApiClientInterface'))->toBeFalse();
 });
 
 it('ends the open observations and flushes when the application terminates', function () {
@@ -172,7 +166,7 @@ it('ends the open observations and flushes when the application terminates', fun
     $this->app->forgetInstance(LangfuseConfig::class);
     $this->app->forgetScopedInstances();
 
-    $batcher = new \Axyr\Langfuse\Testing\RecordingEventBatcher();
+    $batcher = new \VirgilDotCodes\Langfuse\Testing\RecordingEventBatcher();
     $this->app->instance(EventBatcherInterface::class, $batcher);
 
     /** @var LangfuseClientInterface $langfuse */
@@ -187,4 +181,45 @@ it('ends the open observations and flushes when the application terminates', fun
 
     expect($batcher->observations())->toHaveCount(2)
         ->and($trace->hasEnded())->toBeTrue();
+});
+
+it('a terminated sandbox application flushes its own Langfuse client', function () {
+    config([
+        'langfuse.public_key' => 'pk-test',
+        'langfuse.secret_key' => 'sk-test',
+        'langfuse.base_url' => 'https://sandbox.langfuse.com',
+        'langfuse.flush_at' => 100,
+    ]);
+
+    $this->app->forgetInstance(LangfuseConfig::class);
+    $this->app->forgetInstance(OtelTraceApiClientInterface::class);
+    $this->app->forgetScopedInstances();
+
+    Http::fake(['sandbox.langfuse.com/*' => Http::response([])]);
+
+    $this->app->make(LangfuseClientInterface::class)->trace(new TraceBody(name: 'boot-request'));
+
+    // What Octane does for each request: a clone of the booted application
+    // that resolves itself and starts with fresh scoped instances.
+    $sandbox = clone $this->app;
+    $sandbox->instance('app', $sandbox);
+    $sandbox->instance(Container::class, $sandbox);
+    $sandbox->forgetScopedInstances();
+    Container::setInstance($sandbox);
+
+    try {
+        $sandbox->make(LangfuseClientInterface::class)->trace(new TraceBody(name: 'sandbox-request'));
+
+        $sandbox->terminate();
+    } finally {
+        Container::setInstance($this->app);
+    }
+
+    $exported = Http::recorded()
+        ->flatMap(fn(array $pair) => json_decode($pair[0]->body(), true)['resourceSpans'][0]['scopeSpans'][0]['spans'])
+        ->pluck('name')
+        ->all();
+
+    expect($exported)->toContain('sandbox-request')
+        ->and($exported)->not->toContain('boot-request');
 });

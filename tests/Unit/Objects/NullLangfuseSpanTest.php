@@ -2,11 +2,11 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Dto\EventBody;
-use Axyr\Langfuse\Dto\GenerationBody;
-use Axyr\Langfuse\Dto\SpanBody;
-use Axyr\Langfuse\Objects\NullLangfuseGeneration;
-use Axyr\Langfuse\Objects\NullLangfuseSpan;
+use VirgilDotCodes\Langfuse\Dto\EventBody;
+use VirgilDotCodes\Langfuse\Dto\GenerationBody;
+use VirgilDotCodes\Langfuse\Dto\SpanBody;
+use VirgilDotCodes\Langfuse\Objects\NullLangfuseGeneration;
+use VirgilDotCodes\Langfuse\Objects\NullLangfuseSpan;
 
 it('does not enqueue events on construction', function () {
     $span = new NullLangfuseSpan();

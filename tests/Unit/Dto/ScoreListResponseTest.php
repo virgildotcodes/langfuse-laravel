@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Dto\CursorMeta;
-use Axyr\Langfuse\Dto\ScoreListResponse;
-use Axyr\Langfuse\Dto\ScoreResponse;
 use Tests\Fixtures\ScoreFixtures;
+use VirgilDotCodes\Langfuse\Dto\CursorMeta;
+use VirgilDotCodes\Langfuse\Dto\ScoreListResponse;
+use VirgilDotCodes\Langfuse\Dto\ScoreResponse;
 
 it('creates a list response with cursor meta from array', function () {
     $response = ScoreListResponse::fromArray(ScoreFixtures::scoreList());

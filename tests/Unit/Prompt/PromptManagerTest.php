@@ -2,11 +2,11 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Cache\PromptCache;
-use Axyr\Langfuse\Contracts\PromptApiClientInterface;
-use Axyr\Langfuse\Dto\TextPrompt;
-use Axyr\Langfuse\Exceptions\PromptNotFoundException;
-use Axyr\Langfuse\Prompt\PromptManager;
+use VirgilDotCodes\Langfuse\Cache\PromptCache;
+use VirgilDotCodes\Langfuse\Contracts\PromptApiClientInterface;
+use VirgilDotCodes\Langfuse\Dto\TextPrompt;
+use VirgilDotCodes\Langfuse\Exceptions\PromptNotFoundException;
+use VirgilDotCodes\Langfuse\Prompt\PromptManager;
 
 it('returns cached prompt when fresh', function () {
     $api = Mockery::mock(PromptApiClientInterface::class);

@@ -2,20 +2,20 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Contracts\EventBatcherInterface;
-use Axyr\Langfuse\Contracts\TraceContextResolverInterface;
-use Axyr\Langfuse\Dto\TraceBody;
-use Axyr\Langfuse\LangfuseFacade;
-use Axyr\Langfuse\Objects\LangfuseTrace;
-use Axyr\Langfuse\Tracing\AuthTraceContextResolver;
 use Illuminate\Auth\GenericUser;
 use Illuminate\Support\Facades\Log;
+use VirgilDotCodes\Langfuse\Contracts\EventBatcherInterface;
+use VirgilDotCodes\Langfuse\Contracts\TraceContextResolverInterface;
+use VirgilDotCodes\Langfuse\Dto\TraceBody;
+use VirgilDotCodes\Langfuse\LangfuseFacade;
+use VirgilDotCodes\Langfuse\Objects\LangfuseTrace;
+use VirgilDotCodes\Langfuse\Tracing\AuthTraceContextResolver;
 
 function recordTraces(): void
 {
     config(['langfuse.public_key' => 'pk', 'langfuse.secret_key' => 'sk']);
 
-    app()->instance(EventBatcherInterface::class, new \Axyr\Langfuse\Batch\NullEventBatcher());
+    app()->instance(EventBatcherInterface::class, new \VirgilDotCodes\Langfuse\Batch\NullEventBatcher());
 }
 
 /**
@@ -81,14 +81,14 @@ it('still creates the trace when the resolver throws', function () {
 
     $trace = LangfuseFacade::trace(new TraceBody(id: 'trace-1'));
 
-    expect($trace->getId())->toBe(\Axyr\Langfuse\Dto\IdGenerator::traceIdFromSeed('trace-1'))
+    expect($trace->getId())->toBe(\VirgilDotCodes\Langfuse\Dto\IdGenerator::traceIdFromSeed('trace-1'))
         ->and(traceBodyOf($trace))->not->toHaveKey('userId');
 });
 
 it('respects the user tracing switch', function () {
     config(['langfuse.user_tracing' => false]);
-    $this->app->forgetInstance(\Axyr\Langfuse\Config\LangfuseConfig::class);
-    $this->app->forgetInstance(\Axyr\Langfuse\Contracts\LangfuseClientInterface::class);
+    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Config\LangfuseConfig::class);
+    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface::class);
     recordTraces();
     $this->actingAs(new GenericUser(['id' => 42]));
 

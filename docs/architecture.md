@@ -22,7 +22,7 @@ graph LR
             direction TB
             Serializer["ObservationSerializer\nOTLP spans + attributes"]
             EB["EventBatcher\nsync"]
-            QEB["QueuedEventBatcher\nSendOtelBatchJob · SendIngestionBatchJob"]
+            QEB["QueuedEventBatcher\nSendOtelBatchJob · SendScoresBatchJob"]
             Serializer --> EB & QEB
         end
 
@@ -30,14 +30,14 @@ graph LR
     end
 
     OTLP(["Langfuse\n/api/public/otel/v1/traces"])
-    Ingest(["Langfuse\n/api/public/ingestion"])
+    Scores(["Langfuse\n/api/public/scores"])
     Read(["Langfuse read API"])
 
     App -->|"Langfuse::trace()"| Facade
     App -->|"Langfuse::prompt()"| Prompt
     Trace -->|"end()"| Serializer
     Facade -->|"score()"| EB & QEB
-    EB & QEB --> OTLP & Ingest
+    EB & QEB --> OTLP & Scores
     Prompt --> Read
 ```
 
@@ -51,9 +51,9 @@ Langfuse v4 is append-only: re-sending a span ID creates a duplicate row rather 
 
 ## Two endpoints
 
-Observations go to the OTLP endpoint as OTLP/JSON; scores stay on the ingestion endpoint as `score-create` events, which v4 keeps supporting. `ScoreApiClient` owns both the score reads and the score writes, so moving them to `POST /api/public/scores` later is a change to one file.
+Observations go to the OTLP endpoint as OTLP/JSON; scores go to `POST /api/public/scores` as JSON arrays. `ScoreApiClient` owns both the score reads and the score writes, and the synchronous batcher and the queued job share its single writer.
 
-The SDK uses `EventBatcher` (sync) by default. Set `LANGFUSE_QUEUE` to switch to `QueuedEventBatcher`, which dispatches `SendOtelBatchJob` and `SendIngestionBatchJob` instead of making HTTP calls directly.
+The SDK uses `EventBatcher` (sync) by default. Set `LANGFUSE_QUEUE` to switch to `QueuedEventBatcher`, which dispatches `SendOtelBatchJob` and `SendScoresBatchJob` instead of making HTTP calls directly.
 
 API and batching failures are caught and logged. They never propagate exceptions to your application.
 

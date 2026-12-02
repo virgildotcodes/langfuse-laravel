@@ -2,11 +2,12 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Api\MetricsApiClient;
-use Axyr\Langfuse\Config\LangfuseConfig;
-use Axyr\Langfuse\Dto\MetricsResponse;
 use Illuminate\Support\Facades\Http;
 use Tests\Fixtures\MetricFixtures;
+use VirgilDotCodes\Langfuse\Api\MetricsApiClient;
+use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
+use VirgilDotCodes\Langfuse\Dto\MetricQuery;
+use VirgilDotCodes\Langfuse\Dto\MetricsResponse;
 
 beforeEach(function () {
     $this->config = new LangfuseConfig(
@@ -69,4 +70,20 @@ it('returns null on network error', function () {
     ]);
 
     expect($this->client->query($this->query))->toBeNull();
+});
+
+it('queries the billable-units metrics view', function () {
+    Http::fake([
+        'test.langfuse.com/api/public/v2/metrics*' => Http::response(['data' => [['count_count' => 7]]]),
+    ]);
+
+    $result = $this->client->query(new MetricQuery(
+        view: 'billable-units',
+        metrics: [['measure' => 'count', 'aggregation' => 'count']],
+        fromTimestamp: '2026-11-01T00:00:00Z',
+        toTimestamp: '2026-12-01T00:00:00Z',
+    ));
+
+    expect($result?->data)->toBe([['count_count' => 7]]);
+    Http::assertSent(fn($request): bool => json_decode($request->data()['query'], true)['view'] === 'billable-units');
 });

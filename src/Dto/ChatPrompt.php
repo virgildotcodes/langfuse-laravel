@@ -2,14 +2,14 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Dto;
+namespace VirgilDotCodes\Langfuse\Dto;
 
-use Axyr\Langfuse\Contracts\PromptInterface;
+use VirgilDotCodes\Langfuse\Contracts\PromptInterface;
 
 readonly class ChatPrompt implements PromptInterface
 {
     /**
-     * @param array<int, array<string, string>> $messages
+     * @param array<int, array<string, mixed>> $messages
      * @param array<string, mixed> $config
      * @param array<string> $labels
      */
@@ -48,22 +48,33 @@ readonly class ChatPrompt implements PromptInterface
     }
 
     /**
+     * Compiles the string fields of each message; every other field (a null
+     * type, nested arrays) is passed through unchanged.
+     *
      * @param array<string, string> $variables
-     * @return array<int, array<string, string>>
+     * @return array<int, array<string, mixed>>
      */
     public function compile(array $variables = []): array
     {
         return array_map(
             fn(array $message): array => array_map(
-                fn(string $value): string => preg_replace_callback(
-                    '/\{\{(\s*\w+\s*)\}\}/',
-                    fn(array $matches): string => $variables[trim($matches[1])] ?? $matches[0],
-                    $value,
-                ) ?? $value,
+                fn(mixed $value): mixed => is_string($value) ? $this->compileString($value, $variables) : $value,
                 $message,
             ),
             $this->messages,
         );
+    }
+
+    /**
+     * @param array<string, string> $variables
+     */
+    private function compileString(string $value, array $variables): string
+    {
+        return preg_replace_callback(
+            '/\{\{(\s*\w+\s*)\}\}/',
+            fn(array $matches): string => $variables[trim($matches[1])] ?? $matches[0],
+            $value,
+        ) ?? $value;
     }
 
     public function toLinkMetadata(): array
