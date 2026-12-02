@@ -109,7 +109,7 @@ it('enqueues a score, not an observation', function () {
 it('keeps the score timestamp set on the body', function () {
     $batcher = new RecordingEventBatcher();
 
-    makeClient($batcher)->score(new ScoreBody(name: 'accuracy', timestamp: '2024-01-01T00:00:00Z'));
+    makeClient($batcher)->score(new ScoreBody(traceId: 'abcdefabcdefabcdefabcdefabcdefab', name: 'accuracy', timestamp: '2024-01-01T00:00:00Z'));
 
     expect($batcher->scores()[0]->timestamp)->toBe('2024-01-01T00:00:00Z');
 });
@@ -204,7 +204,7 @@ it('stamps the configured environment on scores', function () {
     $batcher = new RecordingEventBatcher();
     $client = makeClient($batcher, new LangfuseConfig(publicKey: 'pk', secretKey: 'sk', environment: 'production'));
 
-    $client->score(new ScoreBody(name: 'accuracy', value: 1.0));
+    $client->score(new ScoreBody(traceId: 'abcdefabcdefabcdefabcdefabcdefab', name: 'accuracy', value: 1.0));
 
     expect($batcher->scores()[0]->environment)->toBe('production');
 });

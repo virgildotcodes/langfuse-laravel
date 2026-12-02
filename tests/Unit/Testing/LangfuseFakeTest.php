@@ -62,7 +62,7 @@ it('separates created from ended traces', function () {
 it('records scores', function () {
     $fake = new LangfuseFake();
 
-    $fake->score(new ScoreBody(id: 'score-1', name: 'accuracy', value: 0.95));
+    $fake->score(new ScoreBody(traceId: 'abcdefabcdefabcdefabcdefabcdefab', id: 'score-1', name: 'accuracy', value: 0.95));
 
     $fake->assertScoreCreated();
     $fake->assertScoreCreated('accuracy');
@@ -133,7 +133,7 @@ it('exposes the exported observations', function () {
 
     $trace = $fake->trace(new TraceBody(name: 'test'));
     $trace->generation(new GenerationBody(name: 'chat'))->end(output: 'answer');
-    $fake->score(new ScoreBody(name: 'quality'));
+    $fake->score(new ScoreBody(traceId: 'abcdefabcdefabcdefabcdefabcdefab', name: 'quality'));
 
     expect($fake->observations())->toHaveCount(1)
         ->and($fake->observations()[0])->toBeInstanceOf(CompletedObservation::class)
@@ -259,7 +259,7 @@ it('chains assertions fluently', function () {
 
     $trace = $fake->trace(new TraceBody(name: 'test'));
     $trace->generation(new GenerationBody(name: 'chat'));
-    $fake->score(new ScoreBody(id: 'score-1', name: 'quality'));
+    $fake->score(new ScoreBody(traceId: 'abcdefabcdefabcdefabcdefabcdefab', id: 'score-1', name: 'quality'));
 
     $fake->assertTraceCreated('test')
         ->assertGenerationCreated('chat')

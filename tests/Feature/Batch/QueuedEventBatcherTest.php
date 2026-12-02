@@ -73,14 +73,14 @@ it('dispatches the score job only when scores are queued', function () {
 
     $batcher = queuedBatcher(new LangfuseConfig(publicKey: 'pk-test', secretKey: 'sk', flushAt: 100, queue: 'langfuse'));
 
-    $batcher->enqueueScore(new ScoreBody(name: 'accuracy', id: 'score-1', value: 1.0, timestamp: '2024-01-01T00:00:00Z'));
+    $batcher->enqueueScore(new ScoreBody(traceId: 'abcdefabcdefabcdefabcdefabcdefab', name: 'accuracy', id: 'score-1', value: 1.0, timestamp: '2024-01-01T00:00:00Z'));
     $batcher->flush();
 
     Queue::assertNotPushed(SendOtelBatchJob::class);
 
     Queue::assertPushed(SendScoresBatchJob::class, function (SendScoresBatchJob $job) {
         return $job->queue === 'langfuse'
-            && $job->scores === [['id' => 'score-1', 'name' => 'accuracy', 'timestamp' => '2024-01-01T00:00:00Z', 'value' => 1.0]];
+            && $job->scores === [['id' => 'score-1', 'traceId' => 'abcdefabcdefabcdefabcdefabcdefab', 'name' => 'accuracy', 'timestamp' => '2024-01-01T00:00:00Z', 'value' => 1.0]];
     });
 });
 

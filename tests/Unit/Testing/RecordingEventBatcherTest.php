@@ -39,7 +39,7 @@ it('records enqueued observations', function () {
 
 it('records enqueued scores separately', function () {
     $batcher = new RecordingEventBatcher();
-    $score = new ScoreBody(name: 'accuracy', value: 1.0);
+    $score = new ScoreBody(traceId: 'abcdefabcdefabcdefabcdefabcdefab', name: 'accuracy', value: 1.0);
 
     $batcher->enqueueScore($score);
 
@@ -54,7 +54,7 @@ it('counts observations and scores together', function () {
     expect($batcher->count())->toBe(0);
 
     $batcher->enqueue(recordedSpan());
-    $batcher->enqueueScore(new ScoreBody(name: 'accuracy'));
+    $batcher->enqueueScore(new ScoreBody(traceId: 'abcdefabcdefabcdefabcdefabcdefab', name: 'accuracy'));
 
     expect($batcher->count())->toBe(2);
 });
@@ -74,7 +74,7 @@ it('resets both queues', function () {
     $batcher = new RecordingEventBatcher();
 
     $batcher->enqueue(recordedSpan());
-    $batcher->enqueueScore(new ScoreBody(name: 'accuracy'));
+    $batcher->enqueueScore(new ScoreBody(traceId: 'abcdefabcdefabcdefabcdefabcdefab', name: 'accuracy'));
 
     $batcher->reset();
 

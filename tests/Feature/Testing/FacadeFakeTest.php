@@ -28,7 +28,7 @@ it('records traces via facade fake', function () {
 it('records scores via facade fake', function () {
     $fake = LangfuseFacade::fake();
 
-    LangfuseFacade::score(new ScoreBody(id: 'score-1', name: 'accuracy', value: 0.9));
+    LangfuseFacade::score(new ScoreBody(traceId: 'abcdefabcdefabcdefabcdefabcdefab', id: 'score-1', name: 'accuracy', value: 0.9));
 
     $fake->assertScoreCreated('accuracy');
 });

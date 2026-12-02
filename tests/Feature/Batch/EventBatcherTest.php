@@ -49,7 +49,7 @@ it('queues observations and scores together and tracks the count', function () {
     $batcher = makeBatcher(batcherConfig(), $otel, $scores);
 
     $batcher->enqueue(makeObservation('one'));
-    $batcher->enqueueScore(new ScoreBody(name: 'accuracy', value: 1.0));
+    $batcher->enqueueScore(new ScoreBody(traceId: 'abcdefabcdefabcdefabcdefabcdefab', name: 'accuracy', value: 1.0));
 
     expect($batcher->count())->toBe(2);
 });
@@ -68,7 +68,7 @@ it('auto flushes when the threshold is reached across both kinds', function () {
 
     expect($batcher->count())->toBe(2);
 
-    $batcher->enqueueScore(new ScoreBody(name: 'accuracy', value: 1.0));
+    $batcher->enqueueScore(new ScoreBody(traceId: 'abcdefabcdefabcdefabcdefabcdefab', name: 'accuracy', value: 1.0));
 
     expect($batcher->count())->toBe(0);
 });
@@ -99,12 +99,12 @@ it('sends the scores as serialized score items', function () {
     $scores = Mockery::mock(ScoreApiClientInterface::class);
     $scores->shouldReceive('send')
         ->once()
-        ->with([['id' => 'score-1', 'name' => 'accuracy', 'timestamp' => '2024-01-01T00:00:00Z', 'value' => 1.0]])
+        ->with([['id' => 'score-1', 'traceId' => 'abcdefabcdefabcdefabcdefabcdefab', 'name' => 'accuracy', 'timestamp' => '2024-01-01T00:00:00Z', 'value' => 1.0]])
         ->andReturn(ScoreWriteResult::accepted(202, 1));
 
     $batcher = makeBatcher(batcherConfig(100), $otel, $scores);
 
-    $batcher->enqueueScore(new ScoreBody(name: 'accuracy', id: 'score-1', value: 1.0, timestamp: '2024-01-01T00:00:00Z'));
+    $batcher->enqueueScore(new ScoreBody(traceId: 'abcdefabcdefabcdefabcdefabcdefab', name: 'accuracy', id: 'score-1', value: 1.0, timestamp: '2024-01-01T00:00:00Z'));
     $batcher->flush();
 });
 
@@ -151,7 +151,7 @@ describe('NullEventBatcher', function () {
     it('does nothing on enqueue', function () {
         $batcher = new NullEventBatcher();
         $batcher->enqueue(makeObservation());
-        $batcher->enqueueScore(new ScoreBody(name: 'accuracy'));
+        $batcher->enqueueScore(new ScoreBody(traceId: 'abcdefabcdefabcdefabcdefabcdefab', name: 'accuracy'));
 
         expect($batcher->count())->toBe(0);
     });
