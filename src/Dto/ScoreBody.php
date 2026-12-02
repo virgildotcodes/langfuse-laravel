@@ -13,6 +13,12 @@ use VirgilDotCodes\Langfuse\Enums\ScoreDataType;
  * score written against a custom id still lands on the observation produced
  * from that id.
  *
+ * An empty id is replaced like a missing one, so every score sent carries one.
+ *
+ * `timestamp` is fixed when the body is created and kept by every copy: with
+ * the id and name it identifies the score for overwriting, so a retried or
+ * re-sent score keeps the same identity, even across midnight.
+ *
  * The v4 write schema has no `stringValue`: string scores go into the
  * polymorphic `value`. `stringValue` is kept as a constructor argument for
  * backwards compatibility and is mapped into `value` on the wire.
@@ -26,6 +32,8 @@ readonly class ScoreBody implements SerializableInterface
     public ?string $traceId;
 
     public ?string $observationId;
+
+    public string $timestamp;
 
     /**
      * @param array<string, mixed>|null $metadata
@@ -45,8 +53,10 @@ readonly class ScoreBody implements SerializableInterface
         public ?string $datasetRunId = null,
         public ?array $metadata = null,
         public ?string $queueId = null,
+        ?string $timestamp = null,
     ) {
-        $this->id = $id ?? IdGenerator::uuid();
+        $this->id = (string) $id !== '' ? (string) $id : IdGenerator::uuid();
+        $this->timestamp = $timestamp ?? IdGenerator::timestamp();
         $this->traceId = $traceId === null ? null : IdGenerator::normalizeTraceId($traceId);
         $this->observationId = $observationId === null
             ? null
@@ -87,6 +97,7 @@ readonly class ScoreBody implements SerializableInterface
             datasetRunId: $this->datasetRunId,
             metadata: $this->metadata,
             queueId: $this->queueId,
+            timestamp: $this->timestamp,
         );
     }
 
@@ -113,6 +124,7 @@ readonly class ScoreBody implements SerializableInterface
             'id' => $this->id,
             'traceId' => $this->traceId,
             'name' => $this->name,
+            'timestamp' => $this->timestamp,
             'value' => $this->wireValue(),
             'dataType' => $this->dataType?->value,
             'observationId' => $this->observationId,

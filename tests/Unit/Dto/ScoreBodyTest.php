@@ -15,6 +15,20 @@ it('auto-generates a uuid id when not provided', function () {
     expect($score->id)->toMatch('/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/');
 });
 
+it('fixes its timestamp when created', function () {
+    $score = new ScoreBody(name: 'accuracy');
+
+    expect($score->timestamp)->toMatch('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/')
+        ->and($score->withTraceId(SCORE_TRACE_ID)->timestamp)->toBe($score->timestamp);
+});
+
+it('generates an id for a score created with an empty id', function () {
+    $score = new ScoreBody(name: 'accuracy', id: '');
+
+    expect($score->id)->toMatch('/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/')
+        ->and($score->toArray()['id'])->toBe($score->id);
+});
+
 it('keeps a free-form score id, which is not an otlp id', function () {
     expect((new ScoreBody(name: 'accuracy', id: 'score-1'))->id)->toBe('score-1');
 });
@@ -123,11 +137,11 @@ it('writes a boolean value as 1 or 0', function () {
 });
 
 it('excludes null values from serialization', function () {
-    $score = new ScoreBody(name: 'accuracy', id: 'score-1', traceId: SCORE_TRACE_ID);
+    $score = new ScoreBody(name: 'accuracy', id: 'score-1', traceId: SCORE_TRACE_ID, timestamp: '2024-01-01T00:00:00.000000Z');
 
     $array = $score->toArray();
 
-    expect($array)->toBe(['id' => 'score-1', 'traceId' => SCORE_TRACE_ID, 'name' => 'accuracy'])
+    expect($array)->toBe(['id' => 'score-1', 'traceId' => SCORE_TRACE_ID, 'name' => 'accuracy', 'timestamp' => '2024-01-01T00:00:00.000000Z'])
         ->and($array)->not->toHaveKey('value')
         ->and($array)->not->toHaveKey('dataType')
         ->and($array)->not->toHaveKey('sessionId')
@@ -194,11 +208,13 @@ it('preserves new fields through withTraceId', function () {
         datasetRunId: 'experiment-1',
         metadata: ['reviewer' => 'ci'],
         queueId: 'queue-1',
+        timestamp: '2024-01-01T00:00:00.000000Z',
     );
 
     $withTrace = $score->withTraceId(SCORE_TRACE_ID);
 
-    expect($withTrace->sessionId)->toBe('session-1')
+    expect($withTrace->timestamp)->toBe('2024-01-01T00:00:00.000000Z')
+        ->and($withTrace->sessionId)->toBe('session-1')
         ->and($withTrace->environment)->toBe('production')
         ->and($withTrace->datasetRunId)->toBe('experiment-1')
         ->and($withTrace->metadata)->toBe(['reviewer' => 'ci'])
@@ -213,12 +229,13 @@ it('allows construction without traceId', function () {
 });
 
 it('stamps an environment only when none is set', function () {
-    $body = new ScoreBody(name: 'accuracy', id: 'score-1', traceId: SCORE_TRACE_ID);
+    $body = new ScoreBody(name: 'accuracy', id: 'score-1', traceId: SCORE_TRACE_ID, timestamp: '2024-01-01T00:00:00.000000Z');
 
     $stamped = $body->withEnvironment('production');
 
     expect($stamped->environment)->toBe('production')
         ->and($stamped->traceId)->toBe(SCORE_TRACE_ID)
+        ->and($stamped->timestamp)->toBe('2024-01-01T00:00:00.000000Z')
         ->and($body->withEnvironment(null))->toBe($body)
         ->and($stamped->withEnvironment('staging'))->toBe($stamped);
 });

@@ -14,7 +14,7 @@ use VirgilDotCodes\Langfuse\Enums\ScoreDataType;
 use VirgilDotCodes\Langfuse\LangfuseFacade;
 
 const OTEL_ENDPOINT = 'e2e.langfuse.com/api/public/otel/v1/traces';
-const INGESTION_ENDPOINT = 'e2e.langfuse.com/api/public/ingestion';
+const SCORES_ENDPOINT = 'e2e.langfuse.com/api/public/scores';
 
 beforeEach(function () {
     config([
@@ -159,10 +159,10 @@ it('copies the trace-level attributes onto every span', function () {
     });
 });
 
-it('sends an event to otlp and a score to the ingestion endpoint', function () {
+it('sends an event to otlp and a score to the scores endpoint', function () {
     Http::fake([
         OTEL_ENDPOINT => Http::response([]),
-        INGESTION_ENDPOINT => Http::response(['successes' => [], 'errors' => []]),
+        SCORES_ENDPOINT => Http::response([], 202),
     ]);
 
     $trace = LangfuseFacade::trace(new TraceBody(id: 'trace-events', name: 'event-test'));
@@ -191,16 +191,16 @@ it('sends an event to otlp and a score to the ingestion endpoint', function () {
     });
 
     Http::assertSent(function ($request) {
-        if ($request->url() !== 'https://e2e.langfuse.com/api/public/ingestion') {
+        if ($request->url() !== 'https://e2e.langfuse.com/api/public/scores') {
             return false;
         }
 
-        $batch = $request->data()['batch'];
+        $scores = $request->data();
 
-        return count($batch) === 1
-            && $batch[0]['type'] === 'score-create'
-            && $batch[0]['body']['name'] === 'satisfaction'
-            && $batch[0]['body']['traceId'] === IdGenerator::traceIdFromSeed('trace-events');
+        return count($scores) === 1
+            && $scores[0]['id'] === 'score-1'
+            && $scores[0]['name'] === 'satisfaction'
+            && $scores[0]['traceId'] === IdGenerator::traceIdFromSeed('trace-events');
     });
 });
 

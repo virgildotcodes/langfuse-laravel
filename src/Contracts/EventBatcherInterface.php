@@ -15,10 +15,9 @@ interface EventBatcherInterface
     public function enqueue(CompletedObservation $observation): void;
 
     /**
-     * Queues one score for the ingestion endpoint. `$timestamp` sets the event
-     * envelope timestamp, which is the lever for overwriting a score.
+     * Queues one score for the scores endpoint.
      */
-    public function enqueueScore(ScoreBody $score, ?string $timestamp = null): void;
+    public function enqueueScore(ScoreBody $score): void;
 
     public function flush(): void;
 

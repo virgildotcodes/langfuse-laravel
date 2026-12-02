@@ -106,13 +106,12 @@ it('enqueues a score, not an ingestion event', function () {
         ->and($batcher->scores()[0]->traceId)->toBe(IdGenerator::traceIdFromSeed('trace-1'));
 });
 
-it('passes the score envelope timestamp to the batcher', function () {
-    $batcher = Mockery::mock(EventBatcherInterface::class);
-    $batcher->shouldReceive('enqueueScore')
-        ->once()
-        ->with(Mockery::type(ScoreBody::class), '2024-01-01T00:00:00Z');
+it('keeps the score timestamp set on the body', function () {
+    $batcher = new RecordingEventBatcher();
 
-    makeClient($batcher)->score(new ScoreBody(name: 'accuracy'), '2024-01-01T00:00:00Z');
+    makeClient($batcher)->score(new ScoreBody(name: 'accuracy', timestamp: '2024-01-01T00:00:00Z'));
+
+    expect($batcher->scores()[0]->timestamp)->toBe('2024-01-01T00:00:00Z');
 });
 
 it('delegates flush to batcher', function () {

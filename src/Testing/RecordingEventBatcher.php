@@ -11,7 +11,7 @@ use VirgilDotCodes\Langfuse\Tracing\CompletedObservation;
 
 /**
  * Records what a flush would send: completed observations for the OTLP endpoint
- * and scores for the ingestion endpoint. Nothing leaves the process.
+ * and scores for the scores endpoint. Nothing leaves the process.
  */
 class RecordingEventBatcher implements EventBatcherInterface
 {
@@ -26,7 +26,7 @@ class RecordingEventBatcher implements EventBatcherInterface
         $this->observations[] = $observation;
     }
 
-    public function enqueueScore(ScoreBody $score, ?string $timestamp = null): void
+    public function enqueueScore(ScoreBody $score): void
     {
         $this->scores[] = $score;
     }

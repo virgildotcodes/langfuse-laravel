@@ -15,7 +15,7 @@ use VirgilDotCodes\Langfuse\Testing\LangfuseFake;
  * @method static \VirgilDotCodes\Langfuse\Objects\LangfuseTrace trace(\VirgilDotCodes\Langfuse\Dto\TraceBody $body)
  * @method static \VirgilDotCodes\Langfuse\Objects\LangfuseTrace currentTrace()
  * @method static void setCurrentTrace(\VirgilDotCodes\Langfuse\Objects\LangfuseTrace $trace)
- * @method static void score(\VirgilDotCodes\Langfuse\Dto\ScoreBody $body, ?string $timestamp = null)
+ * @method static void score(\VirgilDotCodes\Langfuse\Dto\ScoreBody $body)
  * @method static \VirgilDotCodes\Langfuse\Dto\ScoreResponse|null getScore(string $scoreId)
  * @method static \VirgilDotCodes\Langfuse\Dto\ScoreListResponse|null getScores(?\VirgilDotCodes\Langfuse\Dto\ScoreQuery $query = null)
  * @method static bool deleteScore(string $scoreId)

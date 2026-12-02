@@ -4,14 +4,13 @@ declare(strict_types=1);
 
 use VirgilDotCodes\Langfuse\Batch\EventBatcher;
 use VirgilDotCodes\Langfuse\Batch\NullEventBatcher;
-use VirgilDotCodes\Langfuse\Batch\ScoreBatchFactory;
 use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
 use VirgilDotCodes\Langfuse\Contracts\OtelTraceApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\ScoreApiClientInterface;
-use VirgilDotCodes\Langfuse\Dto\IngestionBatch;
 use VirgilDotCodes\Langfuse\Dto\OtelExportResult;
 use VirgilDotCodes\Langfuse\Dto\Otlp\OtlpExportRequest;
 use VirgilDotCodes\Langfuse\Dto\ScoreBody;
+use VirgilDotCodes\Langfuse\Dto\ScoreWriteResult;
 use VirgilDotCodes\Langfuse\Dto\SpanBody;
 use VirgilDotCodes\Langfuse\Dto\TraceBody;
 use VirgilDotCodes\Langfuse\Otlp\OtlpRequestFactory;
@@ -40,7 +39,6 @@ function makeBatcher(LangfuseConfig $config, $otelClient, $scoreClient): EventBa
         scoreApiClient: $scoreClient,
         config: $config,
         requestFactory: new OtlpRequestFactory($config),
-        scoreBatchFactory: new ScoreBatchFactory($config),
     );
 }
 
@@ -61,7 +59,7 @@ it('auto flushes when the threshold is reached across both kinds', function () {
     $otel->shouldReceive('export')->once()->andReturn(OtelExportResult::success());
 
     $scores = Mockery::mock(ScoreApiClientInterface::class);
-    $scores->shouldReceive('ingest')->once()->andReturnNull();
+    $scores->shouldReceive('send')->once()->andReturn(ScoreWriteResult::accepted(202));
 
     $batcher = makeBatcher(batcherConfig(3), $otel, $scores);
 
@@ -83,7 +81,7 @@ it('sends the observations to the otlp endpoint', function () {
         ->andReturn(OtelExportResult::success());
 
     $scores = Mockery::mock(ScoreApiClientInterface::class);
-    $scores->shouldNotReceive('ingest');
+    $scores->shouldNotReceive('send');
 
     $batcher = makeBatcher(batcherConfig(100), $otel, $scores);
 
@@ -94,38 +92,19 @@ it('sends the observations to the otlp endpoint', function () {
     expect($batcher->count())->toBe(0);
 });
 
-it('sends the scores as a score-create batch', function () {
+it('sends the scores as serialized score items', function () {
     $otel = Mockery::mock(OtelTraceApiClientInterface::class);
     $otel->shouldNotReceive('export');
 
     $scores = Mockery::mock(ScoreApiClientInterface::class);
-    $scores->shouldReceive('ingest')
+    $scores->shouldReceive('send')
         ->once()
-        ->with(Mockery::on(function (IngestionBatch $batch): bool {
-            return count($batch->batch) === 1
-                && $batch->batch[0]->type->value === 'score-create'
-                && $batch->metadata['sdk_name'] === 'langfuse-laravel';
-        }))
-        ->andReturnNull();
+        ->with([['id' => 'score-1', 'name' => 'accuracy', 'timestamp' => '2024-01-01T00:00:00Z', 'value' => 1.0]])
+        ->andReturn(ScoreWriteResult::accepted(202));
 
     $batcher = makeBatcher(batcherConfig(100), $otel, $scores);
 
-    $batcher->enqueueScore(new ScoreBody(name: 'accuracy', value: 1.0));
-    $batcher->flush();
-});
-
-it('stamps the score envelope with the given timestamp', function () {
-    $otel = Mockery::mock(OtelTraceApiClientInterface::class);
-
-    $scores = Mockery::mock(ScoreApiClientInterface::class);
-    $scores->shouldReceive('ingest')
-        ->once()
-        ->with(Mockery::on(fn(IngestionBatch $batch): bool => $batch->batch[0]->timestamp === '2024-01-01T00:00:00Z'))
-        ->andReturnNull();
-
-    $batcher = makeBatcher(batcherConfig(100), $otel, $scores);
-
-    $batcher->enqueueScore(new ScoreBody(name: 'accuracy', value: 1.0), '2024-01-01T00:00:00Z');
+    $batcher->enqueueScore(new ScoreBody(name: 'accuracy', id: 'score-1', value: 1.0, timestamp: '2024-01-01T00:00:00Z'));
     $batcher->flush();
 });
 
@@ -149,7 +128,7 @@ it('does not send when the queue is empty', function () {
     $otel->shouldNotReceive('export');
 
     $scores = Mockery::mock(ScoreApiClientInterface::class);
-    $scores->shouldNotReceive('ingest');
+    $scores->shouldNotReceive('send');
 
     makeBatcher(batcherConfig(), $otel, $scores)->flush();
 });

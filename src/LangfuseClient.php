@@ -129,9 +129,9 @@ class LangfuseClient implements LangfuseClientInterface
         $this->currentTrace = $trace;
     }
 
-    public function score(ScoreBody $body, ?string $timestamp = null): void
+    public function score(ScoreBody $body): void
     {
-        $this->batcher->enqueueScore($body->withEnvironment($this->config->environment), $timestamp);
+        $this->batcher->enqueueScore($body->withEnvironment($this->config->environment));
     }
 
     public function getScore(string $scoreId): ?ScoreResponse

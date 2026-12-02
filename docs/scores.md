@@ -4,7 +4,7 @@
 
 Attach quality metrics to traces, observations, sessions or experiments. Data types: `NUMERIC`, `BOOLEAN`, `CATEGORICAL`, `TEXT` and `CORRECTION`.
 
-Scores are the one thing that still travels over `POST /api/public/ingestion`; v4 keeps that endpoint for `score-create` events. Everything else moved to the OTLP endpoint.
+Scores are sent as JSON arrays of up to 100 scores to `POST /api/public/scores` (self-hosted Langfuse v4.59.0 or later); observations go to the OTLP endpoint.
 
 ## Scoring a trace
 
@@ -49,16 +49,19 @@ There is no `stringValue` on the wire any more. The `stringValue` constructor ar
 
 ## Overwriting a score
 
-Unlike traces and observations, a score can be overwritten. Langfuse identifies it by `id`, `name` and `timestamp` at date granularity. The timestamp is not a body field: it is the ingestion envelope timestamp, so pass it as the second argument:
+Unlike traces and observations, a score can be overwritten. Langfuse identifies it by `id`, `name` and `timestamp` at date granularity. `timestamp` is a `ScoreBody` field: it defaults to the moment the body is created and is kept by every copy, so a score sent again (or retried from the queue) keeps its identity. Set it to write to an earlier day:
 
 ```php
-Langfuse::score(
-    new ScoreBody(id: 'daily-quality', name: 'quality', value: 0.9),
+Langfuse::score(new ScoreBody(
+    id: 'daily-quality',
+    name: 'quality',
+    traceId: $trace->getId(),
+    value: 0.9,
     timestamp: '2026-09-10T00:00:00.000000Z',
-);
+));
 ```
 
-`$trace->score()` takes the same second argument.
+The same applies to `$trace->score()`.
 
 ## Scoring via the facade
 

@@ -120,11 +120,10 @@ class LangfuseTrace implements EndsOnShutdownInterface
         $this->batcher->enqueue(CompletedObservation::event($body, $this->context));
     }
 
-    public function score(ScoreBody $score, ?string $timestamp = null): void
+    public function score(ScoreBody $score): void
     {
         $this->batcher->enqueueScore(
             $score->withTraceId($this->getId())->withEnvironment($this->context->environment()),
-            $timestamp,
         );
     }
 

@@ -99,6 +99,10 @@ arch('send ingestion batch job implements should queue')
     ->expect('VirgilDotCodes\\Langfuse\\Jobs\SendIngestionBatchJob')
     ->toImplement('Illuminate\\Contracts\\Queue\\ShouldQueue');
 
+arch('send scores batch job implements should queue')
+    ->expect('VirgilDotCodes\\Langfuse\\Jobs\SendScoresBatchJob')
+    ->toImplement('Illuminate\\Contracts\\Queue\\ShouldQueue');
+
 arch('send otel batch job implements should queue')
     ->expect('VirgilDotCodes\\Langfuse\\Jobs\SendOtelBatchJob')
     ->toImplement('Illuminate\\Contracts\\Queue\\ShouldQueue');

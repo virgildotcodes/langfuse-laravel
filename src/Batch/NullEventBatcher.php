@@ -12,7 +12,7 @@ class NullEventBatcher implements EventBatcherInterface
 {
     public function enqueue(CompletedObservation $observation): void {}
 
-    public function enqueueScore(ScoreBody $score, ?string $timestamp = null): void {}
+    public function enqueueScore(ScoreBody $score): void {}
 
     public function flush(): void {}
 

@@ -17,7 +17,7 @@ beforeEach(function () {
 
     $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Config\LangfuseConfig::class);
     $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\EventBatcherInterface::class);
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\IngestionApiClientInterface::class);
+    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\ScoreApiClientInterface::class);
     $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface::class);
     $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\PromptApiClientInterface::class);
     $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\PromptCacheInterface::class);

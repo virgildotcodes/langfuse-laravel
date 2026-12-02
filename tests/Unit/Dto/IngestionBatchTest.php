@@ -26,7 +26,7 @@ it('serializes to array with batch and metadata', function () {
         id: 'evt-1',
         type: EventType::ScoreCreate,
         timestamp: '2024-01-01T00:00:00Z',
-        body: new ScoreBody(name: 'accuracy', id: 'score-1', value: 1.0),
+        body: new ScoreBody(name: 'accuracy', id: 'score-1', value: 1.0, timestamp: '2024-01-01T00:00:00Z'),
     );
 
     $batch = new IngestionBatch(
@@ -41,7 +41,7 @@ it('serializes to array with batch and metadata', function () {
             'id' => 'evt-1',
             'type' => 'score-create',
             'timestamp' => '2024-01-01T00:00:00Z',
-            'body' => ['id' => 'score-1', 'name' => 'accuracy', 'value' => 1.0],
+            'body' => ['id' => 'score-1', 'name' => 'accuracy', 'timestamp' => '2024-01-01T00:00:00Z', 'value' => 1.0],
         ])
         ->and($array['metadata'])->toBeObject();
 });

@@ -4,13 +4,11 @@ declare(strict_types=1);
 
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
-use VirgilDotCodes\Langfuse\Api\IngestionApiClient;
+use VirgilDotCodes\Langfuse\Api\ScoreApiClient;
 use VirgilDotCodes\Langfuse\Batch\EventBatcher;
-use VirgilDotCodes\Langfuse\Batch\ScoreBatchFactory;
 use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
 use VirgilDotCodes\Langfuse\Contracts\OtelTraceApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\ScoreApiClientInterface;
-use VirgilDotCodes\Langfuse\Dto\IngestionBatch;
 use VirgilDotCodes\Langfuse\Dto\SpanBody;
 use VirgilDotCodes\Langfuse\Dto\TraceBody;
 use VirgilDotCodes\Langfuse\LangfuseFacade;
@@ -28,7 +26,6 @@ beforeEach(function () {
 
     $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Config\LangfuseConfig::class);
     $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\EventBatcherInterface::class);
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\IngestionApiClientInterface::class);
     $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\OtelTraceApiClientInterface::class);
     $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\ScoreApiClientInterface::class);
     $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface::class);
@@ -121,7 +118,6 @@ it('resets batcher queue after failed flush', function () {
         scoreApiClient: Mockery::mock(ScoreApiClientInterface::class),
         config: $config,
         requestFactory: new OtlpRequestFactory($config),
-        scoreBatchFactory: new ScoreBatchFactory($config),
     );
 
     $context = new TraceContext(new TraceBody(id: 'trace-1'));
@@ -144,22 +140,21 @@ it('handles empty config gracefully', function () {
         ->and($config->enabled)->toBeTrue();
 });
 
-it('api client returns null on send failure without affecting subsequent calls', function () {
+it('score client reports a failed write without affecting subsequent calls', function () {
     Http::fake([
         '*' => Http::sequence()
             ->push('Server Error', 500)
-            ->push(['successes' => [['id' => 'evt-1', 'status' => 201]], 'errors' => []]),
+            ->push([], 202),
     ]);
 
     Log::shouldReceive('warning')->once();
 
-    $client = new IngestionApiClient(new LangfuseConfig(publicKey: 'pk', secretKey: 'sk'));
-    $batch = new IngestionBatch(batch: []);
+    $client = new ScoreApiClient(
+        new LangfuseConfig(publicKey: 'pk', secretKey: 'sk'),
+        Mockery::mock(\VirgilDotCodes\Langfuse\Contracts\IngestionApiClientInterface::class),
+    );
+    $scores = [['id' => 'score-1', 'name' => 'accuracy', 'timestamp' => '2024-01-01T00:00:00Z', 'value' => 1.0]];
 
-    expect($client->send($batch))->toBeNull();
-
-    $result = $client->send($batch);
-
-    expect($result)->not->toBeNull()
-        ->and($result->successes)->toHaveCount(1);
+    expect($client->send($scores)->accepted)->toBeFalse()
+        ->and($client->send($scores)->accepted)->toBeTrue();
 });

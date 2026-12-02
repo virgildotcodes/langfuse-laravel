@@ -41,7 +41,7 @@ it('records enqueued scores separately', function () {
     $batcher = new RecordingEventBatcher();
     $score = new ScoreBody(name: 'accuracy', value: 1.0);
 
-    $batcher->enqueueScore($score, '2024-01-01T00:00:00Z');
+    $batcher->enqueueScore($score);
 
     expect($batcher->scores())->toHaveCount(1)
         ->and($batcher->scores()[0])->toBe($score)

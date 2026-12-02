@@ -39,10 +39,10 @@ interface LangfuseClientInterface
     public function setCurrentTrace(LangfuseTrace $trace): void;
 
     /**
-     * `$timestamp` sets the ingestion envelope timestamp, which together with
-     * the score id and name decides whether a score overwrites an earlier one.
+     * The body's `timestamp`, together with its id and name, decides whether a
+     * score overwrites an earlier one.
      */
-    public function score(ScoreBody $body, ?string $timestamp = null): void;
+    public function score(ScoreBody $body): void;
 
     public function getScore(string $scoreId): ?ScoreResponse;
 

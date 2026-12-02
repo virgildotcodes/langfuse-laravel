@@ -7,7 +7,6 @@ namespace VirgilDotCodes\Langfuse\Batch;
 use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
 use VirgilDotCodes\Langfuse\Contracts\OtelTraceApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\ScoreApiClientInterface;
-use VirgilDotCodes\Langfuse\Dto\IngestionBatch;
 use VirgilDotCodes\Langfuse\Dto\Otlp\OtlpExportRequest;
 use VirgilDotCodes\Langfuse\Otlp\OtlpRequestFactory;
 
@@ -21,9 +20,8 @@ class EventBatcher extends AbstractEventBatcher
         private readonly ScoreApiClientInterface $scoreApiClient,
         LangfuseConfig $config,
         OtlpRequestFactory $requestFactory,
-        ScoreBatchFactory $scoreBatchFactory,
     ) {
-        parent::__construct($config, $requestFactory, $scoreBatchFactory);
+        parent::__construct($config, $requestFactory);
     }
 
     protected function sendObservations(OtlpExportRequest $request): void
@@ -31,8 +29,13 @@ class EventBatcher extends AbstractEventBatcher
         $this->otelClient->export($request);
     }
 
-    protected function sendScores(IngestionBatch $batch): void
+    protected function scoreChunks(array $scores): array
     {
-        $this->scoreApiClient->ingest($batch);
+        return ScoreChunker::forRequests($scores);
+    }
+
+    protected function sendScores(array $scores): void
+    {
+        $this->scoreApiClient->send($scores);
     }
 }

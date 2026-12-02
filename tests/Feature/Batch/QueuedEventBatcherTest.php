@@ -5,13 +5,12 @@ declare(strict_types=1);
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use VirgilDotCodes\Langfuse\Batch\QueuedEventBatcher;
-use VirgilDotCodes\Langfuse\Batch\ScoreBatchFactory;
 use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
 use VirgilDotCodes\Langfuse\Dto\ScoreBody;
 use VirgilDotCodes\Langfuse\Dto\SpanBody;
 use VirgilDotCodes\Langfuse\Dto\TraceBody;
-use VirgilDotCodes\Langfuse\Jobs\SendIngestionBatchJob;
 use VirgilDotCodes\Langfuse\Jobs\SendOtelBatchJob;
+use VirgilDotCodes\Langfuse\Jobs\SendScoresBatchJob;
 use VirgilDotCodes\Langfuse\Otlp\OtlpRequestFactory;
 use VirgilDotCodes\Langfuse\Tracing\CompletedObservation;
 use VirgilDotCodes\Langfuse\Tracing\TraceContext;
@@ -31,7 +30,6 @@ function queuedBatcher(LangfuseConfig $config): QueuedEventBatcher
     return new QueuedEventBatcher(
         config: $config,
         requestFactory: new OtlpRequestFactory($config),
-        scoreBatchFactory: new ScoreBatchFactory($config),
     );
 }
 
@@ -67,7 +65,7 @@ it('dispatches an otlp job with the serialised payload on flush', function () {
             && $spans[0]['name'] === 'work';
     });
 
-    Queue::assertNotPushed(SendIngestionBatchJob::class);
+    Queue::assertNotPushed(SendScoresBatchJob::class);
 });
 
 it('dispatches the score job only when scores are queued', function () {
@@ -75,20 +73,14 @@ it('dispatches the score job only when scores are queued', function () {
 
     $batcher = queuedBatcher(new LangfuseConfig(publicKey: 'pk-test', secretKey: 'sk', flushAt: 100, queue: 'langfuse'));
 
-    $batcher->enqueueScore(new ScoreBody(name: 'accuracy', value: 1.0));
+    $batcher->enqueueScore(new ScoreBody(name: 'accuracy', id: 'score-1', value: 1.0, timestamp: '2024-01-01T00:00:00Z'));
     $batcher->flush();
 
     Queue::assertNotPushed(SendOtelBatchJob::class);
 
-    Queue::assertPushed(SendIngestionBatchJob::class, function (SendIngestionBatchJob $job) {
-        $metadata = (array) $job->payload['metadata'];
-
+    Queue::assertPushed(SendScoresBatchJob::class, function (SendScoresBatchJob $job) {
         return $job->queue === 'langfuse'
-            && count($job->payload['batch']) === 1
-            && $job->payload['batch'][0]['type'] === 'score-create'
-            && $metadata['batch_size'] === 1
-            && $metadata['sdk_name'] === 'langfuse-laravel'
-            && $metadata['public_key'] === 'pk-test';
+            && $job->scores === [['id' => 'score-1', 'name' => 'accuracy', 'timestamp' => '2024-01-01T00:00:00Z', 'value' => 1.0]];
     });
 });
 

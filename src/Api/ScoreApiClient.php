@@ -14,16 +14,18 @@ use VirgilDotCodes\Langfuse\Dto\IngestionResponse;
 use VirgilDotCodes\Langfuse\Dto\ScoreListResponse;
 use VirgilDotCodes\Langfuse\Dto\ScoreQuery;
 use VirgilDotCodes\Langfuse\Dto\ScoreResponse;
+use VirgilDotCodes\Langfuse\Dto\ScoreWriteResult;
 
 /**
- * Owns every score call. Reads use v3, writes still go through the ingestion
- * endpoint as `score-create` events, which v4 keeps supporting; moving them to
- * POST /api/public/scores later is a change to this file alone.
+ * Owns every score call. Reads use v3; writes POST arrays of serialized scores
+ * to /api/public/scores, for both the synchronous batcher and the queued job.
  */
 class ScoreApiClient implements ScoreApiClientInterface
 {
     /** Everything the get-by-id lookup can return about a single score. */
     private const ALL_FIELDS = 'details,subject,annotation';
+
+    private const JSON_FLAGS = JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES;
 
     public function __construct(
         private readonly LangfuseConfig $config,
@@ -33,6 +35,20 @@ class ScoreApiClient implements ScoreApiClientInterface
     public function ingest(IngestionBatch $batch): ?IngestionResponse
     {
         return $this->ingestionApiClient->send($batch);
+    }
+
+    /**
+     * @param list<array<string, mixed>> $scores
+     */
+    public function send(array $scores): ScoreWriteResult
+    {
+        try {
+            return $this->doSend($scores);
+        } catch (\Throwable $throwable) {
+            Log::warning('Langfuse score write error', ['message' => $throwable->getMessage()]);
+
+            return ScoreWriteResult::transportError($throwable->getMessage());
+        }
     }
 
     public function get(string $scoreId): ?ScoreResponse
@@ -66,6 +82,31 @@ class ScoreApiClient implements ScoreApiClientInterface
 
             return false;
         }
+    }
+
+    /**
+     * @param list<array<string, mixed>> $scores
+     */
+    private function doSend(array $scores): ScoreWriteResult
+    {
+        $response = Http::withHeaders([
+            'Authorization' => $this->config->authHeader(),
+        ])
+            ->timeout($this->config->requestTimeout)
+            ->withBody(json_encode($scores, self::JSON_FLAGS), 'application/json')
+            ->post($this->config->scoresUrl());
+
+        if (! $response->successful()) {
+            Log::warning('Langfuse score write failed', [
+                'status' => $response->status(),
+                'scores' => count($scores),
+                'body' => $response->body(),
+            ]);
+
+            return ScoreWriteResult::failed($response->status(), $response->body());
+        }
+
+        return ScoreWriteResult::accepted($response->status());
     }
 
     /**

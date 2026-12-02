@@ -57,7 +57,7 @@ class NullLangfuseTrace extends LangfuseTrace
 
     public function event(EventBody $event): void {}
 
-    public function score(ScoreBody $score, ?string $timestamp = null): void {}
+    public function score(ScoreBody $score): void {}
 
     public function end(?string $endTime = null, mixed $output = null): void {}
 

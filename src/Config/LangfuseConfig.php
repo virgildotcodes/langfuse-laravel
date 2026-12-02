@@ -131,7 +131,7 @@ readonly class LangfuseConfig
 
     /**
      * The OTLP endpoint that replaces the deprecated ingestion endpoint for
-     * observations. Scores keep using ingestionUrl().
+     * observations. Scores use scoresUrl().
      */
     public function otelTracesUrl(): string
     {
