@@ -5,20 +5,46 @@ declare(strict_types=1);
 namespace VirgilDotCodes\Langfuse\Dto;
 
 /**
- * Outcome of one POST /api/public/scores request. The client logs failures, so
- * the synchronous batcher can ignore it.
+ * Outcome of one POST /api/public/scores request. The client logs failures and
+ * rejections, so the synchronous batcher can ignore it.
+ *
+ * `accepted` means the server processed the request and it must not be sent
+ * again: a 202, or a 207 that reports which scores it rejected.
  */
 readonly class ScoreWriteResult
 {
+    /**
+     * @param list<string> $errors
+     */
     public function __construct(
         public bool $accepted,
         public ?int $status = null,
         public ?string $errorMessage = null,
+        public int $acceptedScores = 0,
+        public int $rejectedScores = 0,
+        public array $errors = [],
     ) {}
 
-    public static function accepted(int $status): self
+    public static function accepted(int $status, int $scores): self
     {
-        return new self(accepted: true, status: $status);
+        return new self(accepted: true, status: $status, acceptedScores: $scores);
+    }
+
+    /**
+     * A 207: the batch was processed, some or all of its scores were rejected,
+     * and resending it would not change that.
+     *
+     * @param list<string> $errors
+     */
+    public static function partial(int $acceptedScores, int $rejectedScores, array $errors): self
+    {
+        return new self(
+            accepted: true,
+            status: 207,
+            acceptedScores: $acceptedScores,
+            rejectedScores: $rejectedScores,
+            errors: $errors,
+        );
     }
 
     public static function failed(int $status, ?string $errorMessage = null): self

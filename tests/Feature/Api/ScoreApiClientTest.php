@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Tests\Fixtures\ScoreFixtures;
 use VirgilDotCodes\Langfuse\Api\ScoreApiClient;
 use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
@@ -41,6 +42,84 @@ it('writes a score batch through the ingestion endpoint', function () {
     $this->ingestion->shouldReceive('send')->once()->with($batch)->andReturn($response);
 
     expect($this->client->ingest($batch))->toBe($response);
+});
+
+/**
+ * @return list<array<string, mixed>>
+ */
+function scoreWriteItems(): array
+{
+    return [
+        ['id' => 'score-1', 'traceId' => 'abcdefabcdefabcdefabcdefabcdefab', 'name' => 'accuracy', 'timestamp' => '2024-01-01T00:00:00.000000Z', 'value' => 0.9],
+        ['id' => 'score-2', 'traceId' => 'abcdefabcdefabcdefabcdefabcdefab', 'name' => 'tone', 'timestamp' => '2024-01-01T00:00:00.000000Z', 'value' => 'friendly'],
+    ];
+}
+
+it('treats 202 as accepted', function () {
+    Log::spy();
+    Http::fake(['test.langfuse.com/api/public/scores' => Http::response(['message' => 'Scores queued'], 202)]);
+
+    $result = $this->client->send(scoreWriteItems());
+
+    expect($result->accepted)->toBeTrue()
+        ->and($result->status)->toBe(202)
+        ->and($result->acceptedScores)->toBe(2)
+        ->and($result->rejectedScores)->toBe(0)
+        ->and($result->errors)->toBe([]);
+
+    Log::shouldNotHaveReceived('warning');
+    Http::assertSent(fn($request) => $request->method() === 'POST'
+        && $request->url() === 'https://test.langfuse.com/api/public/scores'
+        && $request->data() === scoreWriteItems());
+});
+
+it('reports a partially accepted score batch', function () {
+    Log::spy();
+    Http::fake(['test.langfuse.com/api/public/scores' => Http::response([
+        'accepted' => 1,
+        'rejected' => 1,
+        'errors' => [['message' => 'Score config not found']],
+    ], 207)]);
+
+    $result = $this->client->send(scoreWriteItems());
+
+    Log::shouldHaveReceived('warning')
+        ->with('Langfuse rejected scores', [
+            'accepted' => 1,
+            'rejected' => 1,
+            'errors' => ['Score config not found'],
+        ])
+        ->once();
+
+    expect($result->accepted)->toBeTrue()
+        ->and($result->status)->toBe(207)
+        ->and($result->acceptedScores)->toBe(1)
+        ->and($result->rejectedScores)->toBe(1)
+        ->and($result->errors)->toBe(['Score config not found']);
+});
+
+it('reports a wholly rejected score batch', function () {
+    Log::spy();
+    Http::fake(['test.langfuse.com/api/public/scores' => Http::response([
+        'accepted' => 0,
+        'rejected' => 2,
+        'errors' => [['message' => 'Trace not found'], ['message' => 'Invalid value']],
+    ], 207)]);
+
+    $result = $this->client->send(scoreWriteItems());
+
+    Log::shouldHaveReceived('warning')
+        ->with('Langfuse rejected scores', [
+            'accepted' => 0,
+            'rejected' => 2,
+            'errors' => ['Trace not found', 'Invalid value'],
+        ])
+        ->once();
+
+    expect($result->status)->toBe(207)
+        ->and($result->acceptedScores)->toBe(0)
+        ->and($result->rejectedScores)->toBe(2)
+        ->and($result->errors)->toBe(['Trace not found', 'Invalid value']);
 });
 
 it('deletes score successfully', function () {

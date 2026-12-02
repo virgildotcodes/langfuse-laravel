@@ -59,7 +59,7 @@ it('auto flushes when the threshold is reached across both kinds', function () {
     $otel->shouldReceive('export')->once()->andReturn(OtelExportResult::success());
 
     $scores = Mockery::mock(ScoreApiClientInterface::class);
-    $scores->shouldReceive('send')->once()->andReturn(ScoreWriteResult::accepted(202));
+    $scores->shouldReceive('send')->once()->andReturn(ScoreWriteResult::accepted(202, 1));
 
     $batcher = makeBatcher(batcherConfig(3), $otel, $scores);
 
@@ -100,7 +100,7 @@ it('sends the scores as serialized score items', function () {
     $scores->shouldReceive('send')
         ->once()
         ->with([['id' => 'score-1', 'name' => 'accuracy', 'timestamp' => '2024-01-01T00:00:00Z', 'value' => 1.0]])
-        ->andReturn(ScoreWriteResult::accepted(202));
+        ->andReturn(ScoreWriteResult::accepted(202, 1));
 
     $batcher = makeBatcher(batcherConfig(100), $otel, $scores);
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace VirgilDotCodes\Langfuse\Api;
 
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
@@ -106,7 +107,49 @@ class ScoreApiClient implements ScoreApiClientInterface
             return ScoreWriteResult::failed($response->status(), $response->body());
         }
 
-        return ScoreWriteResult::accepted($response->status());
+        if ($response->status() === 207) {
+            return $this->reportRejections($response);
+        }
+
+        return ScoreWriteResult::accepted($response->status(), count($scores));
+    }
+
+    /**
+     * A 207 carries `{accepted, rejected, errors: [{message}]}`; it is logged
+     * here, once, and never retried.
+     */
+    private function reportRejections(Response $response): ScoreWriteResult
+    {
+        $accepted = $response->json('accepted');
+        $rejected = $response->json('rejected');
+        $errors = $this->errorMessages($response->json('errors'));
+
+        $result = ScoreWriteResult::partial(
+            acceptedScores: is_int($accepted) ? $accepted : 0,
+            rejectedScores: is_int($rejected) ? $rejected : 0,
+            errors: $errors,
+        );
+
+        Log::warning('Langfuse rejected scores', [
+            'accepted' => $result->acceptedScores,
+            'rejected' => $result->rejectedScores,
+            'errors' => $result->errors,
+        ]);
+
+        return $result;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function errorMessages(mixed $errors): array
+    {
+        $messages = array_map(
+            fn(mixed $error): mixed => is_array($error) ? ($error['message'] ?? null) : null,
+            is_array($errors) ? array_values($errors) : [],
+        );
+
+        return array_values(array_filter($messages, is_string(...)));
     }
 
     /**
