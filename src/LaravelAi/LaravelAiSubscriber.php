@@ -13,6 +13,8 @@ use Laravel\Ai\Events\InvokingTool;
 use Laravel\Ai\Events\PromptingAgent;
 use Laravel\Ai\Events\StreamingAgent;
 use Laravel\Ai\Events\ToolInvoked;
+use Laravel\Ai\Responses\Data\TextUsage;
+use Laravel\Ai\Responses\Data\Usage as LaravelAiUsage;
 use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
 use VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\PromptInterface;
@@ -257,12 +259,62 @@ class LaravelAiSubscriber
         return end($parts);
     }
 
-    private function mapUsage(\Laravel\Ai\Responses\Data\Usage $usage): Usage
+    /**
+     * Maps laravel/ai's inclusive token counts onto Langfuse's exclusive usage
+     * buckets, under the keys Langfuse itself uses for cache reads, cache writes
+     * and reasoning, so each token is priced once.
+     */
+    private function mapUsage(LaravelAiUsage $usage): Usage
     {
+        if (! $usage instanceof TextUsage) {
+            return $this->usageFromBuckets(['input' => $usage->inputTokens, 'output' => $usage->outputTokens]);
+        }
+
+        return $this->usageFromBuckets([
+            ...$this->exclusiveBuckets('input', $usage->inputTokens, [
+                'input_cached_tokens' => $usage->cacheReadInputTokens,
+                'input_cache_creation' => $usage->cacheWriteInputTokens,
+            ]),
+            ...$this->exclusiveBuckets('output', $usage->outputTokens, [
+                'output_reasoning_tokens' => $usage->reasoningTokens,
+            ]),
+        ]);
+    }
+
+    /**
+     * Splits an inclusive count into the reported subsets plus the remainder
+     * under `$key`. Unreported (null) subsets are left out. When the subsets add
+     * up to more than the inclusive count, the count is kept whole and the
+     * breakdown dropped, so the priced units never exceed what was reported.
+     *
+     * @param array<string, int|null> $subsets
+     *
+     * @return array<string, int>
+     */
+    private function exclusiveBuckets(string $key, int $inclusive, array $subsets): array
+    {
+        $reported = array_filter($subsets, fn(?int $tokens): bool => $tokens !== null);
+        $remainder = $inclusive - array_sum($reported);
+
+        if ($remainder < 0) {
+            return [$key => $inclusive];
+        }
+
+        return [$key => $remainder, ...$reported];
+    }
+
+    /**
+     * @param array<string, int> $buckets The `input` and `output` buckets plus any breakdown keys.
+     */
+    private function usageFromBuckets(array $buckets): Usage
+    {
+        $details = array_diff_key($buckets, ['input' => true, 'output' => true]);
+
         return new Usage(
-            input: $usage->promptTokens,
-            output: $usage->completionTokens,
-            total: $usage->promptTokens + $usage->completionTokens,
+            input: $buckets['input'],
+            output: $buckets['output'],
+            total: array_sum($buckets),
+            details: $details === [] ? null : $details,
         );
     }
 

@@ -3,26 +3,18 @@
 declare(strict_types=1);
 
 use Illuminate\Auth\GenericUser;
-use Laravel\Ai\Concerns\RemembersConversations;
-use Laravel\Ai\Contracts\Agent;
+use Tests\Fixtures\LaravelAi\RememberingTestAgent;
 use VirgilDotCodes\Langfuse\LaravelAi\ConversationContext;
 
-function makeContextAgent(): Agent
-{
-    return new class () implements Agent {
-        use RemembersConversations;
-    };
-}
-
 it('is empty for agents without conversation state', function () {
-    $context = ConversationContext::fromAgent(makeContextAgent());
+    $context = ConversationContext::fromAgent((new RememberingTestAgent()));
 
     expect($context->isEmpty())->toBeTrue()
         ->and(ConversationContext::fromAgent(new stdClass())->isEmpty())->toBeTrue();
 });
 
 it('reads the conversation id and participant from the agent', function () {
-    $agent = makeContextAgent()->continue('conversation-42', new GenericUser(['id' => 7]));
+    $agent = (new RememberingTestAgent())->continue('conversation-42', new GenericUser(['id' => 7]));
 
     $context = ConversationContext::fromAgent($agent);
 
@@ -31,7 +23,7 @@ it('reads the conversation id and participant from the agent', function () {
 });
 
 it('prefers the conversation stamped on the response over the agent state', function () {
-    $agent = makeContextAgent()->continue('stale', new GenericUser(['id' => 1]));
+    $agent = (new RememberingTestAgent())->continue('stale', new GenericUser(['id' => 1]));
     $response = (object) ['conversationId' => 'fresh', 'conversationUser' => new GenericUser(['id' => 2])];
 
     $context = ConversationContext::fromResponse($response, $agent);
@@ -41,7 +33,7 @@ it('prefers the conversation stamped on the response over the agent state', func
 });
 
 it('falls back to the agent state when the response carries no conversation', function () {
-    $agent = makeContextAgent()->continue('conversation-42', new GenericUser(['id' => 7]));
+    $agent = (new RememberingTestAgent())->continue('conversation-42', new GenericUser(['id' => 7]));
 
     $context = ConversationContext::fromResponse(new stdClass(), $agent);
 

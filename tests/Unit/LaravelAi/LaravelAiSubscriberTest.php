@@ -3,11 +3,8 @@
 declare(strict_types=1);
 
 use Illuminate\Auth\GenericUser;
-use Laravel\Ai\Concerns\RemembersConversations as RemembersConversationsTrait;
+use Illuminate\Support\Collection;
 use Laravel\Ai\Contracts\Agent;
-use Laravel\Ai\Contracts\Providers\TextProvider;
-use Laravel\Ai\Contracts\RemembersConversations;
-use Laravel\Ai\Contracts\Tool;
 use Laravel\Ai\Events\AgentPrompted;
 use Laravel\Ai\Events\AgentStreamed;
 use Laravel\Ai\Events\InvokingTool;
@@ -17,8 +14,15 @@ use Laravel\Ai\Events\ToolInvoked;
 use Laravel\Ai\Prompts\AgentPrompt;
 use Laravel\Ai\Responses\AgentResponse;
 use Laravel\Ai\Responses\Data\Meta;
-use Laravel\Ai\Responses\Data\Usage;
+use Laravel\Ai\Responses\Data\TextUsage;
 use Laravel\Ai\Responses\StreamedAgentResponse;
+use Laravel\Ai\Streaming\Events\StreamEnd;
+use Laravel\Ai\Streaming\Events\TextDelta;
+use Tests\Fixtures\LaravelAi\ConversationContractTestAgent;
+use Tests\Fixtures\LaravelAi\RememberingTestAgent;
+use Tests\Fixtures\LaravelAi\TestAgent;
+use Tests\Fixtures\LaravelAi\TestTextProvider;
+use Tests\Fixtures\LaravelAi\TestTool;
 use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
 use VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface;
 use VirgilDotCodes\Langfuse\Dto\TextPrompt;
@@ -79,9 +83,10 @@ function spanBodies(LangfuseFake $fake): array
 function makeAgentPrompt(string $model = 'gpt-4', ?Agent $agent = null): AgentPrompt
 {
     return new AgentPrompt(
-        agent: $agent ?? makeTestAgent(),
+        agent: $agent ?? new TestAgent(),
         prompt: 'Tell me a joke',
-        provider: makeTestProvider(),
+        attachments: [],
+        provider: new TestTextProvider(),
         model: $model,
     );
 }
@@ -89,32 +94,16 @@ function makeAgentPrompt(string $model = 'gpt-4', ?Agent $agent = null): AgentPr
 function makeAgentResponse(
     string $invocationId = 'inv-1',
     string $text = 'Hello world',
-    int $promptTokens = 10,
-    int $completionTokens = 20,
+    ?TextUsage $usage = null,
     ?string $model = 'gpt-4',
     ?string $provider = 'openai',
 ): AgentResponse {
     return new AgentResponse(
         invocationId: $invocationId,
         text: $text,
-        usage: new Usage(promptTokens: $promptTokens, completionTokens: $completionTokens),
+        usage: $usage ?? new TextUsage(inputTokens: 10, outputTokens: 20),
         meta: new Meta(provider: $provider, model: $model),
     );
-}
-
-function makeTestAgent(): Agent
-{
-    return new class () implements Agent {};
-}
-
-function makeTestProvider(): TextProvider
-{
-    return new class () implements TextProvider {};
-}
-
-function makeTestTool(): Tool
-{
-    return new class () implements Tool {};
 }
 
 function runAgentInvocation(LaravelAiSubscriber $subscriber, string $invocationId): void
@@ -174,24 +163,68 @@ it('nests the generation under the root observation of the trace', function () {
         ->and($fake->generations()[0]->getBody()->traceId)->toBe($trace->getId());
 });
 
-it('captures usage data in generation', function () {
-    $fake = makeLangfuseClient();
-    $subscriber = makeSubscriber($fake);
+/**
+ * The usage keys the generation exports as `langfuse.observation.usage_details`.
+ *
+ * @return array<string, int|float>
+ */
+function recordedUsageDetails(LaravelAiSubscriber $subscriber, LangfuseFake $fake, TextUsage $usage): array
+{
     $prompt = makeAgentPrompt();
 
     $subscriber->handlePromptingAgent(new PromptingAgent(invocationId: 'inv-1', prompt: $prompt));
     $subscriber->handleAgentPrompted(new AgentPrompted(
         invocationId: 'inv-1',
         prompt: $prompt,
-        response: makeAgentResponse(promptTokens: 15, completionTokens: 25),
+        response: makeAgentResponse(usage: $usage),
     ));
 
-    $body = generationBodies($fake)[0];
+    return $fake->generations()[0]->getBody()->usage?->usageDetails() ?? [];
+}
 
-    expect($body)->toHaveKey('usage')
-        ->and($body['usage']['input'])->toBe(15)
-        ->and($body['usage']['output'])->toBe(25)
-        ->and($body['usage']['total'])->toBe(40);
+it('captures usage data in generation', function () {
+    $fake = makeLangfuseClient();
+
+    $details = recordedUsageDetails(makeSubscriber($fake), $fake, new TextUsage(
+        inputTokens: 1000,
+        outputTokens: 300,
+        cacheReadInputTokens: 600,
+        cacheWriteInputTokens: 100,
+        reasoningTokens: 120,
+    ));
+
+    expect($details)->toEqual([
+        'input' => 300,
+        'input_cached_tokens' => 600,
+        'input_cache_creation' => 100,
+        'output' => 180,
+        'output_reasoning_tokens' => 120,
+        'total' => 1300,
+    ])->and(array_sum(array_diff_key($details, ['total' => true])))->toBe(1300);
+});
+
+it('records plain input and output when no cache or reasoning tokens are reported', function () {
+    $fake = makeLangfuseClient();
+
+    $details = recordedUsageDetails(makeSubscriber($fake), $fake, new TextUsage(12, 85));
+
+    expect($details)->toEqual([
+        'input' => 12,
+        'output' => 85,
+        'total' => 97,
+    ])->and(array_sum(array_diff_key($details, ['total' => true])))->toBe(97);
+});
+
+it('falls back to the reported input total when cache subsets exceed it', function () {
+    $fake = makeLangfuseClient();
+
+    $details = recordedUsageDetails(makeSubscriber($fake), $fake, new TextUsage(10, 5, 8, 7));
+
+    expect($details)->toEqual([
+        'input' => 10,
+        'output' => 5,
+        'total' => 15,
+    ])->and(array_sum(array_diff_key($details, ['total' => true])))->toBe(15);
 });
 
 it('captures model name from response meta', function () {
@@ -239,8 +272,8 @@ it('creates and ends a span for a tool invocation', function () {
 
     $subscriber->handlePromptingAgent(new PromptingAgent(invocationId: 'inv-1', prompt: makeAgentPrompt()));
 
-    $agent = makeTestAgent();
-    $tool = makeTestTool();
+    $agent = new TestAgent();
+    $tool = new TestTool();
 
     $subscriber->handleInvokingTool(new InvokingTool(
         invocationId: 'inv-1',
@@ -257,6 +290,7 @@ it('creates and ends a span for a tool invocation', function () {
         tool: $tool,
         arguments: ['query' => 'test'],
         result: 'Tool result',
+        time: 12.5,
     ));
 
     expect($fake->spans())->toHaveCount(1);
@@ -318,8 +352,10 @@ it('handles streaming events same as non-streaming', function () {
         prompt: $prompt,
         response: new StreamedAgentResponse(
             invocationId: 'inv-1',
-            text: 'Streamed response',
-            usage: new Usage(promptTokens: 5, completionTokens: 10),
+            events: new Collection([
+                new TextDelta(id: 'delta-1', messageId: 'message-1', delta: 'Streamed response', timestamp: 1),
+                new StreamEnd(id: 'end-1', reason: 'stop', usage: new TextUsage(inputTokens: 5, outputTokens: 10), timestamp: 2),
+            ]),
             meta: new Meta(provider: 'openai', model: 'gpt-4'),
         ),
     ));
@@ -330,7 +366,8 @@ it('handles streaming events same as non-streaming', function () {
 
     expect($body['output'])->toBe('Streamed response')
         ->and($body['usage']['input'])->toBe(5)
-        ->and($body['usage']['output'])->toBe(10);
+        ->and($body['usage']['output'])->toBe(10)
+        ->and($body['usage']['total'])->toBe(15);
 });
 
 it('handles tool invoked without prior invoking tool gracefully', function () {
@@ -340,10 +377,11 @@ it('handles tool invoked without prior invoking tool gracefully', function () {
     $subscriber->handleToolInvoked(new ToolInvoked(
         invocationId: 'inv-1',
         toolInvocationId: 'tool-inv-1',
-        agent: makeTestAgent(),
-        tool: makeTestTool(),
+        agent: new TestAgent(),
+        tool: new TestTool(),
         arguments: [],
         result: 'result',
+        time: 1.0,
     ));
 
     expect($fake->spans())->toBeEmpty();
@@ -450,60 +488,6 @@ it('does not leak a prompt from a failed invocation into the next generation', f
         ->and($registry->current())->toBeNull();
 });
 
-function makeRememberingAgent(): Agent
-{
-    return new class () implements Agent {
-        use RemembersConversationsTrait;
-    };
-}
-
-function makeContractAgent(?string $conversationId, ?object $participant = null): Agent
-{
-    return new class ($conversationId, $participant) implements Agent, RemembersConversations {
-        public function __construct(private ?string $conversationId, private ?object $participant) {}
-
-        public function forParticipant(object $participant): static
-        {
-            return $this;
-        }
-
-        public function forUser(object $user): static
-        {
-            return $this;
-        }
-
-        public function continue(string $conversationId, ?object $as = null): static
-        {
-            return $this;
-        }
-
-        public function continueLastConversation(object $as): static
-        {
-            return $this;
-        }
-
-        public function messages(): iterable
-        {
-            return [];
-        }
-
-        public function currentConversation(): ?string
-        {
-            return $this->conversationId;
-        }
-
-        public function hasConversationParticipant(): bool
-        {
-            return $this->participant !== null;
-        }
-
-        public function conversationParticipant(): ?object
-        {
-            return $this->participant;
-        }
-    };
-}
-
 it('sets the trace output to the agent response text', function () {
     $fake = makeLangfuseClient();
     $subscriber = makeSubscriber($fake);
@@ -583,7 +567,7 @@ it('sets sessionId and userId from an agent using the RemembersConversations tra
     $fake = makeLangfuseClient();
     $subscriber = makeSubscriber($fake);
 
-    $agent = makeRememberingAgent()->continue('conversation-42', new GenericUser(['id' => 7]));
+    $agent = (new RememberingTestAgent())->continue('conversation-42', new GenericUser(['id' => 7]));
 
     $subscriber->handlePromptingAgent(new PromptingAgent(
         invocationId: 'inv-1',
@@ -602,7 +586,7 @@ it('sets sessionId from an agent implementing the RemembersConversations contrac
 
     $subscriber->handlePromptingAgent(new PromptingAgent(
         invocationId: 'inv-1',
-        prompt: makeAgentPrompt(agent: makeContractAgent('conversation-42')),
+        prompt: makeAgentPrompt(agent: new ConversationContractTestAgent('conversation-42')),
     ));
 
     $body = traceBodies($fake)[0];
@@ -615,7 +599,7 @@ it('tags the first turn of a new conversation from the response', function () {
     $fake = makeLangfuseClient();
     $subscriber = makeSubscriber($fake);
 
-    $agent = makeRememberingAgent();
+    $agent = (new RememberingTestAgent());
     $prompt = makeAgentPrompt(agent: $agent);
 
     $subscriber->handlePromptingAgent(new PromptingAgent(invocationId: 'inv-1', prompt: $prompt));
@@ -642,7 +626,7 @@ it('adds session and user to an adopted trace without touching its output', func
 
     $fake->setCurrentTrace($fake->trace(new TraceBody(id: 'request', name: 'GET /chat')));
 
-    $agent = makeRememberingAgent()->continue('conversation-42', new GenericUser(['id' => 7]));
+    $agent = (new RememberingTestAgent())->continue('conversation-42', new GenericUser(['id' => 7]));
     $prompt = makeAgentPrompt(agent: $agent);
 
     $subscriber->handlePromptingAgent(new PromptingAgent(invocationId: 'inv-1', prompt: $prompt));
@@ -672,7 +656,7 @@ it('does not send sessionId when session tracing is disabled', function () {
     $fake = makeLangfuseClient();
     $subscriber = makeSubscriber($fake, new LangfuseConfig(publicKey: 'pk', secretKey: 'sk', sessionTracingEnabled: false));
 
-    $agent = makeRememberingAgent()->continue('conversation-42', new GenericUser(['id' => 7]));
+    $agent = (new RememberingTestAgent())->continue('conversation-42', new GenericUser(['id' => 7]));
     $prompt = makeAgentPrompt(agent: $agent);
 
     $subscriber->handlePromptingAgent(new PromptingAgent(invocationId: 'inv-1', prompt: $prompt));
@@ -688,7 +672,7 @@ it('does not send userId when user tracing is disabled', function () {
     $fake = makeLangfuseClient();
     $subscriber = makeSubscriber($fake, new LangfuseConfig(publicKey: 'pk', secretKey: 'sk', userTracingEnabled: false));
 
-    $agent = makeRememberingAgent()->continue('conversation-42', new GenericUser(['id' => 7]));
+    $agent = (new RememberingTestAgent())->continue('conversation-42', new GenericUser(['id' => 7]));
     $prompt = makeAgentPrompt(agent: $agent);
 
     $subscriber->handlePromptingAgent(new PromptingAgent(invocationId: 'inv-1', prompt: $prompt));
@@ -706,7 +690,7 @@ it('derives the userId from Eloquent-style and plain participants', function (ob
 
     $subscriber->handlePromptingAgent(new PromptingAgent(
         invocationId: 'inv-1',
-        prompt: makeAgentPrompt(agent: makeContractAgent('conversation-42', $participant)),
+        prompt: makeAgentPrompt(agent: new ConversationContractTestAgent('conversation-42', $participant)),
     ));
 
     expect(traceBodies($fake)[0]['userId'])->toBe($expected);
@@ -724,7 +708,7 @@ it('exports the user and session on every span of the trace', function () {
     $fake = makeLangfuseClient();
     $subscriber = makeSubscriber($fake);
 
-    $agent = makeRememberingAgent()->continue('conversation-42', new GenericUser(['id' => 7]));
+    $agent = (new RememberingTestAgent())->continue('conversation-42', new GenericUser(['id' => 7]));
     $prompt = makeAgentPrompt(agent: $agent);
 
     $subscriber->handlePromptingAgent(new PromptingAgent(invocationId: 'inv-1', prompt: $prompt));

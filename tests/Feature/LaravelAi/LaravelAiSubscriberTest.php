@@ -49,11 +49,12 @@ it('dispatches events through subscriber when enabled', function () {
     $provider->boot();
 
     // Create test event objects
-    $agent = new class () implements \Laravel\Ai\Contracts\Agent {};
-    $textProvider = new class () implements \Laravel\Ai\Contracts\Providers\TextProvider {};
+    $agent = new \Tests\Fixtures\LaravelAi\TestAgent();
+    $textProvider = new \Tests\Fixtures\LaravelAi\TestTextProvider();
     $prompt = new \Laravel\Ai\Prompts\AgentPrompt(
         agent: $agent,
         prompt: 'Hello AI',
+        attachments: [],
         provider: $textProvider,
         model: 'gpt-4',
     );
@@ -70,7 +71,7 @@ it('dispatches events through subscriber when enabled', function () {
         response: new \Laravel\Ai\Responses\AgentResponse(
             invocationId: 'inv-1',
             text: 'Hello human',
-            usage: new \Laravel\Ai\Responses\Data\Usage(promptTokens: 10, completionTokens: 20),
+            usage: new \Laravel\Ai\Responses\Data\TextUsage(inputTokens: 10, outputTokens: 20),
             meta: new \Laravel\Ai\Responses\Data\Meta(provider: 'openai', model: 'gpt-4'),
         ),
     ));
@@ -109,12 +110,13 @@ it('dispatches tool events through subscriber', function () {
 
     $provider->boot();
 
-    $agent = new class () implements \Laravel\Ai\Contracts\Agent {};
-    $textProvider = new class () implements \Laravel\Ai\Contracts\Providers\TextProvider {};
-    $tool = new class () implements \Laravel\Ai\Contracts\Tool {};
+    $agent = new \Tests\Fixtures\LaravelAi\TestAgent();
+    $textProvider = new \Tests\Fixtures\LaravelAi\TestTextProvider();
+    $tool = new \Tests\Fixtures\LaravelAi\TestTool();
     $prompt = new \Laravel\Ai\Prompts\AgentPrompt(
         agent: $agent,
         prompt: 'Search for something',
+        attachments: [],
         provider: $textProvider,
         model: 'gpt-4',
     );
@@ -138,6 +140,7 @@ it('dispatches tool events through subscriber', function () {
         tool: $tool,
         arguments: ['query' => 'test'],
         result: 'Search results here',
+        time: 12.5,
     ));
 
     $spans = $batcher->observationsOfType(\VirgilDotCodes\Langfuse\Enums\ObservationType::Tool);
