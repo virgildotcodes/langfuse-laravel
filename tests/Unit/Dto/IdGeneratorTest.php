@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 use VirgilDotCodes\Langfuse\Dto\IdGenerator;
 
-it('generates valid uuid v4 format for scores and ingestion envelopes', function () {
+it('generates valid uuid v4 format for scores', function () {
     $uuid = IdGenerator::uuid();
 
     expect($uuid)->toMatch('/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/');

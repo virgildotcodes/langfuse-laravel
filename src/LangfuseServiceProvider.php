@@ -13,7 +13,6 @@ use Illuminate\Support\ServiceProvider;
 use VirgilDotCodes\Langfuse\Api\DatasetApiClient;
 use VirgilDotCodes\Langfuse\Api\DatasetItemApiClient;
 use VirgilDotCodes\Langfuse\Api\ExperimentApiClient;
-use VirgilDotCodes\Langfuse\Api\IngestionApiClient;
 use VirgilDotCodes\Langfuse\Api\MetricsApiClient;
 use VirgilDotCodes\Langfuse\Api\ObservationApiClient;
 use VirgilDotCodes\Langfuse\Api\OtelTraceApiClient;
@@ -28,7 +27,6 @@ use VirgilDotCodes\Langfuse\Contracts\DatasetApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\DatasetItemApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\EventBatcherInterface;
 use VirgilDotCodes\Langfuse\Contracts\ExperimentApiClientInterface;
-use VirgilDotCodes\Langfuse\Contracts\IngestionApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\MetricsApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\ObservationApiClientInterface;
@@ -51,7 +49,7 @@ class LangfuseServiceProvider extends ServiceProvider
         $this->mergeConfigFrom(__DIR__ . '/../config/langfuse.php', 'langfuse');
 
         $this->registerConfig();
-        $this->registerIngestion();
+        $this->registerApiClients();
         $this->registerPrompts();
 
         $this->app->singleton(TraceContextResolverInterface::class, AuthTraceContextResolver::class);
@@ -129,9 +127,8 @@ class LangfuseServiceProvider extends ServiceProvider
         });
     }
 
-    private function registerIngestion(): void
+    private function registerApiClients(): void
     {
-        $this->app->singleton(IngestionApiClientInterface::class, IngestionApiClient::class);
         $this->app->singleton(OtelTraceApiClientInterface::class, OtelTraceApiClient::class);
         $this->app->singleton(ScoreApiClientInterface::class, ScoreApiClient::class);
         $this->app->singleton(ObservationApiClientInterface::class, ObservationApiClient::class);

@@ -6,8 +6,7 @@ namespace VirgilDotCodes\Langfuse;
 
 /**
  * Single source of truth for the SDK identity that Langfuse sees, used for the
- * OTLP resource attributes, the OTLP instrumentation scope and the score batch
- * metadata. Bump SDK_VERSION with every release.
+ * OTLP resource attributes and the OTLP instrumentation scope. Bump SDK_VERSION with every release.
  */
 final class Version
 {

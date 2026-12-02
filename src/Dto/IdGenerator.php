@@ -18,7 +18,7 @@ readonly class IdGenerator
     private const OBSERVATION_ID_LENGTH = 16;
 
     /**
-     * Free-form id, kept for scores and ingestion envelopes which are not OTLP ids.
+     * Free-form id, kept for scores, which are not OTLP ids.
      */
     public static function uuid(): string
     {

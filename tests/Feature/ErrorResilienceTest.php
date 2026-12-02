@@ -149,10 +149,7 @@ it('score client reports a failed write without affecting subsequent calls', fun
 
     Log::shouldReceive('warning')->once();
 
-    $client = new ScoreApiClient(
-        new LangfuseConfig(publicKey: 'pk', secretKey: 'sk'),
-        Mockery::mock(\VirgilDotCodes\Langfuse\Contracts\IngestionApiClientInterface::class),
-    );
+    $client = new ScoreApiClient(new LangfuseConfig(publicKey: 'pk', secretKey: 'sk'));
     $scores = [['id' => 'score-1', 'name' => 'accuracy', 'timestamp' => '2024-01-01T00:00:00Z', 'value' => 1.0]];
 
     expect($client->send($scores)->accepted)->toBeFalse()

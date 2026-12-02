@@ -81,18 +81,6 @@ it('generates correct auth header', function () {
     expect($config->authHeader())->toBe($expected);
 });
 
-it('generates correct ingestion url', function () {
-    $config = new LangfuseConfig(publicKey: 'pk', secretKey: 'sk', baseUrl: 'https://cloud.langfuse.com');
-
-    expect($config->ingestionUrl())->toBe('https://cloud.langfuse.com/api/public/ingestion');
-});
-
-it('strips trailing slash from base url in ingestion url', function () {
-    $config = new LangfuseConfig(publicKey: 'pk', secretKey: 'sk', baseUrl: 'https://cloud.langfuse.com/');
-
-    expect($config->ingestionUrl())->toBe('https://cloud.langfuse.com/api/public/ingestion');
-});
-
 it('coerces string values from env in fromArray', function () {
     $config = LangfuseConfig::fromArray([
         'public_key' => 'pk-env',

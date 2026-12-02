@@ -94,7 +94,7 @@ it('registers new traces so shutdown can end them', function () {
     expect($registry->count())->toBe(1);
 });
 
-it('enqueues a score, not an ingestion event', function () {
+it('enqueues a score, not an observation', function () {
     $batcher = new RecordingEventBatcher();
     $client = makeClient($batcher);
 

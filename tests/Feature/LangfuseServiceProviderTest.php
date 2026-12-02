@@ -9,7 +9,6 @@ use VirgilDotCodes\Langfuse\Batch\QueuedEventBatcher;
 use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
 use VirgilDotCodes\Langfuse\Contracts\EventBatcherInterface;
 use VirgilDotCodes\Langfuse\Contracts\ExperimentApiClientInterface;
-use VirgilDotCodes\Langfuse\Contracts\IngestionApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\MetricsApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\ObservationApiClientInterface;
@@ -41,13 +40,6 @@ it('binds LangfuseConfig as singleton', function () {
 
     expect($config1)->toBeInstanceOf(LangfuseConfig::class)
         ->and($config1)->toBe($config2);
-});
-
-it('binds IngestionApiClientInterface as singleton', function () {
-    $client1 = $this->app->make(IngestionApiClientInterface::class);
-    $client2 = $this->app->make(IngestionApiClientInterface::class);
-
-    expect($client1)->toBe($client2);
 });
 
 it('binds EventBatcherInterface as scoped', function () {

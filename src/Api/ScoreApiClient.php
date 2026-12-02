@@ -8,10 +8,7 @@ use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
-use VirgilDotCodes\Langfuse\Contracts\IngestionApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\ScoreApiClientInterface;
-use VirgilDotCodes\Langfuse\Dto\IngestionBatch;
-use VirgilDotCodes\Langfuse\Dto\IngestionResponse;
 use VirgilDotCodes\Langfuse\Dto\ScoreListResponse;
 use VirgilDotCodes\Langfuse\Dto\ScoreQuery;
 use VirgilDotCodes\Langfuse\Dto\ScoreResponse;
@@ -33,13 +30,7 @@ class ScoreApiClient implements ScoreApiClientInterface
 
     public function __construct(
         private readonly LangfuseConfig $config,
-        private readonly IngestionApiClientInterface $ingestionApiClient,
     ) {}
-
-    public function ingest(IngestionBatch $batch): ?IngestionResponse
-    {
-        return $this->ingestionApiClient->send($batch);
-    }
 
     /**
      * @param list<array<string, mixed>> $scores

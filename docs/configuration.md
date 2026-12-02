@@ -13,7 +13,7 @@ All configuration lives in `config/langfuse.php`. Override anything via environm
 | `LANGFUSE_FLUSH_AT` | `10` | Completed observations and scores queued before auto-flushing |
 | `LANGFUSE_REQUEST_TIMEOUT` | `15` | HTTP timeout in seconds |
 | `LANGFUSE_PROMPT_CACHE_TTL` | `60` | Prompt cache TTL in seconds |
-| `LANGFUSE_QUEUE` | `null` | Queue name for async batching (e.g. `langfuse`). Dispatches `SendOtelBatchJob` for observations and `SendIngestionBatchJob` for scores |
+| `LANGFUSE_QUEUE` | `null` | Queue name for async batching (e.g. `langfuse`). Dispatches `SendOtelBatchJob` for observations and `SendScoresBatchJob` for scores |
 | `LANGFUSE_SERVICE_NAME` | `APP_NAME` | Reported as the OpenTelemetry `service.name` resource attribute |
 | `LANGFUSE_COMPRESSION` | `false` | Gzip the OTLP request body |
 | `LANGFUSE_RELEASE` | `null` | Default release stamped on traces that do not set one |

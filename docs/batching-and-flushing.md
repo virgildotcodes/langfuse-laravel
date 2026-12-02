@@ -9,7 +9,7 @@ The batcher holds two kinds of item, which go to two different endpoints:
 | Item | Endpoint |
 |---|---|
 | Completed observations (root spans, spans, generations, events) | `POST /api/public/otel/v1/traces` (OTLP/JSON) |
-| Scores | `POST /api/public/ingestion` as `score-create` events |
+| Scores | `POST /api/public/scores` as JSON arrays of up to 100 scores |
 
 An observation only reaches the batcher when it ends, so nothing is queued for work that is still in flight.
 
@@ -35,6 +35,8 @@ Langfuse::shutdown();
 
 Langfuse caps an OTLP request at 5 MB. The batcher splits a flush into as many requests as it needs to stay below 4 MB of serialised spans. A single observation larger than that is sent on its own and logged as a warning; the server decides what to do with it. Base64 blobs in `input`/`output` count against that budget.
 
+Scores go in arrays of at most 100. A synchronous flush keeps each request below 4 MB and sends an oversized score on its own. Each OTLP request and each score array is sent separately, so one failure does not discard the others.
+
 ## Compression
 
 Off by default. Turn it on to gzip the OTLP request body:
@@ -51,14 +53,16 @@ By default, batches are sent synchronously during the request. To dispatch them 
 LANGFUSE_QUEUE=langfuse
 ```
 
-The SDK then dispatches `SendOtelBatchJob` for the observations and `SendIngestionBatchJob` for the scores, onto that queue. You get persistence, retries, and non-blocking flushes from your existing queue infrastructure. The 4 MB split happens before dispatch, so a queued payload stays bounded.
+The SDK then dispatches `SendOtelBatchJob` for the observations and `SendScoresBatchJob` for the scores, onto that queue. You get persistence, retries, and non-blocking flushes from your existing queue infrastructure. Splitting happens before dispatch, so a queued payload stays bounded: OTLP requests below 4 MB, and score arrays sized so the encoded job stays below about 900 KB. A score too large to fit in a job on its own is logged and dropped; the rest of its batch is still queued.
 
-Both jobs try three times with a `10, 60, 300` second backoff. `SendOtelBatchJob` only retries what the OTLP spec says may be retried:
+Both jobs try three times with a `10, 60, 300` second backoff and only retry what may succeed later:
 
-- `429` releases the job for the `Retry-After` delay Langfuse sent.
-- `502`, `503`, `504` and transport errors throw, so the worker retries with the backoff.
-- `400` and friends are logged and dropped - the payload will not become valid.
-- A partial success is logged and never retried, as the OTLP spec requires.
+- A `Retry-After` given in seconds releases the job for that delay.
+- `429`, `502`, `503`, `504` and transport errors throw, so the worker retries with the backoff.
+- `500`, `400` and friends are logged and dropped - the payload will not become valid.
+- A partial success (an OTLP `partialSuccess`, or a scores `207` listing rejected scores) is logged and never retried.
+
+A retried score job resends the same score ids and timestamps, so it overwrites rather than duplicates.
 
 ## Failure handling
 

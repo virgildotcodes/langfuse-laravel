@@ -2,6 +2,8 @@
 
 # Upgrading to 0.4
 
+> Since 0.5.0, scores are sent to `POST /api/public/scores` and the score `timestamp` is a `ScoreBody` field instead of a second `score()` argument; see [Scores](scores.md).
+
 0.4.0 moves the package to Langfuse v4. It is a breaking release, and it is not
 optional: **Langfuse Cloud removes every deprecated endpoint on 2026-11-16**,
 including the ingestion endpoint this package used for traces, spans, generations

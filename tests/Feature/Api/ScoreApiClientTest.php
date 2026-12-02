@@ -7,15 +7,9 @@ use Illuminate\Support\Facades\Log;
 use Tests\Fixtures\ScoreFixtures;
 use VirgilDotCodes\Langfuse\Api\ScoreApiClient;
 use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
-use VirgilDotCodes\Langfuse\Contracts\IngestionApiClientInterface;
-use VirgilDotCodes\Langfuse\Dto\IngestionBatch;
-use VirgilDotCodes\Langfuse\Dto\IngestionEvent;
-use VirgilDotCodes\Langfuse\Dto\IngestionResponse;
-use VirgilDotCodes\Langfuse\Dto\ScoreBody;
 use VirgilDotCodes\Langfuse\Dto\ScoreListResponse;
 use VirgilDotCodes\Langfuse\Dto\ScoreQuery;
 use VirgilDotCodes\Langfuse\Dto\ScoreResponse;
-use VirgilDotCodes\Langfuse\Enums\EventType;
 
 beforeEach(function () {
     $this->config = new LangfuseConfig(
@@ -23,25 +17,7 @@ beforeEach(function () {
         secretKey: 'sk-test',
         baseUrl: 'https://test.langfuse.com',
     );
-    $this->ingestion = Mockery::mock(IngestionApiClientInterface::class);
-    $this->client = new ScoreApiClient($this->config, $this->ingestion);
-});
-
-it('writes a score batch through the ingestion endpoint', function () {
-    $batch = new IngestionBatch(batch: [
-        new IngestionEvent(
-            id: 'evt-1',
-            type: EventType::ScoreCreate,
-            timestamp: '2024-01-01T00:00:00Z',
-            body: new ScoreBody(name: 'accuracy', id: 'score-1', value: 1.0),
-        ),
-    ]);
-
-    $response = IngestionResponse::fromArray(['successes' => [['id' => 'evt-1', 'status' => 201]], 'errors' => []]);
-
-    $this->ingestion->shouldReceive('send')->once()->with($batch)->andReturn($response);
-
-    expect($this->client->ingest($batch))->toBe($response);
+    $this->client = new ScoreApiClient($this->config);
 });
 
 /**

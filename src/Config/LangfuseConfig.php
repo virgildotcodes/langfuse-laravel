@@ -130,17 +130,11 @@ readonly class LangfuseConfig
     }
 
     /**
-     * The OTLP endpoint that replaces the deprecated ingestion endpoint for
-     * observations. Scores use scoresUrl().
+     * The OTLP endpoint for observations. Scores use scoresUrl().
      */
     public function otelTracesUrl(): string
     {
         return rtrim($this->baseUrl, '/') . '/api/public/otel/v1/traces';
-    }
-
-    public function ingestionUrl(): string
-    {
-        return rtrim($this->baseUrl, '/') . '/api/public/ingestion';
     }
 
     public function scoresUrl(?string $scoreId = null): string

@@ -6,10 +6,9 @@ Common issues and solutions when using Laravel Langfuse.
 
 ## Langfuse v4 tracing
 
-Since 0.4.0 the package writes observations to the OTLP endpoint
-`POST /api/public/otel/v1/traces` and only sends scores to
-`POST /api/public/ingestion`. Langfuse Cloud removes the deprecated ingestion and
-read endpoints on **2026-11-16**.
+The package writes observations to the OTLP endpoint
+`POST /api/public/otel/v1/traces` and, since 0.5.0, scores to
+`POST /api/public/scores`. It no longer uses the deprecated ingestion endpoint.
 
 ### Nothing appears in Langfuse
 
@@ -86,12 +85,12 @@ the Media API, so upload large payloads elsewhere and reference them.
 | Surface | Requirement |
 |---|---|
 | Tracing (OTLP) | Cloud v3 and v4, self-hosted OSS 3.22.0+ |
-| Scores (write, read v3) | Cloud v3 and v4, self-hosted v3+ |
+| Scores (write) | Cloud, self-hosted v4.59.0+ |
+| Scores (read v3) | Cloud v3 and v4, self-hosted v3+ |
 | Observations v2, Metrics v2, Experiments | Langfuse v4 |
 
-A self-hosted v4 in its default mode (`LANGFUSE_MIGRATION_V4_WRITE_MODE=events_only`)
-returns `400` for every ingestion event type except `score-create`, which is
-exactly what this package still sends there.
+Score writes send arrays to `POST /api/public/scores`, which needs self-hosted
+v4.59.0 or later (array writes arrived in v4.55.0).
 
 ### Checking for errors
 

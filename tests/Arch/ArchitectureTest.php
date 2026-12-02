@@ -36,7 +36,6 @@ arch('dtos do not depend on Laravel')
 arch('only api clients use Http facade')
     ->expect('Illuminate\Support\Facades\Http')
     ->toOnlyBeUsedIn([
-        'VirgilDotCodes\\Langfuse\\Api\IngestionApiClient',
         'VirgilDotCodes\\Langfuse\\Api\OtelTraceApiClient',
         'VirgilDotCodes\\Langfuse\\Api\PromptApiClient',
         'VirgilDotCodes\\Langfuse\\Api\ScoreApiClient',
@@ -94,10 +93,6 @@ arch('tracing manager extends prism manager')
 arch('queued event batcher implements batcher interface')
     ->expect('VirgilDotCodes\\Langfuse\\Batch\QueuedEventBatcher')
     ->toImplement('VirgilDotCodes\\Langfuse\\Contracts\EventBatcherInterface');
-
-arch('send ingestion batch job implements should queue')
-    ->expect('VirgilDotCodes\\Langfuse\\Jobs\SendIngestionBatchJob')
-    ->toImplement('Illuminate\\Contracts\\Queue\\ShouldQueue');
 
 arch('send scores batch job implements should queue')
     ->expect('VirgilDotCodes\\Langfuse\\Jobs\SendScoresBatchJob')
