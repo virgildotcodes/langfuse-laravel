@@ -229,8 +229,11 @@ class LangfuseClient implements LangfuseClientInterface
         $this->batcher->flush();
 
         // The unit of work is over: drop the references so a long-running process
-        // that shuts down repeatedly does not accumulate them.
+        // that shuts down repeatedly does not accumulate them, and so the next
+        // unit of work starts without the ended trace or an unconsumed prompt.
         $this->registry->reset();
+        $this->currentTrace = new NullLangfuseTrace();
+        $this->promptRegistry->clear();
     }
 
     public function isEnabled(): bool

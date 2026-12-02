@@ -49,7 +49,7 @@ A trace it adopted - from `LangfuseMiddleware` or from your own `setCurrentTrace
 
 ## Request grouping
 
-If you use `LangfuseMiddleware`, Neuron AI observations nest under the request trace automatically. In a queue worker or a CLI command, call `Langfuse::shutdown()` when the job is done.
+If you use `LangfuseMiddleware`, Neuron AI observations nest under the request trace automatically. In a queued job, anything still open is ended and flushed after the attempt; in a long-running CLI command, call `Langfuse::shutdown()` at the end of each unit of work.
 
 ---
 

@@ -17,8 +17,10 @@ use Prism\Prism\Text\Response as TextResponse;
 use Prism\Prism\ValueObjects\Usage;
 use VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface;
 use VirgilDotCodes\Langfuse\Dto\TextPrompt;
+use VirgilDotCodes\Langfuse\Dto\TraceBody;
 use VirgilDotCodes\Langfuse\LangfuseFacade;
 use VirgilDotCodes\Langfuse\Objects\LangfuseGeneration;
+use VirgilDotCodes\Langfuse\Objects\NullLangfuseTrace;
 
 const PRISM_SCOPE_OTEL_URL = 'https://prism-scope.langfuse.com/api/public/otel/v1/traces';
 
@@ -214,5 +216,45 @@ it('a fallback prompt clears the pending prompt link on the fake', function () {
     ));
 
     expect($generations)->toHaveCount(1)
+        ->and($generations[0]->getBody()->promptName)->toBeNull();
+});
+
+it('shutdown resets the current trace and pending prompt', function () {
+    LangfuseFacade::setCurrentTrace(LangfuseFacade::trace(new TraceBody(name: 'finished-unit')));
+    LangfuseFacade::prompt('first-prompt');
+
+    LangfuseFacade::shutdown();
+    $sent = count(Http::recorded());
+
+    $currentTrace = LangfuseFacade::currentTrace();
+    Prism::text()->using('scoped', 'next-unit-model')->withPrompt('Hello')->asText();
+    LangfuseFacade::flush();
+    $export = prismScopeExportsSince($sent);
+
+    expect($currentTrace)->toBeInstanceOf(NullLangfuseTrace::class)
+        ->and($export)->toHaveKey('next-unit-model')
+        ->and($export['next-unit-model'])->not->toHaveKey('langfuse.observation.prompt.name');
+});
+
+it('shutdown resets the current trace and pending prompt on the fake', function () {
+    $fake = LangfuseFacade::fake();
+    $fake->withPrompt(new TextPrompt(name: 'first-prompt', version: 1, prompt: 'First'));
+
+    LangfuseFacade::setCurrentTrace(LangfuseFacade::trace(new TraceBody(name: 'finished-unit')));
+    LangfuseFacade::prompt('first-prompt');
+
+    LangfuseFacade::shutdown();
+
+    $currentTrace = LangfuseFacade::currentTrace();
+    Prism::text()->using('scoped', 'next-unit-model')->withPrompt('Hello')->asText();
+
+    $generations = array_values(array_filter(
+        $fake->generations(),
+        fn(LangfuseGeneration $generation): bool => $generation->getBody()->name === 'next-unit-model',
+    ));
+
+    expect($currentTrace)->toBeInstanceOf(NullLangfuseTrace::class)
+        ->and($fake->traces())->toHaveCount(2)
+        ->and($generations)->toHaveCount(1)
         ->and($generations[0]->getBody()->promptName)->toBeNull();
 });

@@ -6,6 +6,8 @@ namespace VirgilDotCodes\Langfuse;
 
 use Illuminate\Contracts\Config\Repository;
 use Illuminate\Contracts\Foundation\Application;
+use Illuminate\Queue\Events\JobAttempted;
+use Illuminate\Queue\Jobs\SyncJob;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
 use VirgilDotCodes\Langfuse\Api\DatasetApiClient;
@@ -42,6 +44,8 @@ use VirgilDotCodes\Langfuse\Tracing\AuthTraceContextResolver;
 
 class LangfuseServiceProvider extends ServiceProvider
 {
+    private bool $shuttingDown = false;
+
     public function register(): void
     {
         $this->mergeConfigFrom(__DIR__ . '/../config/langfuse.php', 'langfuse');
@@ -65,14 +69,51 @@ class LangfuseServiceProvider extends ServiceProvider
         // Resolved from the application being terminated, which under Octane is
         // the request's sandbox rather than the application that booted.
         $this->app->terminating(function (Application $app) {
-            /** @var LangfuseClientInterface $langfuse */
-            $langfuse = $app->make(LangfuseClientInterface::class);
-            $langfuse->shutdown();
+            $this->shutdown($app);
         });
+
+        $this->registerQueueLifecycle();
 
         $this->registerPrismIntegration();
         $this->registerLaravelAiIntegration();
         $this->registerNeuronAiIntegration();
+    }
+
+    /**
+     * Every attempt of a queued job - completed, failed or released - is a unit
+     * of work, and a worker never terminates between them. A SyncJob runs inside
+     * its caller (dispatchSync, a sync-driver connection of any name), whose
+     * trace must stay open; a job that never resolved the client has nothing to end.
+     */
+    private function registerQueueLifecycle(): void
+    {
+        Event::listen(JobAttempted::class, function (JobAttempted $event) {
+            if ($event->job instanceof SyncJob || ! $this->app->resolved(LangfuseClientInterface::class)) {
+                return;
+            }
+
+            $this->shutdown($this->app);
+        });
+    }
+
+    /**
+     * Guarded against re-entry: a shutdown's own export can run a job inline.
+     */
+    private function shutdown(Application $app): void
+    {
+        if ($this->shuttingDown) {
+            return;
+        }
+
+        $this->shuttingDown = true;
+
+        try {
+            /** @var LangfuseClientInterface $langfuse */
+            $langfuse = $app->make(LangfuseClientInterface::class);
+            $langfuse->shutdown();
+        } finally {
+            $this->shuttingDown = false;
+        }
     }
 
     private function registerConfig(): void

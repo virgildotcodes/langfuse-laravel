@@ -63,7 +63,7 @@ $trace->end(output: $answer);
 
 - `end()` exports the trace's root observation. A second `end()` is ignored and logs a warning.
 - Anything still open when the application terminates is ended for you by the shutdown hook, so middleware and the integrations keep working without extra code. Children ended that way are marked `WARNING` with the status message `ended by shutdown`.
-- In a long-running process - a queue worker, an Octane server, a CLI command - call `Langfuse::shutdown()` yourself at the end of the unit of work. It ends every open observation and flushes.
+- Queue jobs get the same treatment after every attempt, and Octane after every request, without extra code. A long-running CLI command that loops over units of work should call `Langfuse::shutdown()` at the end of each one: it ends every open observation, flushes, and resets the current trace.
 - A crash between creating and ending an observation loses that observation.
 
 ## Updating a trace

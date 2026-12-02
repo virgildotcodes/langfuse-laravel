@@ -48,8 +48,9 @@ $trace->end(output: $answer);   // ← new
   so HTTP requests keep working without code changes. Observations ended that way
   are marked `WARNING` with the status message `ended by shutdown`, which is a
   useful signal that a code path is missing an explicit `end()`.
-- **In a queue worker, an Octane server or a long-running command, call
-  `Langfuse::shutdown()`** at the end of the unit of work. It ends every open
+- Queue jobs are ended and flushed after every attempt (since 0.5.0), and Octane
+  requests by the terminate hook. **In a long-running command, call
+  `Langfuse::shutdown()`** at the end of each unit of work. It ends every open
   observation and flushes.
 - `update()` after `end()` is ignored and logs a warning. A second `end()` likewise.
 

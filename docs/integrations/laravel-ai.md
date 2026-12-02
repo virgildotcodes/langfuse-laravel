@@ -73,7 +73,7 @@ $response = (new MyAgent)->prompt('Do something');
 $trace->end(output: $response->text);
 ```
 
-In a queue worker or a CLI command, call `Langfuse::shutdown()` when the job is done: it ends anything still open and flushes.
+In a queued job, anything still open is ended and flushed after the attempt. In a long-running CLI command, call `Langfuse::shutdown()` at the end of each unit of work.
 
 ---
 

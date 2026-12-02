@@ -17,7 +17,7 @@ An observation only reaches the batcher when it ends, so nothing is queued for w
 
 The queue flushes when it hits the `LANGFUSE_FLUSH_AT` threshold (default 10). The threshold counts **completed observations and scores**, not raw events: a trace with one generation is two items, not the three create/update events v3 used to send.
 
-The queue also flushes when Laravel terminates. That hook first ends every observation that is still open, so a request that forgot to call `end()` still produces complete data.
+The queue also flushes when Laravel terminates and after every queue job attempt - completed, failed or released for retry. Both hooks first end every observation that is still open, so a request or job that forgot to call `end()` still produces complete data, and then reset the current trace and any prompt not yet linked to a generation, so the next unit of work starts clean. A job run inline with `dispatchSync()` or on a `sync`-driver connection is part of its caller's unit of work and leaves the caller's trace open; a job that never used Langfuse costs nothing.
 
 To flush manually:
 
@@ -25,7 +25,7 @@ To flush manually:
 Langfuse::flush();
 ```
 
-To end everything still open and then flush - what the terminate hook does, and what a queue worker, an Octane server or a long-running CLI command should call at the end of its unit of work:
+To end everything still open and then flush - what those hooks do, and what a long-running CLI command should call at the end of each unit of work:
 
 ```php
 Langfuse::shutdown();

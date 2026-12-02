@@ -131,10 +131,16 @@ class LangfuseFake implements LangfuseClientInterface
         $this->batcher->flush();
     }
 
+    /**
+     * Mirrors LangfuseClient, except that the registry keeps what was recorded
+     * so assertions can still see it.
+     */
     public function shutdown(): void
     {
         $this->observationRegistry->endAll();
         $this->batcher->flush();
+        $this->currentTrace = new NullLangfuseTrace();
+        $this->promptRegistry->clear();
     }
 
     public function isEnabled(): bool

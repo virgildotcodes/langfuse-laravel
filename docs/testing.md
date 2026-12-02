@@ -75,7 +75,10 @@ $fake->exported();
 ### Testing the shutdown path
 
 `Langfuse::shutdown()` on the fake behaves like the real client: it ends every
-observation that is still open, then flushes.
+observation that is still open, flushes, and resets the current trace and the
+pending prompt. The fake keeps what it recorded, so assertions still see it. The
+application terminate hook and the end of every queue job attempt call it for
+you, so a job run by a worker in your test is ended the same way.
 
 ```php
 $trace = Langfuse::trace(new TraceBody(name: 'job'));
