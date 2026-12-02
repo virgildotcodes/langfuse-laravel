@@ -180,7 +180,7 @@ class TracingProvider extends Provider
         $endTime = microtime(true);
 
         $owned = $this->langfuse->currentTrace() instanceof NullLangfuseTrace;
-        $trace = $this->createTrace($request);
+        $trace = $this->createTrace($request, $startTime);
 
         $generation = $trace->generation(
             $this->buildGenerationBody($request, $startTime)->withPrompt($managedPrompt),
@@ -207,7 +207,7 @@ class TracingProvider extends Provider
         $endTime = microtime(true);
 
         $owned = $this->langfuse->currentTrace() instanceof NullLangfuseTrace;
-        $trace = $this->createTrace($request, ['error' => $e->getMessage()]);
+        $trace = $this->createTrace($request, $startTime, ['error' => $e->getMessage()]);
 
         $generation = $trace->generation(
             $this->buildGenerationBody($request, $startTime)->withPrompt($managedPrompt),
@@ -251,6 +251,7 @@ class TracingProvider extends Provider
      */
     private function createTrace(
         TextRequest|StructuredRequest $request,
+        float $startTime,
         array $extraMetadata = [],
     ): \VirgilDotCodes\Langfuse\Objects\LangfuseTrace {
         $existing = $this->langfuse->currentTrace();
@@ -261,6 +262,7 @@ class TracingProvider extends Provider
 
         $trace = $this->langfuse->trace(new TraceBody(
             name: 'prism-' . $request->model(),
+            timestamp: $this->formatTime($startTime),
             input: $this->extractInput($request),
             metadata: [
                 'provider' => $request->provider(),
