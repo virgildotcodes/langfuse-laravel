@@ -5,13 +5,81 @@ All notable changes to `virgildotcodes/langfuse-laravel` are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## 0.5.0 (unreleased)
 
-Forked from axyr/laravel-langfuse 0.4.0 as virgildotcodes/langfuse-laravel; namespace is now `VirgilDotCodes\Langfuse`.
+Forked from axyr/laravel-langfuse 0.4.0 as `virgildotcodes/langfuse-laravel`; the
+namespace is now `VirgilDotCodes\Langfuse` and the SDK reports itself as
+`langfuse-laravel`. MIT licensed, keeping the original author's copyright notice.
+
+Compatibility: Langfuse Cloud and self-hosted **v4.59.0+**; PHP 8.3-8.5;
+Laravel 12.x and 13.x; laravel/ai ^1.0; neuron-core/neuron-ai ^4.0;
+prism-php/prism 0.100-0.103.
 
 ### Changed
 
-- Requires PHP 8.3 or newer (PHP 8.2 reaches end of life on 2026-12-31). CI tests PHP 8.3, 8.4 and 8.5 against Laravel 12 and 13 at the lowest and the latest dependency versions.
+- **PHP 8.3 floor** - PHP 8.2 reaches end of life on 2026-12-31. CI tests PHP 8.3,
+  8.4 and 8.5 against Laravel 12 and 13 at the lowest and the latest dependency
+  versions, against the real laravel/ai, Neuron AI and Prism packages.
+- **Scores use `POST /api/public/scores`** - scores are sent as JSON arrays of at
+  most 100, split by size (4 MB per request; queued jobs sized to stay below about
+  900 KB, dropping with a warning a score too large to queue on its own). Queued
+  mode dispatches `SendScoresBatchJob`, which retries `429`/`502`/`503`/`504` and
+  transport errors (honouring `Retry-After` seconds) and drops `500` and other `4xx`
+  with a log. A `207` reporting rejected scores is logged once and not retried.
+  Each OTLP request and each score array is sent in its own try, so one failure no
+  longer discards the rest of the flush. Needs self-hosted Langfuse v4.59.0 or later.
+- **Score timestamp is a `ScoreBody` field** - `timestamp` defaults to the moment the
+  body is created and is kept by every copy, so retried and resent scores keep their
+  identity. `Langfuse::score()`, `LangfuseTrace::score()` and
+  `EventBatcherInterface::enqueueScore()` lost their `?string $timestamp` argument;
+  pass `new ScoreBody(..., timestamp: '...')` instead.
+- **Prism** - tracing is enabled only by `LANGFUSE_PRISM_ENABLED`
+  (`laravel_ai_enabled` no longer turns it on). A Prism-owned trace now starts when
+  the Prism call starts, and each call records on the Langfuse client of the
+  current container scope, so Octane requests and queue jobs use their own client.
+- **Queue jobs** - Langfuse is shut down (open observations ended, buffers flushed,
+  the current trace and pending prompt reset) after every queue job attempt -
+  completed, failed or released - instead of losing sub-threshold buffers when the
+  worker resets its scope. Jobs run inline (`dispatchSync`, `sync` driver) and jobs
+  that never used Langfuse are left alone. `Langfuse::shutdown()` and the fake now
+  reset the current trace and the pending prompt.
+
+### Added
+
+- **laravel/ai 1.x support** - token usage is read from `inputTokens` /
+  `outputTokens` and mapped to Langfuse's exclusive usage buckets: uncached input,
+  `input_cached_tokens`, `input_cache_creation`, output without reasoning and
+  `output_reasoning_tokens`.
+- **Laravel AI failures** - `AgentFailed` records an `ERROR` generation and ends the
+  invocation (an owned trace gets the error in its metadata), so a failed agent no
+  longer leaves its trace current; `ToolFailed` ends the tool span as `ERROR`.
+- **Neuron AI 4** - traced through a PSR-14 event listener on Neuron's
+  `subscribe()` API.
+- **`billable-units` metrics view** - accepted by `MetricQuery`; needs Langfuse
+  v4.90.0 or later.
+
+### Fixed
+
+- A prompt fetch that falls back no longer leaves the previous managed prompt
+  pending, so the next generation is not linked to the wrong prompt.
+- `ChatPrompt::compile()` no longer fails on chat messages with non-string fields
+  (for example a nullable `type`).
+
+### Removed
+
+- Neuron AI 3 support.
+- The legacy ingestion client: `IngestionApiClient`, `IngestionApiClientInterface`,
+  `SendIngestionBatchJob`, the `Ingestion*` DTOs, `ScoreBatchFactory`, `EventType`,
+  `LangfuseConfig::ingestionUrl()` and `ScoreApiClientInterface::ingest()`.
+
+### Known issues (fixed in 0.6.0)
+
+- A trace's root observation cannot carry a level or status message, so
+  `shutdown()` marks the spans and generations it ends `WARNING` but not the root.
+- Experiment item attributes are set on the root observation only, not on child
+  spans.
+- An OTLP partial-success response whose `rejectedSpans` is sent as a string is
+  read as 0 rejected spans.
 
 ## [0.4.0] - 2026-09-10
 

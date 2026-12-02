@@ -49,15 +49,18 @@ Observations are batched and flushed automatically. Zero-code auto-instrumentati
 
 Requires PHP 8.3+ and Laravel 12 or 13. No PHP extensions beyond the core `hash`, `random_bytes` and `json`; `zlib` is only needed when you turn on `LANGFUSE_COMPRESSION`.
 
-**Langfuse compatibility.** Since 0.4.0 the package writes traces over OpenTelemetry (OTLP) and reads back from the v2/v3 APIs:
+**Compatibility (0.5.0).** Traces go over OpenTelemetry (OTLP), scores to `POST /api/public/scores`, and reads use the v2/v3 APIs:
 
-| Surface | Requirement |
+| Dependency | Supported |
 |---|---|
-| Tracing | Langfuse Cloud (v3 and v4) and self-hosted **3.22.0+** |
-| Scores (write and read) | Langfuse Cloud (v3 and v4) and self-hosted v3+ |
-| Observations, metrics and experiments read APIs | **Langfuse v4** |
+| Langfuse | Langfuse Cloud, or self-hosted **v4.59.0+** (score array writes need v4.55.0+; the `billable-units` metrics view needs v4.90.0+) |
+| PHP | 8.3, 8.4, 8.5 |
+| Laravel | 12.x, 13.x |
+| laravel/ai (optional) | ^1.0 |
+| neuron-core/neuron-ai (optional) | ^4.0 |
+| prism-php/prism (optional) | 0.100 - 0.103 |
 
-Langfuse Cloud removes the deprecated ingestion and read endpoints on **2026-11-16**. Upgrading to 0.4.0 before that date is required; see the [upgrade guide](docs/upgrade-to-0.4.md).
+Installing needs no extra Composer plugins to be allowed.
 
 ```bash
 composer require virgildotcodes/langfuse-laravel

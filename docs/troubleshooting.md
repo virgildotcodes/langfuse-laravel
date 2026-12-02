@@ -20,10 +20,12 @@ work is in flight, and an observation that never ends is never exported.
   and Octane requests are covered without extra code; queue jobs are covered
   the same way after every attempt.
 - In a long-running command, call `Langfuse::shutdown()` at the end of each
-  unit of work: it ends every open observation and flushes.
-- An observation ended by the shutdown hook is marked `WARNING` with the status
-  message `ended by shutdown`. Seeing those in Langfuse means the code path is
-  missing an explicit `end()`.
+  unit of work: it ends every open observation, flushes, and resets the current
+  trace.
+- A span or generation ended by the shutdown hook is marked `WARNING` with the
+  status message `ended by shutdown`. Seeing those in Langfuse means the code path
+  is missing an explicit `end()`. The trace's root observation is ended without
+  that marker in 0.5.0.
 
 ### Traces show up 10-15 minutes late
 
