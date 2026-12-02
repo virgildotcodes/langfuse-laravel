@@ -14,7 +14,7 @@ use VirgilDotCodes\Langfuse\Dto\ScoreWriteResult;
 use VirgilDotCodes\Langfuse\Exceptions\LangfuseExportRetryException;
 
 /**
- * Sends one chunk of serialized scores, exactly as the synchronous flush would.
+ * Sends one chunk of encoded scores, exactly as the synchronous flush would.
  * Ids and timestamps were fixed when each ScoreBody was created, so a retry
  * resends the same scores and overwrites rather than duplicates them.
  */
@@ -27,7 +27,7 @@ class SendScoresBatchJob implements ShouldQueue
     public int $tries = 3;
 
     /**
-     * @param list<array<string, mixed>> $scores
+     * @param list<string> $scores Score JSON objects, encoded once at enqueue.
      */
     public function __construct(
         public readonly array $scores,

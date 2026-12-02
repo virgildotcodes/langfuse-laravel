@@ -85,6 +85,16 @@ function numberedScores(int $count): array
 }
 
 /**
+ * The scores a queued job carries, decoded for inspection.
+ *
+ * @return list<array<string, mixed>>
+ */
+function decodedJobScores(SendScoresBatchJob $job): array
+{
+    return array_map(fn(string $score): array => json_decode($score, true, flags: JSON_THROW_ON_ERROR), $job->scores);
+}
+
+/**
  * Records every dispatched job; dispatches of the given class throw the first time.
  *
  * @param array<int, object> $dispatched
@@ -211,7 +221,7 @@ it('queues scores as a batch job', function () {
     Queue::assertNotPushed(SendOtelBatchJob::class);
     Queue::assertPushedOn('langfuse', SendScoresBatchJob::class, function (SendScoresBatchJob $job): bool {
         return $job->scores === [
-            ['id' => 'score-1', 'traceId' => SCORE_DELIVERY_TRACE_ID, 'name' => 'quality', 'timestamp' => '2024-01-01T00:00:00.000000Z', 'value' => 0.9],
+            '{"id":"score-1","traceId":"' . SCORE_DELIVERY_TRACE_ID . '","name":"quality","timestamp":"2024-01-01T00:00:00.000000Z","value":0.9}',
         ];
     });
 });
@@ -264,7 +274,7 @@ it('drops a score too large to queue and still queues its siblings', function ()
     Queue::assertPushed(SendScoresBatchJob::class, 1);
     Queue::assertPushed(
         SendScoresBatchJob::class,
-        fn(SendScoresBatchJob $job): bool => array_column($job->scores, 'name') === ['before', 'after'],
+        fn(SendScoresBatchJob $job): bool => array_column(decodedJobScores($job), 'name') === ['before', 'after'],
     );
 
     Log::shouldHaveReceived('warning')
@@ -285,7 +295,7 @@ it('a failed score chunk does not discard the next chunk', function () {
 
     expect($dispatched)->toHaveCount(1)
         ->and($dispatched[0])->toBeInstanceOf(SendScoresBatchJob::class)
-        ->and($dispatched[0]->scores)->toHaveCount(50);
+        ->and(decodedJobScores($dispatched[0]))->toHaveCount(50);
 });
 
 it('a failed OTLP export does not discard the scores flushed with it', function () {
@@ -301,7 +311,7 @@ it('a failed OTLP export does not discard the scores flushed with it', function 
 
     expect($dispatched)->toHaveCount(1)
         ->and($dispatched[0])->toBeInstanceOf(SendScoresBatchJob::class)
-        ->and(array_column($dispatched[0]->scores, 'name'))->toBe(['quality']);
+        ->and(array_column(decodedJobScores($dispatched[0]), 'name'))->toBe(['quality']);
 });
 
 it('drops a score that cannot be JSON-encoded and still sends its siblings', function () {
@@ -331,7 +341,7 @@ it('drops a score that cannot be JSON-encoded and still queues its siblings', fu
     Queue::assertPushed(SendScoresBatchJob::class, 1);
     Queue::assertPushed(
         SendScoresBatchJob::class,
-        fn(SendScoresBatchJob $job): bool => array_column($job->scores, 'id') === ['score-valid'],
+        fn(SendScoresBatchJob $job): bool => array_column(decodedJobScores($job), 'id') === ['score-valid'],
     );
 });
 
@@ -351,8 +361,8 @@ it('queues a score whose metadata cannot be php-serialized as plain data alongsi
 
     Queue::assertPushed(SendScoresBatchJob::class, 1);
     Queue::assertPushed(SendScoresBatchJob::class, function (SendScoresBatchJob $job): bool {
-        return array_column($job->scores, 'id') === ['score-first', 'score-lazy', 'score-second']
-            && json_encode($job->scores[1]['metadata']) === '{"items":[1,2]}';
+        return array_column(decodedJobScores($job), 'id') === ['score-first', 'score-lazy', 'score-second']
+            && str_contains($job->scores[1], '"metadata":{"items":[1,2]}');
     });
 });
 
@@ -389,7 +399,7 @@ it('queues two scores that only fit a job separately as two jobs', function () {
     $jobs = Queue::pushed(SendScoresBatchJob::class);
 
     expect($jobs)->toHaveCount(2)
-        ->and($jobs->map(fn(SendScoresBatchJob $job): array => array_column($job->scores, 'id'))->values()->all())
+        ->and($jobs->map(fn(SendScoresBatchJob $job): array => array_column(decodedJobScores($job), 'id'))->values()->all())
         ->toBe([['score-first'], ['score-second']]);
 });
 
@@ -429,4 +439,51 @@ it('keeps nested json objects in score metadata through a queued job', function 
     $job->handle(app(ScoreApiClientInterface::class));
 
     expect(Http::recorded()->first()[0]->body())->toContain('"metadata":{"schema":{},"codes":{"0":"pass","1":"fail"}}');
+});
+
+/**
+ * Metadata built by casting an object with a protected property to an array,
+ * which gives a "\0*\0source" key.
+ *
+ * @return array<string, mixed>
+ */
+function protectedKeyMetadata(): array
+{
+    $dto = new class () {
+        public string $name = 'lead';
+
+        protected string $source = 'crm';
+    };
+
+    return (array) $dto;
+}
+
+it('keeps a score whose metadata has protected-property keys from an array cast', function () {
+    Http::fake(['scores.langfuse.com/*' => Http::response([], 202)]);
+
+    LangfuseFacade::score(new ScoreBody(name: 'cast', id: 'score-cast', traceId: SCORE_DELIVERY_TRACE_ID, value: 1.0, metadata: protectedKeyMetadata()));
+    LangfuseFacade::flush();
+
+    $bodies = Http::recorded()->map(fn(array $pair): string => $pair[0]->body())->values()->all();
+
+    expect($bodies)->toHaveCount(1)
+        ->and($bodies[0])->toContain('"metadata":{"name":"lead","\u0000*\u0000source":"crm"}');
+});
+
+it('queues a score whose metadata has protected-property keys from an array cast', function () {
+    Queue::fake();
+    useScoreDelivery(queue: 'langfuse');
+
+    LangfuseFacade::score(new ScoreBody(name: 'cast', id: 'score-cast', traceId: SCORE_DELIVERY_TRACE_ID, value: 1.0, metadata: protectedKeyMetadata()));
+    LangfuseFacade::flush();
+
+    Queue::assertPushed(SendScoresBatchJob::class, 1);
+
+    Http::fake(['scores.langfuse.com/*' => Http::response([], 202)]);
+
+    /** @var SendScoresBatchJob $job */
+    $job = unserialize(serialize(Queue::pushed(SendScoresBatchJob::class)->first()));
+    $job->handle(app(ScoreApiClientInterface::class));
+
+    expect(Http::recorded()->first()[0]->body())->toContain('"metadata":{"name":"lead","\u0000*\u0000source":"crm"}');
 });

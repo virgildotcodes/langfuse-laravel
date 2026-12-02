@@ -15,15 +15,13 @@ use VirgilDotCodes\Langfuse\Dto\ScoreResponse;
 use VirgilDotCodes\Langfuse\Dto\ScoreWriteResult;
 
 /**
- * Owns every score call. Reads use v3; writes POST arrays of serialized scores
+ * Owns every score call. Reads use v3; writes POST arrays of encoded scores
  * to /api/public/scores, for both the synchronous batcher and the queued job.
  */
 class ScoreApiClient implements ScoreApiClientInterface
 {
     /** Everything the get-by-id lookup can return about a single score. */
     private const ALL_FIELDS = 'details,subject,annotation';
-
-    private const JSON_FLAGS = JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES;
 
     /** Statuses worth retrying, the same set the OTLP export retries. */
     private const RETRYABLE_STATUSES = [429, 502, 503, 504];
@@ -33,7 +31,7 @@ class ScoreApiClient implements ScoreApiClientInterface
     ) {}
 
     /**
-     * @param list<array<string, mixed>> $scores
+     * @param list<string> $scores
      */
     public function send(array $scores): ScoreWriteResult
     {
@@ -84,7 +82,7 @@ class ScoreApiClient implements ScoreApiClientInterface
      * lists scores with a 200 instead of writing them. Only 202 and 207 mean
      * the array was written; any other status is a failed write.
      *
-     * @param list<array<string, mixed>> $scores
+     * @param list<string> $scores
      */
     private function doSend(array $scores): ScoreWriteResult
     {
@@ -93,7 +91,7 @@ class ScoreApiClient implements ScoreApiClientInterface
         ])
             ->withoutRedirecting()
             ->timeout($this->config->requestTimeout)
-            ->withBody(json_encode($scores, self::JSON_FLAGS), 'application/json')
+            ->withBody('[' . implode(',', $scores) . ']', 'application/json')
             ->post($this->config->scoresUrl());
 
         if ($response->status() === 207) {

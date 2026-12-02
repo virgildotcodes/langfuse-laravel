@@ -35,6 +35,14 @@ function queuedScoreItems(): array
 }
 
 /**
+ * @return list<string>
+ */
+function encodedQueuedScoreItems(): array
+{
+    return array_map(fn(array $item): string => json_encode($item, JSON_THROW_ON_ERROR), queuedScoreItems());
+}
+
+/**
  * Runs one attempt of the job against the container's score client.
  */
 function attemptScoresJob(SendScoresBatchJob $job): void
@@ -56,23 +64,23 @@ function redeliveredScoresJob(SendScoresBatchJob $job): SendScoresBatchJob
 it('retries a queued score batch on 503', function () {
     Http::fake([QUEUED_SCORES_URL => Http::response('unavailable', 503)]);
 
-    attemptScoresJob(new SendScoresBatchJob(queuedScoreItems()));
+    attemptScoresJob(new SendScoresBatchJob(encodedQueuedScoreItems()));
 })->throws(LangfuseExportRetryException::class);
 
 it('retries a queued score batch on 429, 502 and 504', function (int $status) {
     Http::fake([QUEUED_SCORES_URL => Http::response('try again', $status)]);
 
-    attemptScoresJob(new SendScoresBatchJob(queuedScoreItems()));
+    attemptScoresJob(new SendScoresBatchJob(encodedQueuedScoreItems()));
 })->with([429, 502, 504])->throws(LangfuseExportRetryException::class);
 
 it('retries a queued score batch after a transport error', function () {
     Http::fake([QUEUED_SCORES_URL => fn() => throw new ConnectionException('Connection refused')]);
 
-    attemptScoresJob(new SendScoresBatchJob(queuedScoreItems()));
+    attemptScoresJob(new SendScoresBatchJob(encodedQueuedScoreItems()));
 })->throws(LangfuseExportRetryException::class);
 
 it('retries with an increasing backoff', function () {
-    $job = new SendScoresBatchJob(queuedScoreItems());
+    $job = new SendScoresBatchJob(encodedQueuedScoreItems());
 
     expect($job->tries)->toBe(3)
         ->and($job->backoff())->toBe([10, 60, 300]);
@@ -85,7 +93,7 @@ it('honours Retry-After seconds', function () {
     $queueJob->shouldReceive('release')->once()->with(30);
     $queueJob->shouldReceive('isReleased')->andReturn(true);
 
-    $job = new SendScoresBatchJob(queuedScoreItems());
+    $job = new SendScoresBatchJob(encodedQueuedScoreItems());
     $job->setJob($queueJob);
 
     attemptScoresJob($job);
@@ -98,7 +106,7 @@ it('does not retry on 500, 4xx or 207', function (int $status, mixed $body) {
     $queueJob = Mockery::mock(QueueJobContract::class);
     $queueJob->shouldNotReceive('release');
 
-    $job = new SendScoresBatchJob(queuedScoreItems());
+    $job = new SendScoresBatchJob(encodedQueuedScoreItems());
     $job->setJob($queueJob);
 
     attemptScoresJob($job);
@@ -116,7 +124,7 @@ it('logs a dropped score batch', function () {
     Log::spy();
     Http::fake([QUEUED_SCORES_URL => Http::response('Invalid request', 400)]);
 
-    attemptScoresJob(new SendScoresBatchJob(queuedScoreItems()));
+    attemptScoresJob(new SendScoresBatchJob(encodedQueuedScoreItems()));
 
     Log::shouldHaveReceived('warning')
         ->with('Langfuse score batch dropped', ['status' => 400, 'scores' => 2, 'message' => 'Invalid request'])
@@ -128,7 +136,7 @@ it('resends the same ids and timestamps on retry', function () {
         ->push('unavailable', 503)
         ->push(['message' => 'ok'], 202)]);
 
-    $job = new SendScoresBatchJob(queuedScoreItems());
+    $job = new SendScoresBatchJob(encodedQueuedScoreItems());
 
     expect(fn() => attemptScoresJob($job))->toThrow(LangfuseExportRetryException::class);
 
@@ -144,7 +152,7 @@ it('resends the same ids and timestamps on retry', function () {
 it('logs the dropped score count when it fails permanently', function () {
     Log::spy();
 
-    (new SendScoresBatchJob(queuedScoreItems()))->failed(new RuntimeException('gone'));
+    (new SendScoresBatchJob(encodedQueuedScoreItems()))->failed(new RuntimeException('gone'));
 
     Log::shouldHaveReceived('warning')
         ->with('Langfuse score batch failed permanently', ['message' => 'gone', 'scores' => 2])

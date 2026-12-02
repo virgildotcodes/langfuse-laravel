@@ -20,10 +20,15 @@ use VirgilDotCodes\Langfuse\Tracing\CompletedObservation;
  */
 abstract class AbstractEventBatcher implements EventBatcherInterface
 {
+    private const SCORE_JSON_FLAGS = JSON_THROW_ON_ERROR
+        | JSON_PRESERVE_ZERO_FRACTION
+        | JSON_UNESCAPED_UNICODE
+        | JSON_UNESCAPED_SLASHES;
+
     /** @var array<int, CompletedObservation> */
     private array $observations = [];
 
-    /** @var list<array<string, mixed>> */
+    /** @var list<EncodedScore> */
     private array $scores = [];
 
     public function __construct(
@@ -39,46 +44,27 @@ abstract class AbstractEventBatcher implements EventBatcherInterface
     }
 
     /**
-     * Serialized once, here, into plain JSON data (arrays and scalars, no
-     * objects), so every send of this score carries the same body and a queued
-     * job can always be serialized. A score that cannot be encoded is dropped
-     * on its own, before it can take the rest of its request or job with it.
+     * Encoded once, here, into the JSON string every send of this score carries
+     * unchanged; it is never decoded again. A score that cannot be encoded is
+     * dropped on its own, before it can take the rest of its request or job
+     * with it.
      */
     public function enqueueScore(ScoreBody $score): void
     {
-        $item = $this->jsonReady($score);
-
-        if ($item === null) {
-            return;
-        }
-
-        $this->scores[] = $item;
-
-        $this->flushWhenFull();
-    }
-
-    /**
-     * Nested JSON objects come back as stdClass rather than arrays, so `{}` and
-     * `{"0": "a"}` keep their object shape on the wire; stdClass survives the
-     * queue's serialize().
-     *
-     * @return array<string, mixed>|null
-     */
-    private function jsonReady(ScoreBody $score): ?array
-    {
         try {
-            $json = json_encode($score->toArray(), JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION);
-
-            /** @var array<string, mixed> */
-            return (array) json_decode($json, false, flags: JSON_THROW_ON_ERROR);
+            $json = json_encode($score->toArray(), self::SCORE_JSON_FLAGS);
         } catch (\Throwable $throwable) {
             Log::warning('Langfuse score could not be encoded, dropped', [
                 'scoreId' => $score->id,
                 'error' => $throwable->getMessage(),
             ]);
 
-            return null;
+            return;
         }
+
+        $this->scores[] = new EncodedScore($score->id, $json);
+
+        $this->flushWhenFull();
     }
 
     public function count(): int
@@ -134,13 +120,13 @@ abstract class AbstractEventBatcher implements EventBatcherInterface
     abstract protected function sendObservations(OtlpExportRequest $request): void;
 
     /**
-     * @param list<array<string, mixed>> $scores
-     * @return list<list<array<string, mixed>>>
+     * @param list<EncodedScore> $scores
+     * @return list<list<string>>
      */
     abstract protected function scoreChunks(array $scores): array;
 
     /**
-     * @param list<array<string, mixed>> $scores
+     * @param list<string> $scores Encoded score JSON objects.
      */
     abstract protected function sendScores(array $scores): void;
 }

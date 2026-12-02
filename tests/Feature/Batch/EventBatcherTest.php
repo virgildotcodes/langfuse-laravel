@@ -92,14 +92,14 @@ it('sends the observations to the otlp endpoint', function () {
     expect($batcher->count())->toBe(0);
 });
 
-it('sends the scores as serialized score items', function () {
+it('sends each score as its encoded json object', function () {
     $otel = Mockery::mock(OtelTraceApiClientInterface::class);
     $otel->shouldNotReceive('export');
 
     $scores = Mockery::mock(ScoreApiClientInterface::class);
     $scores->shouldReceive('send')
         ->once()
-        ->with([['id' => 'score-1', 'traceId' => 'abcdefabcdefabcdefabcdefabcdefab', 'name' => 'accuracy', 'timestamp' => '2024-01-01T00:00:00Z', 'value' => 1.0]])
+        ->with(['{"id":"score-1","traceId":"abcdefabcdefabcdefabcdefabcdefab","name":"accuracy","timestamp":"2024-01-01T00:00:00Z","value":1.0}'])
         ->andReturn(ScoreWriteResult::accepted(202, 1));
 
     $batcher = makeBatcher(batcherConfig(100), $otel, $scores);

@@ -31,11 +31,19 @@ function scoreWriteItems(): array
     ];
 }
 
+/**
+ * @return list<string>
+ */
+function encodedScoreWriteItems(): array
+{
+    return array_map(fn(array $item): string => json_encode($item, JSON_THROW_ON_ERROR), scoreWriteItems());
+}
+
 it('treats 202 as accepted', function () {
     Log::spy();
     Http::fake(['test.langfuse.com/api/public/scores' => Http::response(['message' => 'Scores queued'], 202)]);
 
-    $result = $this->client->send(scoreWriteItems());
+    $result = $this->client->send(encodedScoreWriteItems());
 
     expect($result->accepted)->toBeTrue()
         ->and($result->status)->toBe(202)
@@ -57,7 +65,7 @@ it('reports a partially accepted score batch', function () {
         'errors' => [['message' => 'Score config not found']],
     ], 207)]);
 
-    $result = $this->client->send(scoreWriteItems());
+    $result = $this->client->send(encodedScoreWriteItems());
 
     Log::shouldHaveReceived('warning')
         ->with('Langfuse rejected scores', [
@@ -82,7 +90,7 @@ it('reports a wholly rejected score batch', function () {
         'errors' => [['message' => 'Trace not found'], ['message' => 'Invalid value']],
     ], 207)]);
 
-    $result = $this->client->send(scoreWriteItems());
+    $result = $this->client->send(encodedScoreWriteItems());
 
     Log::shouldHaveReceived('warning')
         ->with('Langfuse rejected scores', [
@@ -105,7 +113,7 @@ it('does not follow a redirect when writing scores', function () {
         'secure.langfuse.com/*' => Http::response(['data' => [], 'meta' => []], 200),
     ]);
 
-    $result = $this->client->send(scoreWriteItems());
+    $result = $this->client->send(encodedScoreWriteItems());
 
     expect($result->accepted)->toBeFalse()
         ->and($result->retryable)->toBeFalse()
@@ -121,7 +129,7 @@ it('treats an unexpected 200 as a failed score write', function () {
     Log::spy();
     Http::fake(['test.langfuse.com/api/public/scores' => Http::response(['data' => [], 'meta' => []], 200)]);
 
-    $result = $this->client->send(scoreWriteItems());
+    $result = $this->client->send(encodedScoreWriteItems());
 
     expect($result->accepted)->toBeFalse()
         ->and($result->retryable)->toBeFalse()

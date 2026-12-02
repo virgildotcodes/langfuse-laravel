@@ -12,10 +12,11 @@ use VirgilDotCodes\Langfuse\Dto\ScoreWriteResult;
 interface ScoreApiClientInterface
 {
     /**
-     * Writes serialized scores (`ScoreBody::toArray()`, at most 100) as one
-     * array to POST /api/public/scores. Never throws; failures are logged.
+     * Writes encoded score JSON objects (at most 100) as one JSON array to
+     * POST /api/public/scores, byte-for-byte as encoded. Never throws; failures
+     * are logged.
      *
-     * @param list<array<string, mixed>> $scores
+     * @param list<string> $scores
      */
     public function send(array $scores): ScoreWriteResult;
 

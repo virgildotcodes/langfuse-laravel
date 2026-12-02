@@ -80,7 +80,7 @@ it('dispatches the score job only when scores are queued', function () {
 
     Queue::assertPushed(SendScoresBatchJob::class, function (SendScoresBatchJob $job) {
         return $job->queue === 'langfuse'
-            && $job->scores === [['id' => 'score-1', 'traceId' => 'abcdefabcdefabcdefabcdefabcdefab', 'name' => 'accuracy', 'timestamp' => '2024-01-01T00:00:00Z', 'value' => 1.0]];
+            && $job->scores === ['{"id":"score-1","traceId":"abcdefabcdefabcdefabcdefabcdefab","name":"accuracy","timestamp":"2024-01-01T00:00:00Z","value":1.0}'];
     });
 });
 
