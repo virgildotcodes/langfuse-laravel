@@ -16,6 +16,7 @@ use Prism\Prism\Text\Request as TextRequest;
 use Prism\Prism\Text\Response as TextResponse;
 use Prism\Prism\ValueObjects\Usage;
 use VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface;
+use VirgilDotCodes\Langfuse\Dto\PromptFactory;
 use VirgilDotCodes\Langfuse\Dto\TextPrompt;
 use VirgilDotCodes\Langfuse\Dto\TraceBody;
 use VirgilDotCodes\Langfuse\LangfuseFacade;
@@ -213,6 +214,24 @@ it('a fallback prompt clears the pending prompt link on the fake', function () {
     $generations = array_values(array_filter(
         $fake->generations(),
         fn(LangfuseGeneration $generation): bool => $generation->getBody()->name === 'fallback-model',
+    ));
+
+    expect($generations)->toHaveCount(1)
+        ->and($generations[0]->getBody()->promptName)->toBeNull();
+});
+
+it('a seeded fallback prompt clears the pending prompt link on the fake', function () {
+    $fake = LangfuseFacade::fake();
+    $fake->withPrompt(new TextPrompt(name: 'first-prompt', version: 1, prompt: 'First'));
+    $fake->withPrompt(PromptFactory::fallbackText('seeded-fallback', 'Fallback text'));
+
+    LangfuseFacade::prompt('first-prompt');
+    LangfuseFacade::prompt('seeded-fallback');
+    Prism::text()->using('scoped', 'seeded-fallback-model')->withPrompt('Hello')->asText();
+
+    $generations = array_values(array_filter(
+        $fake->generations(),
+        fn(LangfuseGeneration $generation): bool => $generation->getBody()->name === 'seeded-fallback-model',
     ));
 
     expect($generations)->toHaveCount(1)

@@ -155,6 +155,8 @@ class LangfuseFake implements LangfuseClientInterface
         string|array|null $fallback = null,
     ): PromptInterface {
         if (isset($this->promptResponses[$name])) {
+            // Mirrors LangfuseClient: set() ignores fallbacks, so a seeded fallback leaves no earlier prompt pending.
+            $this->promptRegistry->clear();
             $this->promptRegistry->set($this->promptResponses[$name]);
 
             return $this->promptResponses[$name];
