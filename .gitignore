@@ -24,3 +24,5 @@ phpstan.neon
 phpunit.xml
 docs/READ_API_CONVENTIONS.md
 .git-rewrite/
+
+/.scratch/
