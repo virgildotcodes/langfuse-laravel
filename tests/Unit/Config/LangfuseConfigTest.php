@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Config\LangfuseConfig;
+use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
 
 it('can be constructed with all parameters', function () {
     $config = new LangfuseConfig(

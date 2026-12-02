@@ -2,14 +2,14 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Batch;
+namespace VirgilDotCodes\Langfuse\Batch;
 
-use Axyr\Langfuse\Config\LangfuseConfig;
-use Axyr\Langfuse\Contracts\OtelTraceApiClientInterface;
-use Axyr\Langfuse\Contracts\ScoreApiClientInterface;
-use Axyr\Langfuse\Dto\IngestionBatch;
-use Axyr\Langfuse\Dto\Otlp\OtlpExportRequest;
-use Axyr\Langfuse\Otlp\OtlpRequestFactory;
+use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
+use VirgilDotCodes\Langfuse\Contracts\OtelTraceApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\ScoreApiClientInterface;
+use VirgilDotCodes\Langfuse\Dto\IngestionBatch;
+use VirgilDotCodes\Langfuse\Dto\Otlp\OtlpExportRequest;
+use VirgilDotCodes\Langfuse\Otlp\OtlpRequestFactory;
 
 /**
  * Sends the batch inside the current process.

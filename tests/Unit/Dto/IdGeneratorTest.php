@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Dto\IdGenerator;
+use VirgilDotCodes\Langfuse\Dto\IdGenerator;
 
 it('generates valid uuid v4 format for scores and ingestion envelopes', function () {
     $uuid = IdGenerator::uuid();

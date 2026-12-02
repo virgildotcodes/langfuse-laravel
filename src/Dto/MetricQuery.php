@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Dto;
+namespace VirgilDotCodes\Langfuse\Dto;
 
 /**
  * Structured query for the Langfuse Metrics API (GET /api/public/v2/metrics).

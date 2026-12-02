@@ -2,8 +2,8 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Dto\CreateDatasetItemBody;
-use Axyr\Langfuse\Enums\DatasetStatus;
+use VirgilDotCodes\Langfuse\Dto\CreateDatasetItemBody;
+use VirgilDotCodes\Langfuse\Enums\DatasetStatus;
 
 it('serialises only the dataset name when no optionals are set', function () {
     $body = new CreateDatasetItemBody(datasetName: 'qa-eval');

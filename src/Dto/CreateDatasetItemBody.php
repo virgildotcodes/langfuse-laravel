@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Dto;
+namespace VirgilDotCodes\Langfuse\Dto;
 
-use Axyr\Langfuse\Contracts\SerializableInterface;
-use Axyr\Langfuse\Enums\DatasetStatus;
+use VirgilDotCodes\Langfuse\Contracts\SerializableInterface;
+use VirgilDotCodes\Langfuse\Enums\DatasetStatus;
 
 readonly class CreateDatasetItemBody implements SerializableInterface
 {

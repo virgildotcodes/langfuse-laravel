@@ -2,8 +2,8 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Tracing\TraceUserId;
 use Illuminate\Auth\GenericUser;
+use VirgilDotCodes\Langfuse\Tracing\TraceUserId;
 
 it('converts user identifiers to trace user ids', function (mixed $value, ?string $expected) {
     expect(TraceUserId::from($value))->toBe($expected);

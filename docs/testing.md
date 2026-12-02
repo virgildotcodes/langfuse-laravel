@@ -7,9 +7,9 @@
 The SDK provides a fake that records observations without making HTTP calls:
 
 ```php
-use Axyr\Langfuse\Dto\GenerationBody;
-use Axyr\Langfuse\Dto\TraceBody;
-use Axyr\Langfuse\LangfuseFacade as Langfuse;
+use VirgilDotCodes\Langfuse\Dto\GenerationBody;
+use VirgilDotCodes\Langfuse\Dto\TraceBody;
+use VirgilDotCodes\Langfuse\LangfuseFacade as Langfuse;
 
 $fake = Langfuse::fake();
 
@@ -51,7 +51,7 @@ The v4 lifecycle separates the two, and so do the assertions:
 ### Inspecting what was recorded
 
 ```php
-use Axyr\Langfuse\Tracing\CompletedObservation;
+use VirgilDotCodes\Langfuse\Tracing\CompletedObservation;
 
 // The objects that were created, ended or not
 $fake->traces();
@@ -91,7 +91,7 @@ $fake->assertTraceEnded('job')->assertSpanEnded('work');
 Set up prompt responses for the fake:
 
 ```php
-use Axyr\Langfuse\Dto\TextPrompt;
+use VirgilDotCodes\Langfuse\Dto\TextPrompt;
 
 $fake = Langfuse::fake();
 $fake->withPrompt(new TextPrompt(name: 'test', version: 1, prompt: 'Hello {{name}}'));
@@ -107,12 +107,12 @@ the network. Seed it with the responses your code should receive, then assert on
 reads and creates it performed.
 
 ```php
-use Axyr\Langfuse\Dto\DatasetItemResponse;
-use Axyr\Langfuse\Dto\DatasetResponse;
-use Axyr\Langfuse\Dto\ExperimentItemResponse;
-use Axyr\Langfuse\Dto\ExperimentResponse;
-use Axyr\Langfuse\Dto\ObservationResponse;
-use Axyr\Langfuse\Dto\ScoreResponse;
+use VirgilDotCodes\Langfuse\Dto\DatasetItemResponse;
+use VirgilDotCodes\Langfuse\Dto\DatasetResponse;
+use VirgilDotCodes\Langfuse\Dto\ExperimentItemResponse;
+use VirgilDotCodes\Langfuse\Dto\ExperimentResponse;
+use VirgilDotCodes\Langfuse\Dto\ObservationResponse;
+use VirgilDotCodes\Langfuse\Dto\ScoreResponse;
 
 $fake = Langfuse::fake();
 

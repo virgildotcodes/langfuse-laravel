@@ -2,38 +2,38 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Config\LangfuseConfig;
-use Axyr\Langfuse\Dto\CreateDatasetBody;
-use Axyr\Langfuse\Dto\CreateDatasetItemBody;
-use Axyr\Langfuse\Dto\DatasetItemQuery;
-use Axyr\Langfuse\Dto\DatasetItemResponse;
-use Axyr\Langfuse\Dto\DatasetResponse;
-use Axyr\Langfuse\Dto\EventBody;
-use Axyr\Langfuse\Dto\ExperimentContext;
-use Axyr\Langfuse\Dto\ExperimentItemContext;
-use Axyr\Langfuse\Dto\ExperimentItemQuery;
-use Axyr\Langfuse\Dto\ExperimentItemResponse;
-use Axyr\Langfuse\Dto\ExperimentQuery;
-use Axyr\Langfuse\Dto\ExperimentResponse;
-use Axyr\Langfuse\Dto\GenerationBody;
-use Axyr\Langfuse\Dto\IdGenerator;
-use Axyr\Langfuse\Dto\MetricQuery;
-use Axyr\Langfuse\Dto\ObservationQuery;
-use Axyr\Langfuse\Dto\ObservationResponse;
-use Axyr\Langfuse\Dto\ScoreBody;
-use Axyr\Langfuse\Dto\ScoreQuery;
-use Axyr\Langfuse\Dto\ScoreResponse;
-use Axyr\Langfuse\Dto\SpanBody;
-use Axyr\Langfuse\Dto\TextPrompt;
-use Axyr\Langfuse\Dto\TraceBody;
-use Axyr\Langfuse\Dto\Usage;
-use Axyr\Langfuse\Exceptions\PromptNotFoundException;
-use Axyr\Langfuse\Prompt\CurrentPromptRegistry;
-use Axyr\Langfuse\Testing\LangfuseFake;
-use Axyr\Langfuse\Tracing\CompletedObservation;
 use Tests\Fixtures\ExperimentFixtures;
 use Tests\Fixtures\ObservationFixtures;
 use Tests\Fixtures\ScoreFixtures;
+use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
+use VirgilDotCodes\Langfuse\Dto\CreateDatasetBody;
+use VirgilDotCodes\Langfuse\Dto\CreateDatasetItemBody;
+use VirgilDotCodes\Langfuse\Dto\DatasetItemQuery;
+use VirgilDotCodes\Langfuse\Dto\DatasetItemResponse;
+use VirgilDotCodes\Langfuse\Dto\DatasetResponse;
+use VirgilDotCodes\Langfuse\Dto\EventBody;
+use VirgilDotCodes\Langfuse\Dto\ExperimentContext;
+use VirgilDotCodes\Langfuse\Dto\ExperimentItemContext;
+use VirgilDotCodes\Langfuse\Dto\ExperimentItemQuery;
+use VirgilDotCodes\Langfuse\Dto\ExperimentItemResponse;
+use VirgilDotCodes\Langfuse\Dto\ExperimentQuery;
+use VirgilDotCodes\Langfuse\Dto\ExperimentResponse;
+use VirgilDotCodes\Langfuse\Dto\GenerationBody;
+use VirgilDotCodes\Langfuse\Dto\IdGenerator;
+use VirgilDotCodes\Langfuse\Dto\MetricQuery;
+use VirgilDotCodes\Langfuse\Dto\ObservationQuery;
+use VirgilDotCodes\Langfuse\Dto\ObservationResponse;
+use VirgilDotCodes\Langfuse\Dto\ScoreBody;
+use VirgilDotCodes\Langfuse\Dto\ScoreQuery;
+use VirgilDotCodes\Langfuse\Dto\ScoreResponse;
+use VirgilDotCodes\Langfuse\Dto\SpanBody;
+use VirgilDotCodes\Langfuse\Dto\TextPrompt;
+use VirgilDotCodes\Langfuse\Dto\TraceBody;
+use VirgilDotCodes\Langfuse\Dto\Usage;
+use VirgilDotCodes\Langfuse\Exceptions\PromptNotFoundException;
+use VirgilDotCodes\Langfuse\Prompt\CurrentPromptRegistry;
+use VirgilDotCodes\Langfuse\Testing\LangfuseFake;
+use VirgilDotCodes\Langfuse\Tracing\CompletedObservation;
 
 it('records traces as soon as they are created', function () {
     $fake = new LangfuseFake();
@@ -387,7 +387,7 @@ it('fails the experiment item assertion when no item trace was created', functio
 it('records created prompts', function () {
     $fake = new LangfuseFake();
 
-    $fake->createPrompt(new \Axyr\Langfuse\Dto\CreatePromptBody(
+    $fake->createPrompt(new \VirgilDotCodes\Langfuse\Dto\CreatePromptBody(
         name: 'movie-critic',
         type: 'text',
         prompt: 'text',

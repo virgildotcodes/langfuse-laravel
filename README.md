@@ -2,7 +2,7 @@
 
 # Laravel Langfuse
 
-[![CI](https://github.com/axyr/laravel-langfuse/actions/workflows/ci.yml/badge.svg)](https://github.com/axyr/laravel-langfuse/actions/workflows/ci.yml)
+[![CI](https://github.com/virgildotcodes/langfuse-laravel/actions/workflows/ci.yml/badge.svg)](https://github.com/virgildotcodes/langfuse-laravel/actions/workflows/ci.yml)
 [![PHPStan](https://img.shields.io/badge/PHPStan-level%209-brightgreen.svg?style=flat)](https://phpstan.org/)
 [![PHP Version](https://img.shields.io/badge/PHP-8.2%2B-777BB4.svg?style=flat&logo=php)](https://www.php.net/)
 [![Laravel](https://img.shields.io/badge/Laravel-12%20|%2013-FF2D20.svg?style=flat&logo=laravel)](https://laravel.com)
@@ -13,7 +13,7 @@
 This package connects your Laravel app to Langfuse. Send traces, generations, scores, and prompts with a clean, idiomatic API - or let the auto-instrumentation do it for you.
 
 ```php
-use Axyr\Langfuse\LangfuseFacade as Langfuse;
+use VirgilDotCodes\Langfuse\LangfuseFacade as Langfuse;
 
 $trace = Langfuse::trace(new TraceBody(name: 'chat-request'));
 
@@ -60,7 +60,7 @@ Requires PHP 8.2+ and Laravel 12 or 13. No PHP extensions beyond the core `hash`
 Langfuse Cloud removes the deprecated ingestion and read endpoints on **2026-11-16**. Upgrading to 0.4.0 before that date is required; see the [upgrade guide](docs/upgrade-to-0.4.md).
 
 ```bash
-composer require axyr/laravel-langfuse
+composer require virgildotcodes/langfuse-laravel
 ```
 
 Add your Langfuse credentials to `.env`:
@@ -78,7 +78,7 @@ php artisan vendor:publish --tag=langfuse-config
 
 ## Examples
 
-Working example projects for each integration:
+Working example projects for each integration, maintained upstream for axyr/laravel-langfuse (they use its `Axyr\Langfuse` namespace and package name; replace those with `VirgilDotCodes\Langfuse` and `virgildotcodes/langfuse-laravel`):
 
 - [Laravel AI + Langfuse](https://github.com/axyr/laravel-langfuse-ai-examples) - agents, tools, streaming, and scoring with the official Laravel AI SDK
 - [Prism + Langfuse](https://github.com/axyr/laravel-langfuse-prism-examples) - text, structured output, and streaming with Prism

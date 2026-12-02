@@ -1,6 +1,6 @@
 {
-    "name": "axyr/laravel-langfuse",
-    "description": "Langfuse PHP SDK for Laravel",
+    "name": "virgildotcodes/langfuse-laravel",
+    "description": "Langfuse SDK for Laravel",
     "type": "library",
     "require": {
         "php": "^8.2",
@@ -11,7 +11,7 @@
     "license": "MIT",
     "autoload": {
         "psr-4": {
-            "Axyr\\Langfuse\\": "src/"
+            "VirgilDotCodes\\Langfuse\\": "src/"
         }
     },
     "autoload-dev": {
@@ -68,10 +68,10 @@
     "extra": {
         "laravel": {
             "providers": [
-                "Axyr\\Langfuse\\LangfuseServiceProvider"
+                "VirgilDotCodes\\Langfuse\\LangfuseServiceProvider"
             ],
             "aliases": {
-                "Langfuse": "Axyr\\Langfuse\\LangfuseFacade"
+                "Langfuse": "VirgilDotCodes\\Langfuse\\LangfuseFacade"
             }
         }
     }

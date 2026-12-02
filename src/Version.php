@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse;
+namespace VirgilDotCodes\Langfuse;
 
 /**
  * Single source of truth for the SDK identity that Langfuse sees, used for the
@@ -11,9 +11,9 @@ namespace Axyr\Langfuse;
  */
 final class Version
 {
-    public const SDK_NAME = 'langfuse-php';
+    public const SDK_NAME = 'langfuse-laravel';
 
     public const SDK_LANGUAGE = 'php';
 
-    public const SDK_VERSION = '0.4.0';
+    public const SDK_VERSION = '0.5.0';
 }

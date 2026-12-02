@@ -2,11 +2,11 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Otlp;
+namespace VirgilDotCodes\Langfuse\Otlp;
 
-use Axyr\Langfuse\Dto\ExperimentContext;
-use Axyr\Langfuse\Dto\Otlp\OtlpAttribute;
-use Axyr\Langfuse\Dto\TraceBody;
+use VirgilDotCodes\Langfuse\Dto\ExperimentContext;
+use VirgilDotCodes\Langfuse\Dto\Otlp\OtlpAttribute;
+use VirgilDotCodes\Langfuse\Dto\TraceBody;
 
 /**
  * The attributes every span of a trace carries. In v4 trace-level values live on

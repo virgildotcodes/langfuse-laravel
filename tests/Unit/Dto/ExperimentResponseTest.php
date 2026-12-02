@@ -2,15 +2,15 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Dto\CursorMeta;
-use Axyr\Langfuse\Dto\ExperimentContext;
-use Axyr\Langfuse\Dto\ExperimentItemContext;
-use Axyr\Langfuse\Dto\ExperimentItemListResponse;
-use Axyr\Langfuse\Dto\ExperimentItemResponse;
-use Axyr\Langfuse\Dto\ExperimentListResponse;
-use Axyr\Langfuse\Dto\ExperimentResponse;
-use Axyr\Langfuse\Dto\ScoreResponse;
 use Tests\Fixtures\ExperimentFixtures;
+use VirgilDotCodes\Langfuse\Dto\CursorMeta;
+use VirgilDotCodes\Langfuse\Dto\ExperimentContext;
+use VirgilDotCodes\Langfuse\Dto\ExperimentItemContext;
+use VirgilDotCodes\Langfuse\Dto\ExperimentItemListResponse;
+use VirgilDotCodes\Langfuse\Dto\ExperimentItemResponse;
+use VirgilDotCodes\Langfuse\Dto\ExperimentListResponse;
+use VirgilDotCodes\Langfuse\Dto\ExperimentResponse;
+use VirgilDotCodes\Langfuse\Dto\ScoreResponse;
 
 it('creates an experiment from array', function () {
     $experiment = ExperimentResponse::fromArray(ExperimentFixtures::experiment());

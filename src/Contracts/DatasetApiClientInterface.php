@@ -2,11 +2,11 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Contracts;
+namespace VirgilDotCodes\Langfuse\Contracts;
 
-use Axyr\Langfuse\Dto\CreateDatasetBody;
-use Axyr\Langfuse\Dto\DatasetListResponse;
-use Axyr\Langfuse\Dto\DatasetResponse;
+use VirgilDotCodes\Langfuse\Dto\CreateDatasetBody;
+use VirgilDotCodes\Langfuse\Dto\DatasetListResponse;
+use VirgilDotCodes\Langfuse\Dto\DatasetResponse;
 
 interface DatasetApiClientInterface
 {

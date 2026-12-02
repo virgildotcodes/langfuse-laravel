@@ -2,12 +2,12 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Dto\GenerationBody;
-use Axyr\Langfuse\Dto\SpanBody;
-use Axyr\Langfuse\Dto\TraceBody;
-use Axyr\Langfuse\Objects\LangfuseTrace;
-use Axyr\Langfuse\Objects\OpenObservationRegistry;
-use Axyr\Langfuse\Testing\RecordingEventBatcher;
+use VirgilDotCodes\Langfuse\Dto\GenerationBody;
+use VirgilDotCodes\Langfuse\Dto\SpanBody;
+use VirgilDotCodes\Langfuse\Dto\TraceBody;
+use VirgilDotCodes\Langfuse\Objects\LangfuseTrace;
+use VirgilDotCodes\Langfuse\Objects\OpenObservationRegistry;
+use VirgilDotCodes\Langfuse\Testing\RecordingEventBatcher;
 
 it('starts empty', function () {
     expect((new OpenObservationRegistry())->count())->toBe(0)

@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\LaravelAi\ConversationContext;
 use Illuminate\Auth\GenericUser;
 use Laravel\Ai\Concerns\RemembersConversations;
 use Laravel\Ai\Contracts\Agent;
+use VirgilDotCodes\Langfuse\LaravelAi\ConversationContext;
 
 function makeContextAgent(): Agent
 {

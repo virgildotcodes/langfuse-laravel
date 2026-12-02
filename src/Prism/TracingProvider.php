@@ -2,16 +2,8 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Prism;
+namespace VirgilDotCodes\Langfuse\Prism;
 
-use Axyr\Langfuse\Contracts\LangfuseClientInterface;
-use Axyr\Langfuse\Contracts\PromptInterface;
-use Axyr\Langfuse\Dto\GenerationBody;
-use Axyr\Langfuse\Dto\TraceBody;
-use Axyr\Langfuse\Dto\Usage;
-use Axyr\Langfuse\Enums\ObservationLevel;
-use Axyr\Langfuse\Objects\NullLangfuseTrace;
-use Axyr\Langfuse\Prompt\CurrentPromptRegistry;
 use Generator;
 use Illuminate\Http\Client\RequestException;
 use Prism\Prism\Audio\AudioResponse as TextToSpeechResponse;
@@ -31,6 +23,14 @@ use Prism\Prism\Structured\Request as StructuredRequest;
 use Prism\Prism\Structured\Response as StructuredResponse;
 use Prism\Prism\Text\Request as TextRequest;
 use Prism\Prism\Text\Response as TextResponse;
+use VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\PromptInterface;
+use VirgilDotCodes\Langfuse\Dto\GenerationBody;
+use VirgilDotCodes\Langfuse\Dto\TraceBody;
+use VirgilDotCodes\Langfuse\Dto\Usage;
+use VirgilDotCodes\Langfuse\Enums\ObservationLevel;
+use VirgilDotCodes\Langfuse\Objects\NullLangfuseTrace;
+use VirgilDotCodes\Langfuse\Prompt\CurrentPromptRegistry;
 
 class TracingProvider extends Provider
 {
@@ -228,7 +228,7 @@ class TracingProvider extends Provider
      * Prism owns the whole unit of work when it created the trace itself, so the
      * root observation is ended here rather than waiting for the terminate hook.
      */
-    private function endOwnedTrace(\Axyr\Langfuse\Objects\LangfuseTrace $trace, string $endTime, mixed $output): void
+    private function endOwnedTrace(\VirgilDotCodes\Langfuse\Objects\LangfuseTrace $trace, string $endTime, mixed $output): void
     {
         $trace->end(endTime: $endTime, output: $output);
 
@@ -252,7 +252,7 @@ class TracingProvider extends Provider
     private function createTrace(
         TextRequest|StructuredRequest $request,
         array $extraMetadata = [],
-    ): \Axyr\Langfuse\Objects\LangfuseTrace {
+    ): \VirgilDotCodes\Langfuse\Objects\LangfuseTrace {
         $existing = $this->langfuse->currentTrace();
 
         if (! $existing instanceof NullLangfuseTrace) {

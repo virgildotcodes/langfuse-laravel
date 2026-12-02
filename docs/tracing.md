@@ -9,8 +9,8 @@ Traces are the top-level container. Each trace represents one unit of work - an 
 IDs and timestamps are auto-generated. Just pass the fields you care about:
 
 ```php
-use Axyr\Langfuse\LangfuseFacade as Langfuse;
-use Axyr\Langfuse\Dto\TraceBody;
+use VirgilDotCodes\Langfuse\LangfuseFacade as Langfuse;
+use VirgilDotCodes\Langfuse\Dto\TraceBody;
 
 $trace = Langfuse::trace(new TraceBody(
     name: 'chat-request',
@@ -95,9 +95,9 @@ Per-observation `version` and `environment` win over the trace value for that sp
 Spans and generations nest to represent complex workflows:
 
 ```php
-use Axyr\Langfuse\Dto\GenerationBody;
-use Axyr\Langfuse\Dto\SpanBody;
-use Axyr\Langfuse\Dto\Usage;
+use VirgilDotCodes\Langfuse\Dto\GenerationBody;
+use VirgilDotCodes\Langfuse\Dto\SpanBody;
+use VirgilDotCodes\Langfuse\Dto\Usage;
 
 $trace = Langfuse::trace(new TraceBody(name: 'rag-pipeline'));
 

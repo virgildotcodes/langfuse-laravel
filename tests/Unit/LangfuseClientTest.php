@@ -2,45 +2,45 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Cache\PromptCache;
-use Axyr\Langfuse\Config\LangfuseConfig;
-use Axyr\Langfuse\Contracts\DatasetApiClientInterface;
-use Axyr\Langfuse\Contracts\DatasetItemApiClientInterface;
-use Axyr\Langfuse\Contracts\EventBatcherInterface;
-use Axyr\Langfuse\Contracts\ExperimentApiClientInterface;
-use Axyr\Langfuse\Contracts\MetricsApiClientInterface;
-use Axyr\Langfuse\Contracts\ObservationApiClientInterface;
-use Axyr\Langfuse\Contracts\PromptApiClientInterface;
-use Axyr\Langfuse\Contracts\ScoreApiClientInterface;
-use Axyr\Langfuse\Contracts\TraceContextResolverInterface;
-use Axyr\Langfuse\Dto\CursorMeta;
-use Axyr\Langfuse\Dto\ExperimentItemListResponse;
-use Axyr\Langfuse\Dto\ExperimentItemQuery;
-use Axyr\Langfuse\Dto\ExperimentListResponse;
-use Axyr\Langfuse\Dto\ExperimentQuery;
-use Axyr\Langfuse\Dto\ExperimentResponse;
-use Axyr\Langfuse\Dto\IdGenerator;
-use Axyr\Langfuse\Dto\MetricQuery;
-use Axyr\Langfuse\Dto\MetricsResponse;
-use Axyr\Langfuse\Dto\ObservationListMeta;
-use Axyr\Langfuse\Dto\ObservationListResponse;
-use Axyr\Langfuse\Dto\ObservationQuery;
-use Axyr\Langfuse\Dto\ObservationResponse;
-use Axyr\Langfuse\Dto\ScoreBody;
-use Axyr\Langfuse\Dto\ScoreListResponse;
-use Axyr\Langfuse\Dto\ScoreQuery;
-use Axyr\Langfuse\Dto\SpanBody;
-use Axyr\Langfuse\Dto\TraceBody;
-use Axyr\Langfuse\LangfuseClient;
-use Axyr\Langfuse\Objects\LangfuseTrace;
-use Axyr\Langfuse\Objects\NullLangfuseTrace;
-use Axyr\Langfuse\Objects\OpenObservationRegistry;
-use Axyr\Langfuse\Prompt\CurrentPromptRegistry;
-use Axyr\Langfuse\Prompt\PromptManager;
-use Axyr\Langfuse\Testing\RecordingEventBatcher;
 use Tests\Fixtures\ExperimentFixtures;
 use Tests\Fixtures\ObservationFixtures;
 use Tests\Fixtures\ScoreFixtures;
+use VirgilDotCodes\Langfuse\Cache\PromptCache;
+use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
+use VirgilDotCodes\Langfuse\Contracts\DatasetApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\DatasetItemApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\EventBatcherInterface;
+use VirgilDotCodes\Langfuse\Contracts\ExperimentApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\MetricsApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\ObservationApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\PromptApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\ScoreApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\TraceContextResolverInterface;
+use VirgilDotCodes\Langfuse\Dto\CursorMeta;
+use VirgilDotCodes\Langfuse\Dto\ExperimentItemListResponse;
+use VirgilDotCodes\Langfuse\Dto\ExperimentItemQuery;
+use VirgilDotCodes\Langfuse\Dto\ExperimentListResponse;
+use VirgilDotCodes\Langfuse\Dto\ExperimentQuery;
+use VirgilDotCodes\Langfuse\Dto\ExperimentResponse;
+use VirgilDotCodes\Langfuse\Dto\IdGenerator;
+use VirgilDotCodes\Langfuse\Dto\MetricQuery;
+use VirgilDotCodes\Langfuse\Dto\MetricsResponse;
+use VirgilDotCodes\Langfuse\Dto\ObservationListMeta;
+use VirgilDotCodes\Langfuse\Dto\ObservationListResponse;
+use VirgilDotCodes\Langfuse\Dto\ObservationQuery;
+use VirgilDotCodes\Langfuse\Dto\ObservationResponse;
+use VirgilDotCodes\Langfuse\Dto\ScoreBody;
+use VirgilDotCodes\Langfuse\Dto\ScoreListResponse;
+use VirgilDotCodes\Langfuse\Dto\ScoreQuery;
+use VirgilDotCodes\Langfuse\Dto\SpanBody;
+use VirgilDotCodes\Langfuse\Dto\TraceBody;
+use VirgilDotCodes\Langfuse\LangfuseClient;
+use VirgilDotCodes\Langfuse\Objects\LangfuseTrace;
+use VirgilDotCodes\Langfuse\Objects\NullLangfuseTrace;
+use VirgilDotCodes\Langfuse\Objects\OpenObservationRegistry;
+use VirgilDotCodes\Langfuse\Prompt\CurrentPromptRegistry;
+use VirgilDotCodes\Langfuse\Prompt\PromptManager;
+use VirgilDotCodes\Langfuse\Testing\RecordingEventBatcher;
 
 /**
  * @param array<string, mixed> $overrides
@@ -63,7 +63,7 @@ function makeClient(EventBatcherInterface $batcher, ?LangfuseConfig $config = nu
         $overrides['experimentApiClient'] ?? Mockery::mock(ExperimentApiClientInterface::class),
         $overrides['registry'] ?? new OpenObservationRegistry(),
         $overrides['promptRegistry'] ?? new CurrentPromptRegistry(),
-        $overrides['contextResolver'] ?? new \Axyr\Langfuse\Tracing\NullTraceContextResolver(),
+        $overrides['contextResolver'] ?? new \VirgilDotCodes\Langfuse\Tracing\NullTraceContextResolver(),
     );
 }
 
@@ -306,7 +306,7 @@ it('leaves traces untouched without a resolver', function () {
 });
 
 it('delegates the score reads to the score api client', function () {
-    $score = \Axyr\Langfuse\Dto\ScoreResponse::fromArray(ScoreFixtures::numericScore());
+    $score = \VirgilDotCodes\Langfuse\Dto\ScoreResponse::fromArray(ScoreFixtures::numericScore());
     $list = ScoreListResponse::fromArray(ScoreFixtures::scoreList());
     $query = new ScoreQuery(limit: 5);
 

@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Cache;
+namespace VirgilDotCodes\Langfuse\Cache;
 
-use Axyr\Langfuse\Contracts\PromptCacheInterface;
-use Axyr\Langfuse\Contracts\PromptInterface;
+use VirgilDotCodes\Langfuse\Contracts\PromptCacheInterface;
+use VirgilDotCodes\Langfuse\Contracts\PromptInterface;
 
 class PromptCache implements PromptCacheInterface
 {

@@ -2,15 +2,6 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Config\LangfuseConfig;
-use Axyr\Langfuse\Dto\TextPrompt;
-use Axyr\Langfuse\Dto\TraceBody;
-use Axyr\Langfuse\Objects\LangfuseGeneration;
-use Axyr\Langfuse\Objects\LangfuseTrace;
-use Axyr\Langfuse\Objects\NullLangfuseTrace;
-use Axyr\Langfuse\Prism\TracingProvider;
-use Axyr\Langfuse\Prompt\CurrentPromptRegistry;
-use Axyr\Langfuse\Testing\LangfuseFake;
 use Prism\Prism\Enums\FinishReason;
 use Prism\Prism\Providers\Provider;
 use Prism\Prism\Streaming\Events\StreamEndEvent;
@@ -20,6 +11,15 @@ use Prism\Prism\Text\Response as TextResponse;
 use Prism\Prism\Text\Step;
 use Prism\Prism\ValueObjects\Meta;
 use Prism\Prism\ValueObjects\Usage as PrismUsage;
+use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
+use VirgilDotCodes\Langfuse\Dto\TextPrompt;
+use VirgilDotCodes\Langfuse\Dto\TraceBody;
+use VirgilDotCodes\Langfuse\Objects\LangfuseGeneration;
+use VirgilDotCodes\Langfuse\Objects\LangfuseTrace;
+use VirgilDotCodes\Langfuse\Objects\NullLangfuseTrace;
+use VirgilDotCodes\Langfuse\Prism\TracingProvider;
+use VirgilDotCodes\Langfuse\Prompt\CurrentPromptRegistry;
+use VirgilDotCodes\Langfuse\Testing\LangfuseFake;
 
 function makeTracingClient(): LangfuseFake
 {

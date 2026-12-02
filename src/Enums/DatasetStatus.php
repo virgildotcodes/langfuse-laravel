@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Enums;
+namespace VirgilDotCodes\Langfuse\Enums;
 
 enum DatasetStatus: string
 {

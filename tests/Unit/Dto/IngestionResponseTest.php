@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Dto\IngestionError;
-use Axyr\Langfuse\Dto\IngestionResponse;
-use Axyr\Langfuse\Dto\IngestionSuccess;
+use VirgilDotCodes\Langfuse\Dto\IngestionError;
+use VirgilDotCodes\Langfuse\Dto\IngestionResponse;
+use VirgilDotCodes\Langfuse\Dto\IngestionSuccess;
 
 it('can be created from array with successes', function () {
     $response = IngestionResponse::fromArray([

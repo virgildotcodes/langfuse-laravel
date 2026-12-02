@@ -2,11 +2,11 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Tracing\AuthTraceContextResolver;
 use Illuminate\Auth\GenericUser;
 use Illuminate\Contracts\Auth\Factory as AuthFactory;
 use Illuminate\Contracts\Auth\Guard;
 use Illuminate\Contracts\Container\Container;
+use VirgilDotCodes\Langfuse\Tracing\AuthTraceContextResolver;
 
 function makeAuthContainer(?Guard $guard): Container
 {

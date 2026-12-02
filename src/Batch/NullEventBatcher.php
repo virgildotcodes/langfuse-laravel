@@ -2,11 +2,11 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Batch;
+namespace VirgilDotCodes\Langfuse\Batch;
 
-use Axyr\Langfuse\Contracts\EventBatcherInterface;
-use Axyr\Langfuse\Dto\ScoreBody;
-use Axyr\Langfuse\Tracing\CompletedObservation;
+use VirgilDotCodes\Langfuse\Contracts\EventBatcherInterface;
+use VirgilDotCodes\Langfuse\Dto\ScoreBody;
+use VirgilDotCodes\Langfuse\Tracing\CompletedObservation;
 
 class NullEventBatcher implements EventBatcherInterface
 {

@@ -2,8 +2,8 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Contracts\SerializableInterface;
-use Axyr\Langfuse\Dto\CreatePromptBody;
+use VirgilDotCodes\Langfuse\Contracts\SerializableInterface;
+use VirgilDotCodes\Langfuse\Dto\CreatePromptBody;
 
 it('can be constructed with required fields', function () {
     $body = new CreatePromptBody(

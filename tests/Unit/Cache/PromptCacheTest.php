@@ -2,8 +2,8 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Cache\PromptCache;
-use Axyr\Langfuse\Dto\TextPrompt;
+use VirgilDotCodes\Langfuse\Cache\PromptCache;
+use VirgilDotCodes\Langfuse\Dto\TextPrompt;
 
 it('stores and retrieves a prompt', function () {
     $cache = new PromptCache();

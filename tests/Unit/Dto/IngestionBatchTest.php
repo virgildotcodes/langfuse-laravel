@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Dto\IngestionBatch;
-use Axyr\Langfuse\Dto\IngestionEvent;
-use Axyr\Langfuse\Dto\ScoreBody;
-use Axyr\Langfuse\Enums\EventType;
+use VirgilDotCodes\Langfuse\Dto\IngestionBatch;
+use VirgilDotCodes\Langfuse\Dto\IngestionEvent;
+use VirgilDotCodes\Langfuse\Dto\ScoreBody;
+use VirgilDotCodes\Langfuse\Enums\EventType;
 
 it('can be constructed with events', function () {
     $event = new IngestionEvent(

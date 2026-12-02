@@ -2,8 +2,8 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Dto\DatasetResponse;
 use Tests\Fixtures\DatasetFixtures;
+use VirgilDotCodes\Langfuse\Dto\DatasetResponse;
 
 it('creates a dataset from array', function () {
     $dataset = DatasetResponse::fromArray(DatasetFixtures::dataset());

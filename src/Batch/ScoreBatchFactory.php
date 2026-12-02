@@ -2,15 +2,15 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Batch;
+namespace VirgilDotCodes\Langfuse\Batch;
 
-use Axyr\Langfuse\Config\LangfuseConfig;
-use Axyr\Langfuse\Dto\IdGenerator;
-use Axyr\Langfuse\Dto\IngestionBatch;
-use Axyr\Langfuse\Dto\IngestionEvent;
-use Axyr\Langfuse\Dto\ScoreBody;
-use Axyr\Langfuse\Enums\EventType;
-use Axyr\Langfuse\Version;
+use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
+use VirgilDotCodes\Langfuse\Dto\IdGenerator;
+use VirgilDotCodes\Langfuse\Dto\IngestionBatch;
+use VirgilDotCodes\Langfuse\Dto\IngestionEvent;
+use VirgilDotCodes\Langfuse\Dto\ScoreBody;
+use VirgilDotCodes\Langfuse\Enums\EventType;
+use VirgilDotCodes\Langfuse\Version;
 
 /**
  * Scores still travel as `score-create` events on the ingestion endpoint, which

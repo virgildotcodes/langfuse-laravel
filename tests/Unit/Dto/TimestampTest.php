@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Dto\Timestamp;
+use VirgilDotCodes\Langfuse\Dto\Timestamp;
 
 it('converts an iso 8601 zulu timestamp to unix nanoseconds', function () {
     expect(Timestamp::toUnixNano('2026-09-09T12:34:56.123456Z'))->toBe('1788957296123456000');

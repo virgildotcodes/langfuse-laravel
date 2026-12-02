@@ -2,16 +2,16 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Dto\EventBody;
-use Axyr\Langfuse\Dto\GenerationBody;
-use Axyr\Langfuse\Dto\IdGenerator;
-use Axyr\Langfuse\Dto\ScoreBody;
-use Axyr\Langfuse\Dto\SpanBody;
-use Axyr\Langfuse\Dto\TraceBody;
-use Axyr\Langfuse\Dto\Usage;
-use Axyr\Langfuse\Enums\ScoreDataType;
-use Axyr\Langfuse\LangfuseFacade;
 use Illuminate\Support\Facades\Http;
+use VirgilDotCodes\Langfuse\Dto\EventBody;
+use VirgilDotCodes\Langfuse\Dto\GenerationBody;
+use VirgilDotCodes\Langfuse\Dto\IdGenerator;
+use VirgilDotCodes\Langfuse\Dto\ScoreBody;
+use VirgilDotCodes\Langfuse\Dto\SpanBody;
+use VirgilDotCodes\Langfuse\Dto\TraceBody;
+use VirgilDotCodes\Langfuse\Dto\Usage;
+use VirgilDotCodes\Langfuse\Enums\ScoreDataType;
+use VirgilDotCodes\Langfuse\LangfuseFacade;
 
 const OTEL_ENDPOINT = 'e2e.langfuse.com/api/public/otel/v1/traces';
 const INGESTION_ENDPOINT = 'e2e.langfuse.com/api/public/ingestion';
@@ -27,13 +27,13 @@ beforeEach(function () {
     ]);
 
     // Reset singletons with new config
-    $this->app->forgetInstance(\Axyr\Langfuse\Config\LangfuseConfig::class);
-    $this->app->forgetInstance(\Axyr\Langfuse\Contracts\EventBatcherInterface::class);
-    $this->app->forgetInstance(\Axyr\Langfuse\Contracts\IngestionApiClientInterface::class);
-    $this->app->forgetInstance(\Axyr\Langfuse\Contracts\OtelTraceApiClientInterface::class);
-    $this->app->forgetInstance(\Axyr\Langfuse\Contracts\ScoreApiClientInterface::class);
-    $this->app->forgetInstance(\Axyr\Langfuse\Contracts\LangfuseClientInterface::class);
-    $this->app->forgetInstance(\Axyr\Langfuse\Objects\OpenObservationRegistry::class);
+    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Config\LangfuseConfig::class);
+    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\EventBatcherInterface::class);
+    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\IngestionApiClientInterface::class);
+    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\OtelTraceApiClientInterface::class);
+    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\ScoreApiClientInterface::class);
+    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface::class);
+    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Objects\OpenObservationRegistry::class);
 });
 
 /**
@@ -230,7 +230,7 @@ it('validates the payload structure matches the otlp contract', function () {
         $span = $resourceSpan['scopeSpans'][0]['spans'][0];
         $attributes = sentAttributes($span);
 
-        return $resourceSpan['scopeSpans'][0]['scope']['name'] === 'langfuse-php'
+        return $resourceSpan['scopeSpans'][0]['scope']['name'] === 'langfuse-laravel'
             && $span['traceId'] === IdGenerator::traceIdFromSeed('trace-structure')
             && preg_match('/^[0-9a-f]{16}$/', $span['spanId']) === 1
             && ! isset($span['parentSpanId'])

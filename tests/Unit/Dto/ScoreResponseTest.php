@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Dto\ScoreResponse;
-use Axyr\Langfuse\Dto\ScoreSubject;
 use Tests\Fixtures\ScoreFixtures;
+use VirgilDotCodes\Langfuse\Dto\ScoreResponse;
+use VirgilDotCodes\Langfuse\Dto\ScoreSubject;
 
 it('creates a numeric score from array', function () {
     $score = ScoreResponse::fromArray(ScoreFixtures::numericScore());

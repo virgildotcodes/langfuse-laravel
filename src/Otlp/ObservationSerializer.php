@@ -2,13 +2,13 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Otlp;
+namespace VirgilDotCodes\Langfuse\Otlp;
 
-use Axyr\Langfuse\Dto\Otlp\OtlpSpan;
-use Axyr\Langfuse\Dto\Timestamp;
-use Axyr\Langfuse\Enums\ObservationLevel;
-use Axyr\Langfuse\Tracing\CompletedObservation;
 use Illuminate\Support\Facades\Log;
+use VirgilDotCodes\Langfuse\Dto\Otlp\OtlpSpan;
+use VirgilDotCodes\Langfuse\Dto\Timestamp;
+use VirgilDotCodes\Langfuse\Enums\ObservationLevel;
+use VirgilDotCodes\Langfuse\Tracing\CompletedObservation;
 
 /**
  * Turns a completed observation plus its live trace context into one OTLP span.

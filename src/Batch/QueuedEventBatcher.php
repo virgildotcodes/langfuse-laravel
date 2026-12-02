@@ -2,12 +2,12 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Batch;
+namespace VirgilDotCodes\Langfuse\Batch;
 
-use Axyr\Langfuse\Dto\IngestionBatch;
-use Axyr\Langfuse\Dto\Otlp\OtlpExportRequest;
-use Axyr\Langfuse\Jobs\SendIngestionBatchJob;
-use Axyr\Langfuse\Jobs\SendOtelBatchJob;
+use VirgilDotCodes\Langfuse\Dto\IngestionBatch;
+use VirgilDotCodes\Langfuse\Dto\Otlp\OtlpExportRequest;
+use VirgilDotCodes\Langfuse\Jobs\SendIngestionBatchJob;
+use VirgilDotCodes\Langfuse\Jobs\SendOtelBatchJob;
 
 /**
  * Hands the serialised payloads to the queue. The 4 MB split happens before

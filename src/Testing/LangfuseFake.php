@@ -2,29 +2,29 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Testing;
+namespace VirgilDotCodes\Langfuse\Testing;
 
-use Axyr\Langfuse\Config\LangfuseConfig;
-use Axyr\Langfuse\Contracts\LangfuseClientInterface;
-use Axyr\Langfuse\Contracts\PromptInterface;
-use Axyr\Langfuse\Contracts\TraceContextResolverInterface;
-use Axyr\Langfuse\Dto\CreatePromptBody;
-use Axyr\Langfuse\Dto\PromptFactory;
-use Axyr\Langfuse\Dto\PromptListResponse;
-use Axyr\Langfuse\Dto\ScoreBody;
-use Axyr\Langfuse\Dto\TraceBody;
-use Axyr\Langfuse\Exceptions\PromptNotFoundException;
-use Axyr\Langfuse\Objects\LangfuseTrace;
-use Axyr\Langfuse\Objects\NullLangfuseTrace;
-use Axyr\Langfuse\Objects\OpenObservationRegistry;
-use Axyr\Langfuse\Otlp\OtlpRequestFactory;
-use Axyr\Langfuse\Prompt\CurrentPromptRegistry;
-use Axyr\Langfuse\Testing\Concerns\AssertsTracing;
-use Axyr\Langfuse\Testing\Concerns\FakesDatasets;
-use Axyr\Langfuse\Testing\Concerns\FakesExperiments;
-use Axyr\Langfuse\Testing\Concerns\FakesReads;
-use Axyr\Langfuse\Tracing\NullTraceContextResolver;
 use PHPUnit\Framework\Assert;
+use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
+use VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\PromptInterface;
+use VirgilDotCodes\Langfuse\Contracts\TraceContextResolverInterface;
+use VirgilDotCodes\Langfuse\Dto\CreatePromptBody;
+use VirgilDotCodes\Langfuse\Dto\PromptFactory;
+use VirgilDotCodes\Langfuse\Dto\PromptListResponse;
+use VirgilDotCodes\Langfuse\Dto\ScoreBody;
+use VirgilDotCodes\Langfuse\Dto\TraceBody;
+use VirgilDotCodes\Langfuse\Exceptions\PromptNotFoundException;
+use VirgilDotCodes\Langfuse\Objects\LangfuseTrace;
+use VirgilDotCodes\Langfuse\Objects\NullLangfuseTrace;
+use VirgilDotCodes\Langfuse\Objects\OpenObservationRegistry;
+use VirgilDotCodes\Langfuse\Otlp\OtlpRequestFactory;
+use VirgilDotCodes\Langfuse\Prompt\CurrentPromptRegistry;
+use VirgilDotCodes\Langfuse\Testing\Concerns\AssertsTracing;
+use VirgilDotCodes\Langfuse\Testing\Concerns\FakesDatasets;
+use VirgilDotCodes\Langfuse\Testing\Concerns\FakesExperiments;
+use VirgilDotCodes\Langfuse\Testing\Concerns\FakesReads;
+use VirgilDotCodes\Langfuse\Tracing\NullTraceContextResolver;
 
 /**
  * Test double mirroring the full LangfuseClientInterface; its weighted method
@@ -121,7 +121,7 @@ class LangfuseFake implements LangfuseClientInterface
         $factory = new OtlpRequestFactory($this->config ?? new LangfuseConfig(publicKey: 'pk-fake', secretKey: 'sk-fake'));
 
         return array_map(
-            fn(\Axyr\Langfuse\Dto\Otlp\OtlpExportRequest $request): array => $request->toArray(),
+            fn(\VirgilDotCodes\Langfuse\Dto\Otlp\OtlpExportRequest $request): array => $request->toArray(),
             $factory->build($this->batcher->observations()),
         );
     }

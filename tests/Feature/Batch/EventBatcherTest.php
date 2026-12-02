@@ -2,21 +2,21 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Batch\EventBatcher;
-use Axyr\Langfuse\Batch\NullEventBatcher;
-use Axyr\Langfuse\Batch\ScoreBatchFactory;
-use Axyr\Langfuse\Config\LangfuseConfig;
-use Axyr\Langfuse\Contracts\OtelTraceApiClientInterface;
-use Axyr\Langfuse\Contracts\ScoreApiClientInterface;
-use Axyr\Langfuse\Dto\IngestionBatch;
-use Axyr\Langfuse\Dto\OtelExportResult;
-use Axyr\Langfuse\Dto\Otlp\OtlpExportRequest;
-use Axyr\Langfuse\Dto\ScoreBody;
-use Axyr\Langfuse\Dto\SpanBody;
-use Axyr\Langfuse\Dto\TraceBody;
-use Axyr\Langfuse\Otlp\OtlpRequestFactory;
-use Axyr\Langfuse\Tracing\CompletedObservation;
-use Axyr\Langfuse\Tracing\TraceContext;
+use VirgilDotCodes\Langfuse\Batch\EventBatcher;
+use VirgilDotCodes\Langfuse\Batch\NullEventBatcher;
+use VirgilDotCodes\Langfuse\Batch\ScoreBatchFactory;
+use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
+use VirgilDotCodes\Langfuse\Contracts\OtelTraceApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\ScoreApiClientInterface;
+use VirgilDotCodes\Langfuse\Dto\IngestionBatch;
+use VirgilDotCodes\Langfuse\Dto\OtelExportResult;
+use VirgilDotCodes\Langfuse\Dto\Otlp\OtlpExportRequest;
+use VirgilDotCodes\Langfuse\Dto\ScoreBody;
+use VirgilDotCodes\Langfuse\Dto\SpanBody;
+use VirgilDotCodes\Langfuse\Dto\TraceBody;
+use VirgilDotCodes\Langfuse\Otlp\OtlpRequestFactory;
+use VirgilDotCodes\Langfuse\Tracing\CompletedObservation;
+use VirgilDotCodes\Langfuse\Tracing\TraceContext;
 
 function batcherConfig(int $flushAt = 10): LangfuseConfig
 {
@@ -104,7 +104,7 @@ it('sends the scores as a score-create batch', function () {
         ->with(Mockery::on(function (IngestionBatch $batch): bool {
             return count($batch->batch) === 1
                 && $batch->batch[0]->type->value === 'score-create'
-                && $batch->metadata['sdk_name'] === 'langfuse-php';
+                && $batch->metadata['sdk_name'] === 'langfuse-laravel';
         }))
         ->andReturnNull();
 

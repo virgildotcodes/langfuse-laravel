@@ -2,16 +2,16 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Otlp;
+namespace VirgilDotCodes\Langfuse\Otlp;
 
-use Axyr\Langfuse\Dto\EventBody;
-use Axyr\Langfuse\Dto\ExperimentItemContext;
-use Axyr\Langfuse\Dto\GenerationBody;
-use Axyr\Langfuse\Dto\Otlp\OtlpAttribute;
-use Axyr\Langfuse\Dto\SpanBody;
-use Axyr\Langfuse\Dto\TraceBody;
-use Axyr\Langfuse\Enums\ObservationType;
-use Axyr\Langfuse\Tracing\CompletedObservation;
+use VirgilDotCodes\Langfuse\Dto\EventBody;
+use VirgilDotCodes\Langfuse\Dto\ExperimentItemContext;
+use VirgilDotCodes\Langfuse\Dto\GenerationBody;
+use VirgilDotCodes\Langfuse\Dto\Otlp\OtlpAttribute;
+use VirgilDotCodes\Langfuse\Dto\SpanBody;
+use VirgilDotCodes\Langfuse\Dto\TraceBody;
+use VirgilDotCodes\Langfuse\Enums\ObservationType;
+use VirgilDotCodes\Langfuse\Tracing\CompletedObservation;
 
 /**
  * The attributes an individual observation contributes. They are applied after

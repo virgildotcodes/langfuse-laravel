@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Contracts\IngestionApiClientInterface;
-use Axyr\Langfuse\Dto\IngestionResponse;
-use Axyr\Langfuse\Jobs\SendIngestionBatchJob;
 use Illuminate\Support\Facades\Log;
+use VirgilDotCodes\Langfuse\Contracts\IngestionApiClientInterface;
+use VirgilDotCodes\Langfuse\Dto\IngestionResponse;
+use VirgilDotCodes\Langfuse\Jobs\SendIngestionBatchJob;
 
 it('calls sendRaw on the api client with the score payload', function () {
     $payload = [

@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Contracts;
+namespace VirgilDotCodes\Langfuse\Contracts;
 
-use Axyr\Langfuse\Dto\ScoreBody;
-use Axyr\Langfuse\Tracing\CompletedObservation;
+use VirgilDotCodes\Langfuse\Dto\ScoreBody;
+use VirgilDotCodes\Langfuse\Tracing\CompletedObservation;
 
 interface EventBatcherInterface
 {

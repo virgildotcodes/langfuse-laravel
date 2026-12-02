@@ -2,12 +2,12 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Dto\GenerationBody;
-use Axyr\Langfuse\Dto\IdGenerator;
-use Axyr\Langfuse\Dto\PromptFactory;
-use Axyr\Langfuse\Dto\TextPrompt;
-use Axyr\Langfuse\Dto\Usage;
-use Axyr\Langfuse\Enums\ObservationLevel;
+use VirgilDotCodes\Langfuse\Dto\GenerationBody;
+use VirgilDotCodes\Langfuse\Dto\IdGenerator;
+use VirgilDotCodes\Langfuse\Dto\PromptFactory;
+use VirgilDotCodes\Langfuse\Dto\TextPrompt;
+use VirgilDotCodes\Langfuse\Dto\Usage;
+use VirgilDotCodes\Langfuse\Enums\ObservationLevel;
 
 const GENERATION_TRACE_ID = 'dddddddddddddddddddddddddddddddd';
 const GENERATION_ID = 'eeeeeeeeeeeeeeee';
@@ -171,7 +171,7 @@ it('includes new fields in serialization', function () {
 
 it('implements SerializableInterface', function () {
     expect(new GenerationBody(id: GENERATION_ID))
-        ->toBeInstanceOf(\Axyr\Langfuse\Contracts\SerializableInterface::class);
+        ->toBeInstanceOf(\VirgilDotCodes\Langfuse\Contracts\SerializableInterface::class);
 });
 
 it('includes empty usage in serialization when explicitly set', function () {

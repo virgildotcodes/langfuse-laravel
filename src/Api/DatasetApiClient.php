@@ -2,15 +2,15 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Api;
+namespace VirgilDotCodes\Langfuse\Api;
 
-use Axyr\Langfuse\Config\LangfuseConfig;
-use Axyr\Langfuse\Contracts\DatasetApiClientInterface;
-use Axyr\Langfuse\Dto\CreateDatasetBody;
-use Axyr\Langfuse\Dto\DatasetListResponse;
-use Axyr\Langfuse\Dto\DatasetResponse;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
+use VirgilDotCodes\Langfuse\Contracts\DatasetApiClientInterface;
+use VirgilDotCodes\Langfuse\Dto\CreateDatasetBody;
+use VirgilDotCodes\Langfuse\Dto\DatasetListResponse;
+use VirgilDotCodes\Langfuse\Dto\DatasetResponse;
 
 class DatasetApiClient implements DatasetApiClientInterface
 {

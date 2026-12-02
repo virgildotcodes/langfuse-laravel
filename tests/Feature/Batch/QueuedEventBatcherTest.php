@@ -2,19 +2,19 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Batch\QueuedEventBatcher;
-use Axyr\Langfuse\Batch\ScoreBatchFactory;
-use Axyr\Langfuse\Config\LangfuseConfig;
-use Axyr\Langfuse\Dto\ScoreBody;
-use Axyr\Langfuse\Dto\SpanBody;
-use Axyr\Langfuse\Dto\TraceBody;
-use Axyr\Langfuse\Jobs\SendIngestionBatchJob;
-use Axyr\Langfuse\Jobs\SendOtelBatchJob;
-use Axyr\Langfuse\Otlp\OtlpRequestFactory;
-use Axyr\Langfuse\Tracing\CompletedObservation;
-use Axyr\Langfuse\Tracing\TraceContext;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
+use VirgilDotCodes\Langfuse\Batch\QueuedEventBatcher;
+use VirgilDotCodes\Langfuse\Batch\ScoreBatchFactory;
+use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
+use VirgilDotCodes\Langfuse\Dto\ScoreBody;
+use VirgilDotCodes\Langfuse\Dto\SpanBody;
+use VirgilDotCodes\Langfuse\Dto\TraceBody;
+use VirgilDotCodes\Langfuse\Jobs\SendIngestionBatchJob;
+use VirgilDotCodes\Langfuse\Jobs\SendOtelBatchJob;
+use VirgilDotCodes\Langfuse\Otlp\OtlpRequestFactory;
+use VirgilDotCodes\Langfuse\Tracing\CompletedObservation;
+use VirgilDotCodes\Langfuse\Tracing\TraceContext;
 
 function queuedObservation(string $name = 'work', mixed $input = null): CompletedObservation
 {
@@ -87,7 +87,7 @@ it('dispatches the score job only when scores are queued', function () {
             && count($job->payload['batch']) === 1
             && $job->payload['batch'][0]['type'] === 'score-create'
             && $metadata['batch_size'] === 1
-            && $metadata['sdk_name'] === 'langfuse-php'
+            && $metadata['sdk_name'] === 'langfuse-laravel'
             && $metadata['public_key'] === 'pk-test';
     });
 });

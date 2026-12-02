@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Dto;
+namespace VirgilDotCodes\Langfuse\Dto;
 
-use Axyr\Langfuse\Contracts\PromptInterface;
+use VirgilDotCodes\Langfuse\Contracts\PromptInterface;
 
 readonly class ChatPrompt implements PromptInterface
 {

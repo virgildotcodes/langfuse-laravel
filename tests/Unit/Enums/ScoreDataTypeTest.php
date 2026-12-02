@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Enums\ScoreDataType;
+use VirgilDotCodes\Langfuse\Enums\ScoreDataType;
 
 it('has 5 cases', function () {
     expect(ScoreDataType::cases())->toHaveCount(5);

@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Dto\ObservationResponse;
-use Axyr\Langfuse\Enums\ObservationLevel;
 use Tests\Fixtures\ObservationFixtures;
+use VirgilDotCodes\Langfuse\Dto\ObservationResponse;
+use VirgilDotCodes\Langfuse\Enums\ObservationLevel;
 
 it('creates a generation observation from array', function () {
     $observation = ObservationResponse::fromArray(ObservationFixtures::generation());

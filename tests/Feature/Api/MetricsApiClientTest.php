@@ -2,11 +2,11 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Api\MetricsApiClient;
-use Axyr\Langfuse\Config\LangfuseConfig;
-use Axyr\Langfuse\Dto\MetricsResponse;
 use Illuminate\Support\Facades\Http;
 use Tests\Fixtures\MetricFixtures;
+use VirgilDotCodes\Langfuse\Api\MetricsApiClient;
+use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
+use VirgilDotCodes\Langfuse\Dto\MetricsResponse;
 
 beforeEach(function () {
     $this->config = new LangfuseConfig(

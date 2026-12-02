@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\LaravelAi\LaravelAiSubscriber;
+use VirgilDotCodes\Langfuse\LaravelAi\LaravelAiSubscriber;
 
 it('does not register subscriber when disabled', function () {
     config(['langfuse.laravel_ai_enabled' => false]);
@@ -14,12 +14,12 @@ it('registers subscriber when enabled', function () {
     config(['langfuse.laravel_ai_enabled' => true]);
 
     // Re-bootstrap with laravel_ai enabled
-    $this->app->forgetInstance(\Axyr\Langfuse\Config\LangfuseConfig::class);
-    $this->app->forgetInstance(\Axyr\Langfuse\Contracts\LangfuseClientInterface::class);
-    $this->app->forgetInstance(\Axyr\Langfuse\Contracts\EventBatcherInterface::class);
-    $this->app->forgetInstance(\Axyr\Langfuse\Prompt\PromptManager::class);
+    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Config\LangfuseConfig::class);
+    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface::class);
+    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\EventBatcherInterface::class);
+    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Prompt\PromptManager::class);
 
-    $provider = new \Axyr\Langfuse\LangfuseServiceProvider($this->app);
+    $provider = new \VirgilDotCodes\Langfuse\LangfuseServiceProvider($this->app);
     $provider->register();
     $provider->boot();
 
@@ -34,17 +34,17 @@ it('dispatches events through subscriber when enabled', function () {
     ]);
 
     // Re-bootstrap
-    $this->app->forgetInstance(\Axyr\Langfuse\Config\LangfuseConfig::class);
-    $this->app->forgetInstance(\Axyr\Langfuse\Contracts\LangfuseClientInterface::class);
-    $this->app->forgetInstance(\Axyr\Langfuse\Contracts\EventBatcherInterface::class);
-    $this->app->forgetInstance(\Axyr\Langfuse\Prompt\PromptManager::class);
+    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Config\LangfuseConfig::class);
+    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface::class);
+    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\EventBatcherInterface::class);
+    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Prompt\PromptManager::class);
 
-    $provider = new \Axyr\Langfuse\LangfuseServiceProvider($this->app);
+    $provider = new \VirgilDotCodes\Langfuse\LangfuseServiceProvider($this->app);
     $provider->register();
 
     // Bind recording batcher AFTER register() so it overrides the scoped binding
-    $batcher = new \Axyr\Langfuse\Testing\RecordingEventBatcher();
-    $this->app->instance(\Axyr\Langfuse\Contracts\EventBatcherInterface::class, $batcher);
+    $batcher = new \VirgilDotCodes\Langfuse\Testing\RecordingEventBatcher();
+    $this->app->instance(\VirgilDotCodes\Langfuse\Contracts\EventBatcherInterface::class, $batcher);
 
     $provider->boot();
 
@@ -77,14 +77,14 @@ it('dispatches events through subscriber when enabled', function () {
 
     // The owned trace and its generation are both exported once, when they end.
     $names = array_map(
-        fn(\Axyr\Langfuse\Tracing\CompletedObservation $o): string => $o->name(),
+        fn(\VirgilDotCodes\Langfuse\Tracing\CompletedObservation $o): string => $o->name(),
         $batcher->observations(),
     );
 
     expect($names)->toHaveCount(2)
         ->and($names[0])->toBe('gpt-4')
         ->and($names[1])->toStartWith('laravel-ai-')
-        ->and($batcher->observationsOfType(\Axyr\Langfuse\Enums\ObservationType::Generation))->toHaveCount(1);
+        ->and($batcher->observationsOfType(\VirgilDotCodes\Langfuse\Enums\ObservationType::Generation))->toHaveCount(1);
 });
 
 it('dispatches tool events through subscriber', function () {
@@ -95,17 +95,17 @@ it('dispatches tool events through subscriber', function () {
     ]);
 
     // Re-bootstrap
-    $this->app->forgetInstance(\Axyr\Langfuse\Config\LangfuseConfig::class);
-    $this->app->forgetInstance(\Axyr\Langfuse\Contracts\LangfuseClientInterface::class);
-    $this->app->forgetInstance(\Axyr\Langfuse\Contracts\EventBatcherInterface::class);
-    $this->app->forgetInstance(\Axyr\Langfuse\Prompt\PromptManager::class);
+    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Config\LangfuseConfig::class);
+    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface::class);
+    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\EventBatcherInterface::class);
+    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Prompt\PromptManager::class);
 
-    $provider = new \Axyr\Langfuse\LangfuseServiceProvider($this->app);
+    $provider = new \VirgilDotCodes\Langfuse\LangfuseServiceProvider($this->app);
     $provider->register();
 
     // Bind recording batcher AFTER register()
-    $batcher = new \Axyr\Langfuse\Testing\RecordingEventBatcher();
-    $this->app->instance(\Axyr\Langfuse\Contracts\EventBatcherInterface::class, $batcher);
+    $batcher = new \VirgilDotCodes\Langfuse\Testing\RecordingEventBatcher();
+    $this->app->instance(\VirgilDotCodes\Langfuse\Contracts\EventBatcherInterface::class, $batcher);
 
     $provider->boot();
 
@@ -140,7 +140,7 @@ it('dispatches tool events through subscriber', function () {
         result: 'Search results here',
     ));
 
-    $spans = $batcher->observationsOfType(\Axyr\Langfuse\Enums\ObservationType::Tool);
+    $spans = $batcher->observationsOfType(\VirgilDotCodes\Langfuse\Enums\ObservationType::Tool);
 
     expect($spans)->toHaveCount(1)
         ->and($spans[0]->name())->toStartWith('tool-')

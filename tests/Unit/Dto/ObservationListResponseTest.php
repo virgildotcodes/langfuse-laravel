@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Dto\ObservationListMeta;
-use Axyr\Langfuse\Dto\ObservationListResponse;
-use Axyr\Langfuse\Dto\ObservationResponse;
 use Tests\Fixtures\ObservationFixtures;
+use VirgilDotCodes\Langfuse\Dto\ObservationListMeta;
+use VirgilDotCodes\Langfuse\Dto\ObservationListResponse;
+use VirgilDotCodes\Langfuse\Dto\ObservationResponse;
 
 it('creates a list response with a cursor from array', function () {
     $response = ObservationListResponse::fromArray(ObservationFixtures::v2List());

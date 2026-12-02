@@ -2,15 +2,15 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Api\DatasetItemApiClient;
-use Axyr\Langfuse\Config\LangfuseConfig;
-use Axyr\Langfuse\Dto\CreateDatasetItemBody;
-use Axyr\Langfuse\Dto\DatasetItemListResponse;
-use Axyr\Langfuse\Dto\DatasetItemQuery;
-use Axyr\Langfuse\Dto\DatasetItemResponse;
-use Axyr\Langfuse\Enums\DatasetStatus;
 use Illuminate\Support\Facades\Http;
 use Tests\Fixtures\DatasetItemFixtures;
+use VirgilDotCodes\Langfuse\Api\DatasetItemApiClient;
+use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
+use VirgilDotCodes\Langfuse\Dto\CreateDatasetItemBody;
+use VirgilDotCodes\Langfuse\Dto\DatasetItemListResponse;
+use VirgilDotCodes\Langfuse\Dto\DatasetItemQuery;
+use VirgilDotCodes\Langfuse\Dto\DatasetItemResponse;
+use VirgilDotCodes\Langfuse\Enums\DatasetStatus;
 
 beforeEach(function () {
     $this->config = new LangfuseConfig(

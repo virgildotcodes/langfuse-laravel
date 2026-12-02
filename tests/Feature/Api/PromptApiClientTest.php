@@ -2,12 +2,12 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Api\PromptApiClient;
-use Axyr\Langfuse\Config\LangfuseConfig;
-use Axyr\Langfuse\Contracts\PromptInterface;
-use Axyr\Langfuse\Dto\CreatePromptBody;
-use Axyr\Langfuse\Dto\PromptListResponse;
 use Illuminate\Support\Facades\Http;
+use VirgilDotCodes\Langfuse\Api\PromptApiClient;
+use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
+use VirgilDotCodes\Langfuse\Contracts\PromptInterface;
+use VirgilDotCodes\Langfuse\Dto\CreatePromptBody;
+use VirgilDotCodes\Langfuse\Dto\PromptListResponse;
 
 beforeEach(function () {
     $this->config = new LangfuseConfig(

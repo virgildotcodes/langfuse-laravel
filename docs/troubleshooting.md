@@ -117,7 +117,7 @@ php artisan tinker
 
 **Force a manual flush:**
 ```php
-use Axyr\Langfuse\LangfuseFacade as Langfuse;
+use VirgilDotCodes\Langfuse\LangfuseFacade as Langfuse;
 
 // Ends everything still open, then flushes
 Langfuse::shutdown();
@@ -159,7 +159,7 @@ LANGFUSE_NEURON_AI_ENABLED=true
 If tests are failing due to Langfuse API calls, use the fake:
 
 ```php
-use Axyr\Langfuse\LangfuseFacade as Langfuse;
+use VirgilDotCodes\Langfuse\LangfuseFacade as Langfuse;
 
 Langfuse::fake();
 
@@ -175,8 +175,8 @@ If you're still experiencing issues:
 1. **Enable debug logging** - Set `LOG_LEVEL=debug` in `.env`
 2. **Check compatibility** - Verify PHP 8.2+, Laravel 12/13, and a Langfuse version from the table above
 3. **Review logs** - Check both Laravel and Langfuse logs
-4. **Create an issue** - [GitHub Issues](https://github.com/axyr/laravel-langfuse/issues) with:
-   - Package version (`composer show axyr/laravel-langfuse`)
+4. **Create an issue** - [GitHub Issues](https://github.com/virgildotcodes/langfuse-laravel/issues) with:
+   - Package version (`composer show virgildotcodes/langfuse-laravel`)
    - Langfuse version (cloud or self-hosted version)
    - Error messages from logs
    - Minimal reproduction steps

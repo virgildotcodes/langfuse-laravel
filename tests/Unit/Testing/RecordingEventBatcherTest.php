@@ -2,14 +2,14 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Dto\GenerationBody;
-use Axyr\Langfuse\Dto\ScoreBody;
-use Axyr\Langfuse\Dto\SpanBody;
-use Axyr\Langfuse\Dto\TraceBody;
-use Axyr\Langfuse\Enums\ObservationType;
-use Axyr\Langfuse\Testing\RecordingEventBatcher;
-use Axyr\Langfuse\Tracing\CompletedObservation;
-use Axyr\Langfuse\Tracing\TraceContext;
+use VirgilDotCodes\Langfuse\Dto\GenerationBody;
+use VirgilDotCodes\Langfuse\Dto\ScoreBody;
+use VirgilDotCodes\Langfuse\Dto\SpanBody;
+use VirgilDotCodes\Langfuse\Dto\TraceBody;
+use VirgilDotCodes\Langfuse\Enums\ObservationType;
+use VirgilDotCodes\Langfuse\Testing\RecordingEventBatcher;
+use VirgilDotCodes\Langfuse\Tracing\CompletedObservation;
+use VirgilDotCodes\Langfuse\Tracing\TraceContext;
 
 function recordedSpan(string $name = 'work'): CompletedObservation
 {

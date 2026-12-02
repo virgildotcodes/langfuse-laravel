@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Config;
+namespace VirgilDotCodes\Langfuse\Config;
 
 use InvalidArgumentException;
 

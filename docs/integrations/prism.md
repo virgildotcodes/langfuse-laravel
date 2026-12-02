@@ -2,7 +2,7 @@
 
 # Prism Integration
 
-> See the [example project](https://github.com/axyr/laravel-langfuse-prism-examples) for a working demo.
+> See the [example project](https://github.com/axyr/laravel-langfuse-prism-examples) for a working demo. It is an upstream axyr/laravel-langfuse example that uses the `Axyr\Langfuse` namespace; replace it with `VirgilDotCodes\Langfuse`.
 
 Auto-instrumentation for [Prism](https://github.com/prism-php/prism) LLM calls. No code changes required.
 

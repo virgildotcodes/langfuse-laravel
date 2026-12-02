@@ -2,7 +2,7 @@
 
 # Neuron AI Integration
 
-> See the [example project](https://github.com/axyr/laravel-langfuse-neuron-ai-examples) for a working demo.
+> See the [example project](https://github.com/axyr/laravel-langfuse-neuron-ai-examples) for a working demo. It is an upstream axyr/laravel-langfuse example that uses the `Axyr\Langfuse` namespace; replace it with `VirgilDotCodes\Langfuse`.
 
 Observer-based tracing for [Neuron AI](https://github.com/neuron-core/neuron-ai) agents.
 
@@ -17,7 +17,7 @@ LANGFUSE_NEURON_AI_ENABLED=true
 Register the observer on your agent:
 
 ```php
-use Axyr\Langfuse\NeuronAi\NeuronAiObserver;
+use VirgilDotCodes\Langfuse\NeuronAi\NeuronAiObserver;
 
 $agent = new MyAgent;
 $agent->observe(NeuronAiObserver::make());
@@ -28,7 +28,7 @@ Or register it in your agent's `setup()` method:
 
 ```php
 use NeuronAI\Agent\Agent;
-use Axyr\Langfuse\NeuronAi\NeuronAiObserver;
+use VirgilDotCodes\Langfuse\NeuronAi\NeuronAiObserver;
 
 class MyAgent extends Agent
 {

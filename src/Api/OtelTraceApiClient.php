@@ -2,15 +2,15 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Api;
+namespace VirgilDotCodes\Langfuse\Api;
 
-use Axyr\Langfuse\Config\LangfuseConfig;
-use Axyr\Langfuse\Contracts\OtelTraceApiClientInterface;
-use Axyr\Langfuse\Dto\OtelExportResult;
-use Axyr\Langfuse\Dto\Otlp\OtlpExportRequest;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
+use VirgilDotCodes\Langfuse\Contracts\OtelTraceApiClientInterface;
+use VirgilDotCodes\Langfuse\Dto\OtelExportResult;
+use VirgilDotCodes\Langfuse\Dto\Otlp\OtlpExportRequest;
 
 /**
  * Posts OTLP/JSON to `/api/public/otel/v1/traces`.

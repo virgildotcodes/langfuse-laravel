@@ -2,13 +2,13 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Contracts;
+namespace VirgilDotCodes\Langfuse\Contracts;
 
-use Axyr\Langfuse\Dto\IngestionBatch;
-use Axyr\Langfuse\Dto\IngestionResponse;
-use Axyr\Langfuse\Dto\ScoreListResponse;
-use Axyr\Langfuse\Dto\ScoreQuery;
-use Axyr\Langfuse\Dto\ScoreResponse;
+use VirgilDotCodes\Langfuse\Dto\IngestionBatch;
+use VirgilDotCodes\Langfuse\Dto\IngestionResponse;
+use VirgilDotCodes\Langfuse\Dto\ScoreListResponse;
+use VirgilDotCodes\Langfuse\Dto\ScoreQuery;
+use VirgilDotCodes\Langfuse\Dto\ScoreResponse;
 
 interface ScoreApiClientInterface
 {

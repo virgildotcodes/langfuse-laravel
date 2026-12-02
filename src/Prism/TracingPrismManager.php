@@ -2,15 +2,15 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Prism;
+namespace VirgilDotCodes\Langfuse\Prism;
 
-use Axyr\Langfuse\Contracts\LangfuseClientInterface;
-use Axyr\Langfuse\Prompt\CurrentPromptRegistry;
 use Closure;
 use Illuminate\Contracts\Foundation\Application;
 use Prism\Prism\Enums\Provider as ProviderEnum;
 use Prism\Prism\PrismManager;
 use Prism\Prism\Providers\Provider;
+use VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface;
+use VirgilDotCodes\Langfuse\Prompt\CurrentPromptRegistry;
 
 class TracingPrismManager extends PrismManager
 {

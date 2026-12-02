@@ -2,42 +2,42 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse;
+namespace VirgilDotCodes\Langfuse;
 
-use Axyr\Langfuse\Api\DatasetApiClient;
-use Axyr\Langfuse\Api\DatasetItemApiClient;
-use Axyr\Langfuse\Api\ExperimentApiClient;
-use Axyr\Langfuse\Api\IngestionApiClient;
-use Axyr\Langfuse\Api\MetricsApiClient;
-use Axyr\Langfuse\Api\ObservationApiClient;
-use Axyr\Langfuse\Api\OtelTraceApiClient;
-use Axyr\Langfuse\Api\PromptApiClient;
-use Axyr\Langfuse\Api\ScoreApiClient;
-use Axyr\Langfuse\Batch\EventBatcher;
-use Axyr\Langfuse\Batch\NullEventBatcher;
-use Axyr\Langfuse\Batch\QueuedEventBatcher;
-use Axyr\Langfuse\Cache\PromptCache;
-use Axyr\Langfuse\Config\LangfuseConfig;
-use Axyr\Langfuse\Contracts\DatasetApiClientInterface;
-use Axyr\Langfuse\Contracts\DatasetItemApiClientInterface;
-use Axyr\Langfuse\Contracts\EventBatcherInterface;
-use Axyr\Langfuse\Contracts\ExperimentApiClientInterface;
-use Axyr\Langfuse\Contracts\IngestionApiClientInterface;
-use Axyr\Langfuse\Contracts\LangfuseClientInterface;
-use Axyr\Langfuse\Contracts\MetricsApiClientInterface;
-use Axyr\Langfuse\Contracts\ObservationApiClientInterface;
-use Axyr\Langfuse\Contracts\OtelTraceApiClientInterface;
-use Axyr\Langfuse\Contracts\PromptApiClientInterface;
-use Axyr\Langfuse\Contracts\PromptCacheInterface;
-use Axyr\Langfuse\Contracts\ScoreApiClientInterface;
-use Axyr\Langfuse\Contracts\TraceContextResolverInterface;
-use Axyr\Langfuse\Objects\OpenObservationRegistry;
-use Axyr\Langfuse\Prompt\CurrentPromptRegistry;
-use Axyr\Langfuse\Prompt\PromptManager;
-use Axyr\Langfuse\Tracing\AuthTraceContextResolver;
 use Illuminate\Contracts\Config\Repository;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
+use VirgilDotCodes\Langfuse\Api\DatasetApiClient;
+use VirgilDotCodes\Langfuse\Api\DatasetItemApiClient;
+use VirgilDotCodes\Langfuse\Api\ExperimentApiClient;
+use VirgilDotCodes\Langfuse\Api\IngestionApiClient;
+use VirgilDotCodes\Langfuse\Api\MetricsApiClient;
+use VirgilDotCodes\Langfuse\Api\ObservationApiClient;
+use VirgilDotCodes\Langfuse\Api\OtelTraceApiClient;
+use VirgilDotCodes\Langfuse\Api\PromptApiClient;
+use VirgilDotCodes\Langfuse\Api\ScoreApiClient;
+use VirgilDotCodes\Langfuse\Batch\EventBatcher;
+use VirgilDotCodes\Langfuse\Batch\NullEventBatcher;
+use VirgilDotCodes\Langfuse\Batch\QueuedEventBatcher;
+use VirgilDotCodes\Langfuse\Cache\PromptCache;
+use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
+use VirgilDotCodes\Langfuse\Contracts\DatasetApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\DatasetItemApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\EventBatcherInterface;
+use VirgilDotCodes\Langfuse\Contracts\ExperimentApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\IngestionApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\MetricsApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\ObservationApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\OtelTraceApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\PromptApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\PromptCacheInterface;
+use VirgilDotCodes\Langfuse\Contracts\ScoreApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\TraceContextResolverInterface;
+use VirgilDotCodes\Langfuse\Objects\OpenObservationRegistry;
+use VirgilDotCodes\Langfuse\Prompt\CurrentPromptRegistry;
+use VirgilDotCodes\Langfuse\Prompt\PromptManager;
+use VirgilDotCodes\Langfuse\Tracing\AuthTraceContextResolver;
 
 class LangfuseServiceProvider extends ServiceProvider
 {

@@ -2,8 +2,8 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Prism\TracingPrismManager;
 use Prism\Prism\PrismManager;
+use VirgilDotCodes\Langfuse\Prism\TracingPrismManager;
 
 it('does not wrap PrismManager when disabled', function () {
     config(['langfuse.prism_enabled' => false]);
@@ -17,13 +17,13 @@ it('wraps PrismManager when enabled', function () {
     config(['langfuse.prism_enabled' => true]);
 
     // Re-bootstrap with prism enabled
-    $this->app->forgetInstance(\Axyr\Langfuse\Config\LangfuseConfig::class);
-    $this->app->forgetInstance(\Axyr\Langfuse\Contracts\LangfuseClientInterface::class);
-    $this->app->forgetInstance(\Axyr\Langfuse\Contracts\EventBatcherInterface::class);
-    $this->app->forgetInstance(\Axyr\Langfuse\Prompt\PromptManager::class);
+    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Config\LangfuseConfig::class);
+    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface::class);
+    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\EventBatcherInterface::class);
+    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Prompt\PromptManager::class);
 
     // Manually call the prism integration registration
-    $provider = new \Axyr\Langfuse\LangfuseServiceProvider($this->app);
+    $provider = new \VirgilDotCodes\Langfuse\LangfuseServiceProvider($this->app);
     $provider->register();
     $provider->boot();
 
@@ -39,13 +39,13 @@ it('wraps PrismManager when Laravel AI is enabled', function () {
     ]);
 
     // Re-bootstrap with Laravel AI enabled
-    $this->app->forgetInstance(\Axyr\Langfuse\Config\LangfuseConfig::class);
-    $this->app->forgetInstance(\Axyr\Langfuse\Contracts\LangfuseClientInterface::class);
-    $this->app->forgetInstance(\Axyr\Langfuse\Contracts\EventBatcherInterface::class);
-    $this->app->forgetInstance(\Axyr\Langfuse\Prompt\PromptManager::class);
+    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Config\LangfuseConfig::class);
+    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface::class);
+    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\EventBatcherInterface::class);
+    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Prompt\PromptManager::class);
 
     // Manually call the prism integration registration
-    $provider = new \Axyr\Langfuse\LangfuseServiceProvider($this->app);
+    $provider = new \VirgilDotCodes\Langfuse\LangfuseServiceProvider($this->app);
     $provider->register();
     $provider->boot();
 

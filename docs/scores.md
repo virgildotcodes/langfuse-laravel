@@ -9,8 +9,8 @@ Scores are the one thing that still travels over `POST /api/public/ingestion`; v
 ## Scoring a trace
 
 ```php
-use Axyr\Langfuse\Dto\ScoreBody;
-use Axyr\Langfuse\Enums\ScoreDataType;
+use VirgilDotCodes\Langfuse\Dto\ScoreBody;
+use VirgilDotCodes\Langfuse\Enums\ScoreDataType;
 
 $trace->score(new ScoreBody(
     name: 'user-satisfaction',

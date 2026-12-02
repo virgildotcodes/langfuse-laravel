@@ -2,12 +2,12 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Contracts\LangfuseClientInterface;
-use Axyr\Langfuse\Prism\TracingPrismManager;
-use Axyr\Langfuse\Prism\TracingProvider;
 use Illuminate\Contracts\Foundation\Application;
 use Prism\Prism\PrismManager;
 use Prism\Prism\Providers\Provider;
+use VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface;
+use VirgilDotCodes\Langfuse\Prism\TracingPrismManager;
+use VirgilDotCodes\Langfuse\Prism\TracingProvider;
 
 it('wraps resolved provider with TracingProvider', function () {
     $innerProvider = Mockery::mock(Provider::class);

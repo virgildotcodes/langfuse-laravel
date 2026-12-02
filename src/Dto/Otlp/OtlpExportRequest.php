@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Dto\Otlp;
+namespace VirgilDotCodes\Langfuse\Dto\Otlp;
 
-use Axyr\Langfuse\Contracts\SerializableInterface;
+use VirgilDotCodes\Langfuse\Contracts\SerializableInterface;
 
 /**
  * An OTLP `ExportTraceServiceRequest`: the body posted to

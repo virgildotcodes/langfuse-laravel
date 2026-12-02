@@ -2,15 +2,15 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Api\IngestionApiClient;
-use Axyr\Langfuse\Config\LangfuseConfig;
-use Axyr\Langfuse\Dto\IngestionBatch;
-use Axyr\Langfuse\Dto\IngestionEvent;
-use Axyr\Langfuse\Dto\IngestionResponse;
-use Axyr\Langfuse\Dto\ScoreBody;
-use Axyr\Langfuse\Enums\EventType;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use VirgilDotCodes\Langfuse\Api\IngestionApiClient;
+use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
+use VirgilDotCodes\Langfuse\Dto\IngestionBatch;
+use VirgilDotCodes\Langfuse\Dto\IngestionEvent;
+use VirgilDotCodes\Langfuse\Dto\IngestionResponse;
+use VirgilDotCodes\Langfuse\Dto\ScoreBody;
+use VirgilDotCodes\Langfuse\Enums\EventType;
 
 beforeEach(function () {
     $this->config = new LangfuseConfig(
@@ -151,7 +151,7 @@ it('sends raw payload via sendRaw', function () {
 
     $payload = [
         'batch' => [['id' => 'evt-1', 'type' => 'score-create', 'timestamp' => '2024-01-01T00:00:00Z', 'body' => ['id' => 'score-1']]],
-        'metadata' => (object) ['sdk_name' => 'langfuse-php'],
+        'metadata' => (object) ['sdk_name' => 'langfuse-laravel'],
     ];
 
     $response = $this->client->sendRaw($payload);

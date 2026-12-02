@@ -2,11 +2,11 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Contracts;
+namespace VirgilDotCodes\Langfuse\Contracts;
 
-use Axyr\Langfuse\Dto\ObservationListResponse;
-use Axyr\Langfuse\Dto\ObservationQuery;
-use Axyr\Langfuse\Dto\ObservationResponse;
+use VirgilDotCodes\Langfuse\Dto\ObservationListResponse;
+use VirgilDotCodes\Langfuse\Dto\ObservationQuery;
+use VirgilDotCodes\Langfuse\Dto\ObservationResponse;
 
 interface ObservationApiClientInterface
 {

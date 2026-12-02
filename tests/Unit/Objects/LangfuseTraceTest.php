@@ -2,20 +2,20 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Dto\EventBody;
-use Axyr\Langfuse\Dto\GenerationBody;
-use Axyr\Langfuse\Dto\IdGenerator;
-use Axyr\Langfuse\Dto\ScoreBody;
-use Axyr\Langfuse\Dto\SpanBody;
-use Axyr\Langfuse\Dto\TraceBody;
-use Axyr\Langfuse\Enums\ObservationType;
-use Axyr\Langfuse\Objects\LangfuseGeneration;
-use Axyr\Langfuse\Objects\LangfuseSpan;
-use Axyr\Langfuse\Objects\LangfuseTrace;
-use Axyr\Langfuse\Objects\OpenObservationRegistry;
-use Axyr\Langfuse\Testing\RecordingEventBatcher;
-use Axyr\Langfuse\Tracing\CompletedObservation;
 use Illuminate\Support\Facades\Log;
+use VirgilDotCodes\Langfuse\Dto\EventBody;
+use VirgilDotCodes\Langfuse\Dto\GenerationBody;
+use VirgilDotCodes\Langfuse\Dto\IdGenerator;
+use VirgilDotCodes\Langfuse\Dto\ScoreBody;
+use VirgilDotCodes\Langfuse\Dto\SpanBody;
+use VirgilDotCodes\Langfuse\Dto\TraceBody;
+use VirgilDotCodes\Langfuse\Enums\ObservationType;
+use VirgilDotCodes\Langfuse\Objects\LangfuseGeneration;
+use VirgilDotCodes\Langfuse\Objects\LangfuseSpan;
+use VirgilDotCodes\Langfuse\Objects\LangfuseTrace;
+use VirgilDotCodes\Langfuse\Objects\OpenObservationRegistry;
+use VirgilDotCodes\Langfuse\Testing\RecordingEventBatcher;
+use VirgilDotCodes\Langfuse\Tracing\CompletedObservation;
 
 function traceOn(RecordingEventBatcher $batcher, ?TraceBody $body = null, ?OpenObservationRegistry $registry = null): LangfuseTrace
 {

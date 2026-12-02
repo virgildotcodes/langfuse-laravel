@@ -7,7 +7,7 @@ The `LangfuseMiddleware` auto-creates a trace for each HTTP request. All observa
 ## Setup
 
 ```php
-use Axyr\Langfuse\Http\Middleware\LangfuseMiddleware;
+use VirgilDotCodes\Langfuse\Http\Middleware\LangfuseMiddleware;
 
 Route::middleware(LangfuseMiddleware::class)->group(function () {
     Route::post('/chat', ChatController::class);

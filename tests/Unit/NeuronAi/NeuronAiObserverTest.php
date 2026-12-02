@@ -2,15 +2,6 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Config\LangfuseConfig;
-use Axyr\Langfuse\Dto\TextPrompt;
-use Axyr\Langfuse\NeuronAi\NeuronAiObserver;
-use Axyr\Langfuse\Objects\LangfuseGeneration;
-use Axyr\Langfuse\Objects\LangfuseSpan;
-use Axyr\Langfuse\Objects\LangfuseTrace;
-use Axyr\Langfuse\Objects\NullLangfuseTrace;
-use Axyr\Langfuse\Prompt\CurrentPromptRegistry;
-use Axyr\Langfuse\Testing\LangfuseFake;
 use NeuronAI\Chat\Messages\Message;
 use NeuronAI\Chat\Messages\Usage;
 use NeuronAI\Observability\Events\AgentError;
@@ -24,6 +15,15 @@ use NeuronAI\Observability\Events\WorkflowEnd;
 use NeuronAI\Observability\Events\WorkflowStart;
 use NeuronAI\Tools\ToolInterface;
 use NeuronAI\Workflow\WorkflowState;
+use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
+use VirgilDotCodes\Langfuse\Dto\TextPrompt;
+use VirgilDotCodes\Langfuse\NeuronAi\NeuronAiObserver;
+use VirgilDotCodes\Langfuse\Objects\LangfuseGeneration;
+use VirgilDotCodes\Langfuse\Objects\LangfuseSpan;
+use VirgilDotCodes\Langfuse\Objects\LangfuseTrace;
+use VirgilDotCodes\Langfuse\Objects\NullLangfuseTrace;
+use VirgilDotCodes\Langfuse\Prompt\CurrentPromptRegistry;
+use VirgilDotCodes\Langfuse\Testing\LangfuseFake;
 
 function makeNeuronLangfuseClient(): LangfuseFake
 {
@@ -269,7 +269,7 @@ it('leaves an adopted trace open for its owner', function () {
     $fake = makeNeuronLangfuseClient();
     $agent = makeTestNeuronAgent();
 
-    $trace = $fake->trace(new \Axyr\Langfuse\Dto\TraceBody(name: 'workflow'));
+    $trace = $fake->trace(new \VirgilDotCodes\Langfuse\Dto\TraceBody(name: 'workflow'));
     $fake->setCurrentTrace($trace);
 
     $observer = new NeuronAiObserver($fake);

@@ -2,7 +2,7 @@
 
 # Laravel AI Integration
 
-> See the [example project](https://github.com/axyr/laravel-langfuse-ai-examples) for a working demo.
+> See the [example project](https://github.com/axyr/laravel-langfuse-ai-examples) for a working demo. It is an upstream axyr/laravel-langfuse example that uses the `Axyr\Langfuse` namespace; replace it with `VirgilDotCodes\Langfuse`.
 
 Auto-instrumentation for the official [Laravel AI SDK](https://laravel.com/docs/ai-sdk). No code changes required.
 
@@ -59,8 +59,8 @@ If a trace is already current, agent generations nest under it and multiple agen
 Set a custom trace before the agent call. Laravel AI generations will nest under it:
 
 ```php
-use Axyr\Langfuse\LangfuseFacade as Langfuse;
-use Axyr\Langfuse\Dto\TraceBody;
+use VirgilDotCodes\Langfuse\LangfuseFacade as Langfuse;
+use VirgilDotCodes\Langfuse\Dto\TraceBody;
 
 $trace = Langfuse::trace(new TraceBody(
     name: 'my-custom-workflow',

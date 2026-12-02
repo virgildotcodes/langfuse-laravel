@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Dto;
+namespace VirgilDotCodes\Langfuse\Dto;
 
-use Axyr\Langfuse\Contracts\SerializableInterface;
+use VirgilDotCodes\Langfuse\Contracts\SerializableInterface;
 
 /**
  * Token and cost counts for a generation. v4 has no usage `unit`, and accepts

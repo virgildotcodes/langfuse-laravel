@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Dto\DatasetListResponse;
-use Axyr\Langfuse\Dto\DatasetResponse;
-use Axyr\Langfuse\Dto\PromptListMeta;
 use Tests\Fixtures\DatasetFixtures;
+use VirgilDotCodes\Langfuse\Dto\DatasetListResponse;
+use VirgilDotCodes\Langfuse\Dto\DatasetResponse;
+use VirgilDotCodes\Langfuse\Dto\PromptListMeta;
 
 it('creates a list response from array', function () {
     $response = DatasetListResponse::fromArray(DatasetFixtures::datasetList());

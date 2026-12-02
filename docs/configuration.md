@@ -50,7 +50,7 @@ Both are on by default and can be switched off with `LANGFUSE_USER_TRACING=false
 To change where the defaults come from, bind your own `TraceContextResolverInterface`:
 
 ```php
-use Axyr\Langfuse\Contracts\TraceContextResolverInterface;
+use VirgilDotCodes\Langfuse\Contracts\TraceContextResolverInterface;
 
 $this->app->singleton(TraceContextResolverInterface::class, fn() => new class () implements TraceContextResolverInterface {
     public function resolveUserId(): ?string

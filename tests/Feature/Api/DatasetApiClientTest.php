@@ -2,13 +2,13 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Api\DatasetApiClient;
-use Axyr\Langfuse\Config\LangfuseConfig;
-use Axyr\Langfuse\Dto\CreateDatasetBody;
-use Axyr\Langfuse\Dto\DatasetListResponse;
-use Axyr\Langfuse\Dto\DatasetResponse;
 use Illuminate\Support\Facades\Http;
 use Tests\Fixtures\DatasetFixtures;
+use VirgilDotCodes\Langfuse\Api\DatasetApiClient;
+use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
+use VirgilDotCodes\Langfuse\Dto\CreateDatasetBody;
+use VirgilDotCodes\Langfuse\Dto\DatasetListResponse;
+use VirgilDotCodes\Langfuse\Dto\DatasetResponse;
 
 beforeEach(function () {
     $this->config = new LangfuseConfig(

@@ -2,8 +2,8 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Otlp\AttributeEncoder;
 use Illuminate\Support\Facades\Log;
+use VirgilDotCodes\Langfuse\Otlp\AttributeEncoder;
 
 beforeEach(function () {
     $this->encoder = new AttributeEncoder();

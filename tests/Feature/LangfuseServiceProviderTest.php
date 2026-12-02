@@ -2,26 +2,26 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Batch\NullEventBatcher;
-use Axyr\Langfuse\Batch\QueuedEventBatcher;
-use Axyr\Langfuse\Config\LangfuseConfig;
-use Axyr\Langfuse\Contracts\EventBatcherInterface;
-use Axyr\Langfuse\Contracts\ExperimentApiClientInterface;
-use Axyr\Langfuse\Contracts\IngestionApiClientInterface;
-use Axyr\Langfuse\Contracts\LangfuseClientInterface;
-use Axyr\Langfuse\Contracts\MetricsApiClientInterface;
-use Axyr\Langfuse\Contracts\ObservationApiClientInterface;
-use Axyr\Langfuse\Contracts\OtelTraceApiClientInterface;
-use Axyr\Langfuse\Contracts\PromptApiClientInterface;
-use Axyr\Langfuse\Contracts\PromptCacheInterface;
-use Axyr\Langfuse\Contracts\ScoreApiClientInterface;
-use Axyr\Langfuse\Dto\SpanBody;
-use Axyr\Langfuse\Dto\TraceBody;
-use Axyr\Langfuse\LangfuseClient;
-use Axyr\Langfuse\LangfuseServiceProvider;
-use Axyr\Langfuse\Objects\OpenObservationRegistry;
-use Axyr\Langfuse\Prompt\CurrentPromptRegistry;
-use Axyr\Langfuse\Prompt\PromptManager;
+use VirgilDotCodes\Langfuse\Batch\NullEventBatcher;
+use VirgilDotCodes\Langfuse\Batch\QueuedEventBatcher;
+use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
+use VirgilDotCodes\Langfuse\Contracts\EventBatcherInterface;
+use VirgilDotCodes\Langfuse\Contracts\ExperimentApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\IngestionApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\MetricsApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\ObservationApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\OtelTraceApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\PromptApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\PromptCacheInterface;
+use VirgilDotCodes\Langfuse\Contracts\ScoreApiClientInterface;
+use VirgilDotCodes\Langfuse\Dto\SpanBody;
+use VirgilDotCodes\Langfuse\Dto\TraceBody;
+use VirgilDotCodes\Langfuse\LangfuseClient;
+use VirgilDotCodes\Langfuse\LangfuseServiceProvider;
+use VirgilDotCodes\Langfuse\Objects\OpenObservationRegistry;
+use VirgilDotCodes\Langfuse\Prompt\CurrentPromptRegistry;
+use VirgilDotCodes\Langfuse\Prompt\PromptManager;
 
 it('registers the service provider', function () {
     expect($this->app->getProviders(LangfuseServiceProvider::class))->not->toBeEmpty();
@@ -159,7 +159,7 @@ it('binds the observation registry as scoped', function () {
 });
 
 it('no longer binds the removed dataset run client', function () {
-    expect(interface_exists('Axyr\\Langfuse\\Contracts\\DatasetRunApiClientInterface'))->toBeFalse();
+    expect(interface_exists('VirgilDotCodes\\Langfuse\\Contracts\\DatasetRunApiClientInterface'))->toBeFalse();
 });
 
 it('ends the open observations and flushes when the application terminates', function () {
@@ -172,7 +172,7 @@ it('ends the open observations and flushes when the application terminates', fun
     $this->app->forgetInstance(LangfuseConfig::class);
     $this->app->forgetScopedInstances();
 
-    $batcher = new \Axyr\Langfuse\Testing\RecordingEventBatcher();
+    $batcher = new \VirgilDotCodes\Langfuse\Testing\RecordingEventBatcher();
     $this->app->instance(EventBatcherInterface::class, $batcher);
 
     /** @var LangfuseClientInterface $langfuse */

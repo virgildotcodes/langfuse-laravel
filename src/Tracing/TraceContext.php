@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Tracing;
+namespace VirgilDotCodes\Langfuse\Tracing;
 
-use Axyr\Langfuse\Dto\IdGenerator;
-use Axyr\Langfuse\Dto\TraceBody;
+use VirgilDotCodes\Langfuse\Dto\IdGenerator;
+use VirgilDotCodes\Langfuse\Dto\TraceBody;
 
 /**
  * The live, mutable state of one trace, shared by its root observation and every

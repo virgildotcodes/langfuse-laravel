@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Dto\CreateDatasetBody;
+use VirgilDotCodes\Langfuse\Dto\CreateDatasetBody;
 
 it('serialises only the name when no optionals are set', function () {
     $body = new CreateDatasetBody(name: 'qa-eval');

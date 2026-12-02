@@ -2,14 +2,14 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Contracts\LangfuseClientInterface;
-use Axyr\Langfuse\Dto\IdGenerator;
-use Axyr\Langfuse\Dto\ScoreBody;
-use Axyr\Langfuse\Dto\TraceBody;
-use Axyr\Langfuse\LangfuseClient;
-use Axyr\Langfuse\LangfuseFacade;
-use Axyr\Langfuse\Objects\LangfuseTrace;
 use Illuminate\Support\Facades\Http;
+use VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface;
+use VirgilDotCodes\Langfuse\Dto\IdGenerator;
+use VirgilDotCodes\Langfuse\Dto\ScoreBody;
+use VirgilDotCodes\Langfuse\Dto\TraceBody;
+use VirgilDotCodes\Langfuse\LangfuseClient;
+use VirgilDotCodes\Langfuse\LangfuseFacade;
+use VirgilDotCodes\Langfuse\Objects\LangfuseTrace;
 
 it('resolves to LangfuseClientInterface', function () {
     $resolved = LangfuseFacade::getFacadeRoot();

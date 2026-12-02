@@ -2,13 +2,13 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Dto\GenerationBody;
-use Axyr\Langfuse\Dto\ScoreBody;
-use Axyr\Langfuse\Dto\TextPrompt;
-use Axyr\Langfuse\Dto\TraceBody;
-use Axyr\Langfuse\LangfuseFacade;
-use Axyr\Langfuse\Prompt\CurrentPromptRegistry;
-use Axyr\Langfuse\Testing\LangfuseFake;
+use VirgilDotCodes\Langfuse\Dto\GenerationBody;
+use VirgilDotCodes\Langfuse\Dto\ScoreBody;
+use VirgilDotCodes\Langfuse\Dto\TextPrompt;
+use VirgilDotCodes\Langfuse\Dto\TraceBody;
+use VirgilDotCodes\Langfuse\LangfuseFacade;
+use VirgilDotCodes\Langfuse\Prompt\CurrentPromptRegistry;
+use VirgilDotCodes\Langfuse\Testing\LangfuseFake;
 
 it('swaps facade with fake', function () {
     $fake = LangfuseFacade::fake();

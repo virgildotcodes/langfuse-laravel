@@ -2,13 +2,13 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Api\ObservationApiClient;
-use Axyr\Langfuse\Config\LangfuseConfig;
-use Axyr\Langfuse\Dto\ObservationListResponse;
-use Axyr\Langfuse\Dto\ObservationQuery;
-use Axyr\Langfuse\Dto\ObservationResponse;
 use Illuminate\Support\Facades\Http;
 use Tests\Fixtures\ObservationFixtures;
+use VirgilDotCodes\Langfuse\Api\ObservationApiClient;
+use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
+use VirgilDotCodes\Langfuse\Dto\ObservationListResponse;
+use VirgilDotCodes\Langfuse\Dto\ObservationQuery;
+use VirgilDotCodes\Langfuse\Dto\ObservationResponse;
 
 beforeEach(function () {
     $this->config = new LangfuseConfig(

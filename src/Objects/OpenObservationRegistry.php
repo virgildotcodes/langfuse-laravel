@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Objects;
+namespace VirgilDotCodes\Langfuse\Objects;
 
-use Axyr\Langfuse\Contracts\EndsOnShutdownInterface;
+use VirgilDotCodes\Langfuse\Contracts\EndsOnShutdownInterface;
 
 /**
  * Tracks the observations built during one request or job. Nothing reaches

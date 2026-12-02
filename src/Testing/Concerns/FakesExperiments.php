@@ -2,17 +2,17 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Testing\Concerns;
+namespace VirgilDotCodes\Langfuse\Testing\Concerns;
 
-use Axyr\Langfuse\Dto\CursorMeta;
-use Axyr\Langfuse\Dto\ExperimentItemListResponse;
-use Axyr\Langfuse\Dto\ExperimentItemQuery;
-use Axyr\Langfuse\Dto\ExperimentItemResponse;
-use Axyr\Langfuse\Dto\ExperimentListResponse;
-use Axyr\Langfuse\Dto\ExperimentQuery;
-use Axyr\Langfuse\Dto\ExperimentResponse;
-use Axyr\Langfuse\Objects\LangfuseTrace;
 use PHPUnit\Framework\Assert;
+use VirgilDotCodes\Langfuse\Dto\CursorMeta;
+use VirgilDotCodes\Langfuse\Dto\ExperimentItemListResponse;
+use VirgilDotCodes\Langfuse\Dto\ExperimentItemQuery;
+use VirgilDotCodes\Langfuse\Dto\ExperimentItemResponse;
+use VirgilDotCodes\Langfuse\Dto\ExperimentListResponse;
+use VirgilDotCodes\Langfuse\Dto\ExperimentQuery;
+use VirgilDotCodes\Langfuse\Dto\ExperimentResponse;
+use VirgilDotCodes\Langfuse\Objects\LangfuseTrace;
 
 /**
  * Experiments replace dataset runs. Writing an experiment item is tracing, so

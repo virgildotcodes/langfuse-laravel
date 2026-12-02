@@ -2,11 +2,11 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Tracing;
+namespace VirgilDotCodes\Langfuse\Tracing;
 
-use Axyr\Langfuse\Contracts\TraceContextResolverInterface;
 use Illuminate\Contracts\Auth\Factory as AuthFactory;
 use Illuminate\Contracts\Container\Container;
+use VirgilDotCodes\Langfuse\Contracts\TraceContextResolverInterface;
 
 /**
  * Default resolver: the userId is the user already authenticated on the default

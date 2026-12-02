@@ -2,11 +2,11 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Dto\DatasetItemListResponse;
-use Axyr\Langfuse\Dto\DatasetItemResponse;
-use Axyr\Langfuse\Dto\PromptListMeta;
-use Axyr\Langfuse\Enums\DatasetStatus;
 use Tests\Fixtures\DatasetItemFixtures;
+use VirgilDotCodes\Langfuse\Dto\DatasetItemListResponse;
+use VirgilDotCodes\Langfuse\Dto\DatasetItemResponse;
+use VirgilDotCodes\Langfuse\Dto\PromptListMeta;
+use VirgilDotCodes\Langfuse\Enums\DatasetStatus;
 
 it('creates a list response from array', function () {
     $response = DatasetItemListResponse::fromArray(DatasetItemFixtures::datasetItemList());

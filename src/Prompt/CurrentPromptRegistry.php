@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Prompt;
+namespace VirgilDotCodes\Langfuse\Prompt;
 
-use Axyr\Langfuse\Contracts\PromptInterface;
+use VirgilDotCodes\Langfuse\Contracts\PromptInterface;
 
 /**
  * Holds the most recently resolved managed prompt so auto-instrumentation can

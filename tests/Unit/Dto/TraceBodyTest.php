@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Dto\ExperimentContext;
-use Axyr\Langfuse\Dto\ExperimentItemContext;
-use Axyr\Langfuse\Dto\IdGenerator;
-use Axyr\Langfuse\Dto\TraceBody;
+use VirgilDotCodes\Langfuse\Dto\ExperimentContext;
+use VirgilDotCodes\Langfuse\Dto\ExperimentItemContext;
+use VirgilDotCodes\Langfuse\Dto\IdGenerator;
+use VirgilDotCodes\Langfuse\Dto\TraceBody;
 
 it('auto-generates a 32 hex trace id when not provided', function () {
     $trace = new TraceBody();
@@ -112,7 +112,7 @@ it('includes environment in serialization', function () {
 });
 
 it('implements SerializableInterface', function () {
-    expect(new TraceBody())->toBeInstanceOf(\Axyr\Langfuse\Contracts\SerializableInterface::class);
+    expect(new TraceBody())->toBeInstanceOf(\VirgilDotCodes\Langfuse\Contracts\SerializableInterface::class);
 });
 
 it('stamps an environment only when none is set', function () {

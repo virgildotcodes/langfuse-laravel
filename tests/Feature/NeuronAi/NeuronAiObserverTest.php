@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\NeuronAi\NeuronAiObserver;
+use VirgilDotCodes\Langfuse\NeuronAi\NeuronAiObserver;
 
 it('does not register observer when disabled', function () {
     config(['langfuse.neuron_ai_enabled' => false]);
@@ -14,12 +14,12 @@ it('registers observer when enabled', function () {
     config(['langfuse.neuron_ai_enabled' => true]);
 
     // Re-bootstrap with neuron_ai enabled
-    $this->app->forgetInstance(\Axyr\Langfuse\Config\LangfuseConfig::class);
-    $this->app->forgetInstance(\Axyr\Langfuse\Contracts\LangfuseClientInterface::class);
-    $this->app->forgetInstance(\Axyr\Langfuse\Contracts\EventBatcherInterface::class);
-    $this->app->forgetInstance(\Axyr\Langfuse\Prompt\PromptManager::class);
+    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Config\LangfuseConfig::class);
+    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface::class);
+    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\EventBatcherInterface::class);
+    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Prompt\PromptManager::class);
 
-    $provider = new \Axyr\Langfuse\LangfuseServiceProvider($this->app);
+    $provider = new \VirgilDotCodes\Langfuse\LangfuseServiceProvider($this->app);
     $provider->register();
     $provider->boot();
 
@@ -34,17 +34,17 @@ it('produces correct ingestion events for full workflow', function () {
     ]);
 
     // Re-bootstrap
-    $this->app->forgetInstance(\Axyr\Langfuse\Config\LangfuseConfig::class);
-    $this->app->forgetInstance(\Axyr\Langfuse\Contracts\LangfuseClientInterface::class);
-    $this->app->forgetInstance(\Axyr\Langfuse\Contracts\EventBatcherInterface::class);
-    $this->app->forgetInstance(\Axyr\Langfuse\Prompt\PromptManager::class);
+    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Config\LangfuseConfig::class);
+    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface::class);
+    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\EventBatcherInterface::class);
+    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Prompt\PromptManager::class);
 
-    $provider = new \Axyr\Langfuse\LangfuseServiceProvider($this->app);
+    $provider = new \VirgilDotCodes\Langfuse\LangfuseServiceProvider($this->app);
     $provider->register();
 
     // Bind recording batcher AFTER register() so it overrides the scoped binding
-    $batcher = new \Axyr\Langfuse\Testing\RecordingEventBatcher();
-    $this->app->instance(\Axyr\Langfuse\Contracts\EventBatcherInterface::class, $batcher);
+    $batcher = new \VirgilDotCodes\Langfuse\Testing\RecordingEventBatcher();
+    $this->app->instance(\VirgilDotCodes\Langfuse\Contracts\EventBatcherInterface::class, $batcher);
 
     $provider->boot();
 
@@ -73,14 +73,14 @@ it('produces correct ingestion events for full workflow', function () {
     ));
 
     $names = array_map(
-        fn(\Axyr\Langfuse\Tracing\CompletedObservation $o): string => $o->name(),
+        fn(\VirgilDotCodes\Langfuse\Tracing\CompletedObservation $o): string => $o->name(),
         $batcher->observations(),
     );
 
     expect($names)->toHaveCount(2)
         ->and($names[0])->toBe('inference')
         ->and($names[1])->toStartWith('neuron-ai-')
-        ->and($batcher->observationsOfType(\Axyr\Langfuse\Enums\ObservationType::Generation))->toHaveCount(1);
+        ->and($batcher->observationsOfType(\VirgilDotCodes\Langfuse\Enums\ObservationType::Generation))->toHaveCount(1);
 });
 
 it('produces correct ingestion events for tool workflow', function () {
@@ -91,16 +91,16 @@ it('produces correct ingestion events for tool workflow', function () {
     ]);
 
     // Re-bootstrap
-    $this->app->forgetInstance(\Axyr\Langfuse\Config\LangfuseConfig::class);
-    $this->app->forgetInstance(\Axyr\Langfuse\Contracts\LangfuseClientInterface::class);
-    $this->app->forgetInstance(\Axyr\Langfuse\Contracts\EventBatcherInterface::class);
-    $this->app->forgetInstance(\Axyr\Langfuse\Prompt\PromptManager::class);
+    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Config\LangfuseConfig::class);
+    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface::class);
+    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\EventBatcherInterface::class);
+    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Prompt\PromptManager::class);
 
-    $provider = new \Axyr\Langfuse\LangfuseServiceProvider($this->app);
+    $provider = new \VirgilDotCodes\Langfuse\LangfuseServiceProvider($this->app);
     $provider->register();
 
-    $batcher = new \Axyr\Langfuse\Testing\RecordingEventBatcher();
-    $this->app->instance(\Axyr\Langfuse\Contracts\EventBatcherInterface::class, $batcher);
+    $batcher = new \VirgilDotCodes\Langfuse\Testing\RecordingEventBatcher();
+    $this->app->instance(\VirgilDotCodes\Langfuse\Contracts\EventBatcherInterface::class, $batcher);
 
     $provider->boot();
 
@@ -135,7 +135,7 @@ it('produces correct ingestion events for tool workflow', function () {
     $observer->onEvent('tool-calling', $agent, new \NeuronAI\Observability\Events\ToolCalling($tool));
     $observer->onEvent('tool-called', $agent, new \NeuronAI\Observability\Events\ToolCalled($tool));
 
-    $spans = $batcher->observationsOfType(\Axyr\Langfuse\Enums\ObservationType::Tool);
+    $spans = $batcher->observationsOfType(\VirgilDotCodes\Langfuse\Enums\ObservationType::Tool);
 
     expect($spans)->toHaveCount(1)
         ->and($spans[0]->name())->toBe('tool-search')

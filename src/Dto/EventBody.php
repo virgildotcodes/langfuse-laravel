@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Dto;
+namespace VirgilDotCodes\Langfuse\Dto;
 
-use Axyr\Langfuse\Contracts\SerializableInterface;
-use Axyr\Langfuse\Enums\ObservationLevel;
+use VirgilDotCodes\Langfuse\Contracts\SerializableInterface;
+use VirgilDotCodes\Langfuse\Enums\ObservationLevel;
 
 /**
  * An event is complete the moment it is created, so it is exported straight

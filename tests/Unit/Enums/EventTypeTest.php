@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Enums\EventType;
+use VirgilDotCodes\Langfuse\Enums\EventType;
 
 it('only carries the score-create event, the one type v4 still ingests', function () {
     expect(EventType::cases())->toBe([EventType::ScoreCreate]);

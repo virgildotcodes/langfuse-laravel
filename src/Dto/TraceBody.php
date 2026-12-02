@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Dto;
+namespace VirgilDotCodes\Langfuse\Dto;
 
-use Axyr\Langfuse\Contracts\SerializableInterface;
+use VirgilDotCodes\Langfuse\Contracts\SerializableInterface;
 
 /**
  * The trace's root observation. A custom `id` is normalised into a 32 hex

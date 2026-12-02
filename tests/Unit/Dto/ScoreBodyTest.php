@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Dto\IdGenerator;
-use Axyr\Langfuse\Dto\ScoreBody;
-use Axyr\Langfuse\Enums\ScoreDataType;
+use VirgilDotCodes\Langfuse\Dto\IdGenerator;
+use VirgilDotCodes\Langfuse\Dto\ScoreBody;
+use VirgilDotCodes\Langfuse\Enums\ScoreDataType;
 
 const SCORE_TRACE_ID = '44444444444444444444444444444444';
 const SCORE_OBSERVATION_ID = '5555555555555555';
@@ -171,7 +171,7 @@ it('includes new fields in serialization', function () {
 
 it('implements SerializableInterface', function () {
     expect(new ScoreBody(name: 'test', id: 'score-1'))
-        ->toBeInstanceOf(\Axyr\Langfuse\Contracts\SerializableInterface::class);
+        ->toBeInstanceOf(\VirgilDotCodes\Langfuse\Contracts\SerializableInterface::class);
 });
 
 it('creates new instance with trace id via withTraceId', function () {

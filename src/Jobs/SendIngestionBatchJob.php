@@ -2,14 +2,14 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Jobs;
+namespace VirgilDotCodes\Langfuse\Jobs;
 
-use Axyr\Langfuse\Contracts\IngestionApiClientInterface;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Support\Facades\Log;
+use VirgilDotCodes\Langfuse\Contracts\IngestionApiClientInterface;
 
 /**
  * Sends the score batch. Observations moved to SendOtelBatchJob in v4.

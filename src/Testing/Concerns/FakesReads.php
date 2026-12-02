@@ -2,19 +2,19 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Testing\Concerns;
+namespace VirgilDotCodes\Langfuse\Testing\Concerns;
 
-use Axyr\Langfuse\Dto\CursorMeta;
-use Axyr\Langfuse\Dto\MetricQuery;
-use Axyr\Langfuse\Dto\MetricsResponse;
-use Axyr\Langfuse\Dto\ObservationListMeta;
-use Axyr\Langfuse\Dto\ObservationListResponse;
-use Axyr\Langfuse\Dto\ObservationQuery;
-use Axyr\Langfuse\Dto\ObservationResponse;
-use Axyr\Langfuse\Dto\ScoreListResponse;
-use Axyr\Langfuse\Dto\ScoreQuery;
-use Axyr\Langfuse\Dto\ScoreResponse;
 use PHPUnit\Framework\Assert;
+use VirgilDotCodes\Langfuse\Dto\CursorMeta;
+use VirgilDotCodes\Langfuse\Dto\MetricQuery;
+use VirgilDotCodes\Langfuse\Dto\MetricsResponse;
+use VirgilDotCodes\Langfuse\Dto\ObservationListMeta;
+use VirgilDotCodes\Langfuse\Dto\ObservationListResponse;
+use VirgilDotCodes\Langfuse\Dto\ObservationQuery;
+use VirgilDotCodes\Langfuse\Dto\ObservationResponse;
+use VirgilDotCodes\Langfuse\Dto\ScoreListResponse;
+use VirgilDotCodes\Langfuse\Dto\ScoreQuery;
+use VirgilDotCodes\Langfuse\Dto\ScoreResponse;
 
 /**
  * Seeded score, observation and metrics reads.

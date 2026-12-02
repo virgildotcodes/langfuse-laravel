@@ -2,13 +2,13 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Prompt;
+namespace VirgilDotCodes\Langfuse\Prompt;
 
-use Axyr\Langfuse\Contracts\PromptApiClientInterface;
-use Axyr\Langfuse\Contracts\PromptCacheInterface;
-use Axyr\Langfuse\Contracts\PromptInterface;
-use Axyr\Langfuse\Dto\PromptFactory;
-use Axyr\Langfuse\Exceptions\PromptNotFoundException;
+use VirgilDotCodes\Langfuse\Contracts\PromptApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\PromptCacheInterface;
+use VirgilDotCodes\Langfuse\Contracts\PromptInterface;
+use VirgilDotCodes\Langfuse\Dto\PromptFactory;
+use VirgilDotCodes\Langfuse\Exceptions\PromptNotFoundException;
 
 class PromptManager
 {

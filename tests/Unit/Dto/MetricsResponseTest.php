@@ -2,8 +2,8 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Dto\MetricsResponse;
 use Tests\Fixtures\MetricFixtures;
+use VirgilDotCodes\Langfuse\Dto\MetricsResponse;
 
 it('creates a response from array', function () {
     $response = MetricsResponse::fromArray(MetricFixtures::rootObservationsByTraceName());

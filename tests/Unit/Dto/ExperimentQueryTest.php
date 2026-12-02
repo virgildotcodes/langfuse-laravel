@@ -2,8 +2,8 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Dto\ExperimentItemQuery;
-use Axyr\Langfuse\Dto\ExperimentQuery;
+use VirgilDotCodes\Langfuse\Dto\ExperimentItemQuery;
+use VirgilDotCodes\Langfuse\Dto\ExperimentQuery;
 
 it('always sends the required start-time window', function () {
     expect((new ExperimentQuery(fromStartTime: '2024-05-01T00:00:00Z'))->toQuery())

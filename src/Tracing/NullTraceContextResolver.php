@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Tracing;
+namespace VirgilDotCodes\Langfuse\Tracing;
 
-use Axyr\Langfuse\Contracts\TraceContextResolverInterface;
+use VirgilDotCodes\Langfuse\Contracts\TraceContextResolverInterface;
 
 class NullTraceContextResolver implements TraceContextResolverInterface
 {

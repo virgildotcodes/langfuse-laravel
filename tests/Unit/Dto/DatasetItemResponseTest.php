@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Dto\DatasetItemResponse;
-use Axyr\Langfuse\Enums\DatasetStatus;
 use Tests\Fixtures\DatasetItemFixtures;
+use VirgilDotCodes\Langfuse\Dto\DatasetItemResponse;
+use VirgilDotCodes\Langfuse\Enums\DatasetStatus;
 
 it('creates a dataset item from array', function () {
     $item = DatasetItemResponse::fromArray(DatasetItemFixtures::datasetItem());

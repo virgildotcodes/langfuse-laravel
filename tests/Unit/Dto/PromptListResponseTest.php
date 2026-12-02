@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Dto\PromptListItem;
-use Axyr\Langfuse\Dto\PromptListMeta;
-use Axyr\Langfuse\Dto\PromptListResponse;
+use VirgilDotCodes\Langfuse\Dto\PromptListItem;
+use VirgilDotCodes\Langfuse\Dto\PromptListMeta;
+use VirgilDotCodes\Langfuse\Dto\PromptListResponse;
 
 it('can be created from array', function () {
     $response = PromptListResponse::fromArray([

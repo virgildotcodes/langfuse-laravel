@@ -2,13 +2,13 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Api\OtelTraceApiClient;
-use Axyr\Langfuse\Config\LangfuseConfig;
-use Axyr\Langfuse\Dto\Otlp\OtlpAttribute;
-use Axyr\Langfuse\Dto\Otlp\OtlpExportRequest;
-use Axyr\Langfuse\Dto\Otlp\OtlpSpan;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use VirgilDotCodes\Langfuse\Api\OtelTraceApiClient;
+use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
+use VirgilDotCodes\Langfuse\Dto\Otlp\OtlpAttribute;
+use VirgilDotCodes\Langfuse\Dto\Otlp\OtlpExportRequest;
+use VirgilDotCodes\Langfuse\Dto\Otlp\OtlpSpan;
 
 const OTEL_URL = 'cloud.langfuse.com/api/public/otel/v1/traces';
 
@@ -24,8 +24,8 @@ function exportRequest(): OtlpExportRequest
             endTimeUnixNano: '1704067201000000000',
         )],
         resourceAttributes: [OtlpAttribute::string('service.name', 'my-app')],
-        scopeName: 'langfuse-php',
-        scopeVersion: '0.4.0',
+        scopeName: 'langfuse-laravel',
+        scopeVersion: '0.5.0',
     );
 }
 

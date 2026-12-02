@@ -9,7 +9,7 @@ and events, and the read endpoints it used for observations, metrics, scores and
 dataset runs.
 
 ```bash
-composer require axyr/laravel-langfuse:^0.4
+composer require virgildotcodes/langfuse-laravel
 ```
 
 ## What changed, in one paragraph
@@ -164,8 +164,8 @@ There is no "create experiment" call. An experiment is created implicitly by
 tracing: attach an `ExperimentContext` to each item's trace.
 
 ```php
-use Axyr\Langfuse\Dto\ExperimentContext;
-use Axyr\Langfuse\Dto\ExperimentItemContext;
+use VirgilDotCodes\Langfuse\Dto\ExperimentContext;
+use VirgilDotCodes\Langfuse\Dto\ExperimentItemContext;
 
 $experiment = ExperimentContext::named('run-2026-01', datasetId: 'ds-1');
 

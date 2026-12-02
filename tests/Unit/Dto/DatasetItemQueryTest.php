@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use Axyr\Langfuse\Dto\DatasetItemQuery;
+use VirgilDotCodes\Langfuse\Dto\DatasetItemQuery;
 
 it('returns an empty query when no filters are set', function () {
     expect((new DatasetItemQuery())->toQuery())->toBe([]);

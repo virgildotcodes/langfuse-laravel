@@ -2,15 +2,15 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Otlp;
+namespace VirgilDotCodes\Langfuse\Otlp;
 
-use Axyr\Langfuse\Config\LangfuseConfig;
-use Axyr\Langfuse\Dto\Otlp\OtlpAttribute;
-use Axyr\Langfuse\Dto\Otlp\OtlpExportRequest;
-use Axyr\Langfuse\Dto\Otlp\OtlpSpan;
-use Axyr\Langfuse\Tracing\CompletedObservation;
-use Axyr\Langfuse\Version;
 use Illuminate\Support\Facades\Log;
+use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
+use VirgilDotCodes\Langfuse\Dto\Otlp\OtlpAttribute;
+use VirgilDotCodes\Langfuse\Dto\Otlp\OtlpExportRequest;
+use VirgilDotCodes\Langfuse\Dto\Otlp\OtlpSpan;
+use VirgilDotCodes\Langfuse\Tracing\CompletedObservation;
+use VirgilDotCodes\Langfuse\Version;
 
 /**
  * Builds the OTLP export requests for a batch. Langfuse caps an OTLP request at

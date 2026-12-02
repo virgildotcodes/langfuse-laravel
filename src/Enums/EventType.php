@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Axyr\Langfuse\Enums;
+namespace VirgilDotCodes\Langfuse\Enums;
 
 /**
  * Observations moved to the OTLP endpoint in v4; `score-create` is the only
