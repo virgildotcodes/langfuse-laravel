@@ -116,8 +116,8 @@ composer pint        # Fix code style
 
 ## License
 
-MIT
+MIT. See [LICENSE](LICENSE).
 
 ## Author
 
-Built by [Martijn van Nieuwenhoven](https://martijnvannieuwenhoven.com) - Laravel developer specializing in AI integrations and observability tooling.
+Originally built by [Martijn van Nieuwenhoven](https://martijnvannieuwenhoven.com) as [axyr/laravel-langfuse](https://github.com/axyr/laravel-langfuse). This package is a fork maintained by Virgil.
