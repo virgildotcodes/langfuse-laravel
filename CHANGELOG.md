@@ -5,7 +5,7 @@ All notable changes to `virgildotcodes/langfuse-laravel` are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## 0.5.0 (unreleased)
+## [0.5.0] - 2026-12-03
 
 Forked from axyr/laravel-langfuse 0.4.0 as `virgildotcodes/langfuse-laravel`; the
 namespace is now `VirgilDotCodes\Langfuse` and the SDK reports itself as
