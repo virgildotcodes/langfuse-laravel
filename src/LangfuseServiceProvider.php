@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace VirgilDotCodes\Langfuse;
 
 use Illuminate\Contracts\Config\Repository;
+use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
 use VirgilDotCodes\Langfuse\Api\DatasetApiClient;
@@ -61,9 +62,11 @@ class LangfuseServiceProvider extends ServiceProvider
 
         // v4 exports an observation only when it ends, so the terminate hook
         // ends whatever is still open before the final flush.
-        $this->app->terminating(function () {
+        // Resolved from the application being terminated, which under Octane is
+        // the request's sandbox rather than the application that booted.
+        $this->app->terminating(function (Application $app) {
             /** @var LangfuseClientInterface $langfuse */
-            $langfuse = $this->app->make(LangfuseClientInterface::class);
+            $langfuse = $app->make(LangfuseClientInterface::class);
             $langfuse->shutdown();
         });
 
@@ -180,12 +183,7 @@ class LangfuseServiceProvider extends ServiceProvider
         }
 
         $this->app->extend(\Prism\Prism\PrismManager::class, function (\Prism\Prism\PrismManager $manager) {
-            return new Prism\TracingPrismManager(
-                app: $this->app,
-                inner: $manager,
-                langfuse: $this->app->make(LangfuseClientInterface::class),
-                prompts: $this->app->make(CurrentPromptRegistry::class),
-            );
+            return new Prism\TracingPrismManager(app: $this->app, inner: $manager);
         });
     }
 }

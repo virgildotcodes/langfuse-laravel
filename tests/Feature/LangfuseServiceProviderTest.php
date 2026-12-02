@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use Illuminate\Container\Container;
+use Illuminate\Support\Facades\Http;
 use VirgilDotCodes\Langfuse\Batch\NullEventBatcher;
 use VirgilDotCodes\Langfuse\Batch\QueuedEventBatcher;
 use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
@@ -187,4 +189,45 @@ it('ends the open observations and flushes when the application terminates', fun
 
     expect($batcher->observations())->toHaveCount(2)
         ->and($trace->hasEnded())->toBeTrue();
+});
+
+it('a terminated sandbox application flushes its own Langfuse client', function () {
+    config([
+        'langfuse.public_key' => 'pk-test',
+        'langfuse.secret_key' => 'sk-test',
+        'langfuse.base_url' => 'https://sandbox.langfuse.com',
+        'langfuse.flush_at' => 100,
+    ]);
+
+    $this->app->forgetInstance(LangfuseConfig::class);
+    $this->app->forgetInstance(OtelTraceApiClientInterface::class);
+    $this->app->forgetScopedInstances();
+
+    Http::fake(['sandbox.langfuse.com/*' => Http::response([])]);
+
+    $this->app->make(LangfuseClientInterface::class)->trace(new TraceBody(name: 'boot-request'));
+
+    // What Octane does for each request: a clone of the booted application
+    // that resolves itself and starts with fresh scoped instances.
+    $sandbox = clone $this->app;
+    $sandbox->instance('app', $sandbox);
+    $sandbox->instance(Container::class, $sandbox);
+    $sandbox->forgetScopedInstances();
+    Container::setInstance($sandbox);
+
+    try {
+        $sandbox->make(LangfuseClientInterface::class)->trace(new TraceBody(name: 'sandbox-request'));
+
+        $sandbox->terminate();
+    } finally {
+        Container::setInstance($this->app);
+    }
+
+    $exported = Http::recorded()
+        ->flatMap(fn(array $pair) => json_decode($pair[0]->body(), true)['resourceSpans'][0]['scopeSpans'][0]['spans'])
+        ->pluck('name')
+        ->all();
+
+    expect($exported)->toContain('sandbox-request')
+        ->and($exported)->not->toContain('boot-request');
 });
