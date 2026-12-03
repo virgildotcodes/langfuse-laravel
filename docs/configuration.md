@@ -23,6 +23,7 @@ All configuration lives in `config/langfuse.php`. Override anything via environm
 | `LANGFUSE_PRISM_ENABLED` | `false` | Auto-trace Prism LLM calls |
 | `LANGFUSE_LARAVEL_AI_ENABLED` | `false` | Auto-trace Laravel AI SDK calls |
 | `LANGFUSE_NEURON_AI_ENABLED` | `false` | Auto-trace Neuron AI agents |
+| `LANGFUSE_SAMPLE_RATE` | `1.0` | Fraction of traces to keep, from `0` to `1` (`tracing.sample_rate`). See [tracing engine settings](#tracing-engine-settings) |
 
 ## Publishing the config file
 
@@ -66,6 +67,20 @@ $this->app->singleton(TraceContextResolverInterface::class, fn() => new class ()
 ```
 
 Resolver exceptions are logged as warnings and never interrupt the code being traced.
+
+## Tracing engine settings
+
+Settings of the OpenTelemetry tracing engine sit in a nested `tracing` array of `config/langfuse.php`:
+
+```php
+'tracing' => [
+    'sample_rate' => env('LANGFUSE_SAMPLE_RATE', 1.0),
+],
+```
+
+`sample_rate` must be a number from `0` to `1`; anything else throws an `InvalidArgumentException` when the config is loaded, because it would otherwise keep or drop every trace without warning. In this development build the value is read and validated but not yet applied: every trace is kept until trace sampling lands in the 0.6.0 tracing engine.
+
+A config file published before this array existed keeps working: a missing `tracing` key, or a missing key inside it, falls back to the default.
 
 ## Disabling tracing
 

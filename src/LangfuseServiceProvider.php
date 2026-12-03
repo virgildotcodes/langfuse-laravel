@@ -39,6 +39,7 @@ use VirgilDotCodes\Langfuse\Objects\OpenObservationRegistry;
 use VirgilDotCodes\Langfuse\Prompt\CurrentPromptRegistry;
 use VirgilDotCodes\Langfuse\Prompt\PromptManager;
 use VirgilDotCodes\Langfuse\Tracing\AuthTraceContextResolver;
+use VirgilDotCodes\Langfuse\Tracing\LangfuseTracing;
 
 class LangfuseServiceProvider extends ServiceProvider
 {
@@ -49,6 +50,7 @@ class LangfuseServiceProvider extends ServiceProvider
         $this->mergeConfigFrom(__DIR__ . '/../config/langfuse.php', 'langfuse');
 
         $this->registerConfig();
+        $this->registerTracing();
         $this->registerApiClients();
         $this->registerPrompts();
 
@@ -61,6 +63,10 @@ class LangfuseServiceProvider extends ServiceProvider
         $this->publishes([
             __DIR__ . '/../config/langfuse.php' => $this->app->configPath('langfuse.php'),
         ], 'langfuse-config');
+
+        // Resolved on the booted application so Octane's per-request clones
+        // share one tracing owner, and with it one span processor.
+        $this->app->make(LangfuseTracing::class);
 
         // v4 exports an observation only when it ends, so the terminate hook
         // ends whatever is still open before the final flush.
@@ -124,6 +130,16 @@ class LangfuseServiceProvider extends ServiceProvider
             $config = $repository->get('langfuse', []);
 
             return LangfuseConfig::fromArray($config);
+        });
+    }
+
+    private function registerTracing(): void
+    {
+        $this->app->singleton(LangfuseTracing::class, function (Application $app) {
+            /** @var LangfuseConfig $config */
+            $config = $app->make(LangfuseConfig::class);
+
+            return new LangfuseTracing($app, $config);
         });
     }
 

@@ -47,7 +47,7 @@ Observations are batched and flushed automatically. Zero-code auto-instrumentati
 
 ## Installation
 
-Requires PHP 8.3+ and Laravel 12 or 13. No PHP extensions beyond the core `hash`, `random_bytes` and `json`; `zlib` is only needed when you turn on `LANGFUSE_COMPRESSION`.
+Requires PHP 8.3+ and Laravel 12 or 13. Tracing runs on the [OpenTelemetry PHP SDK](https://opentelemetry.io/docs/languages/php/), installed with the package. No PHP extensions beyond the core `hash`, `random_bytes` and `json`; `zlib` is only needed when you turn on `LANGFUSE_COMPRESSION`. The `protobuf` extension is optional, but if it is installed it must be 4.31 or newer (older versions conflict with the OpenTelemetry protobuf package).
 
 **Compatibility (0.5.0).** Traces go over OpenTelemetry (OTLP), scores to `POST /api/public/scores`, and reads use the v2/v3 APIs:
 
@@ -60,7 +60,7 @@ Requires PHP 8.3+ and Laravel 12 or 13. No PHP extensions beyond the core `hash`
 | neuron-core/neuron-ai (optional) | ^4.0 |
 | prism-php/prism (optional) | 0.100 - 0.103 |
 
-Installing needs no extra Composer plugins to be allowed.
+Installing needs no extra Composer plugins to be allowed. Composer may ask whether to allow `php-http/discovery` and `tbachert/spi`, plugins the OpenTelemetry packages depend on; both are optional, and declining them changes nothing for this package.
 
 ```bash
 composer require virgildotcodes/langfuse-laravel

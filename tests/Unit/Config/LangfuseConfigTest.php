@@ -300,3 +300,26 @@ it('reads the new v4 keys from array', function () {
 it('defaults the release to null for an empty string', function () {
     expect(LangfuseConfig::fromArray(['release' => ''])->release)->toBeNull();
 });
+
+it('samples every trace by default', function () {
+    expect(LangfuseConfig::fromArray([])->tracing->sampleRate)->toBe(1.0)
+        ->and(LangfuseConfig::fromArray(['tracing' => ['sample_rate' => '']])->tracing->sampleRate)->toBe(1.0)
+        ->and((new LangfuseConfig(publicKey: 'pk', secretKey: 'sk'))->tracing->sampleRate)->toBe(1.0);
+});
+
+it('reads the sample rate from the tracing array', function (mixed $value, float $expected) {
+    expect(LangfuseConfig::fromArray(['tracing' => ['sample_rate' => $value]])->tracing->sampleRate)->toBe($expected);
+})->with([
+    'env string' => ['0.25', 0.25],
+    'zero' => [0, 0.0],
+    'one' => ['1', 1.0],
+    'float' => [0.5, 0.5],
+]);
+
+it('rejects a sample rate outside 0 to 1', function (mixed $value) {
+    LangfuseConfig::fromArray(['tracing' => ['sample_rate' => $value]]);
+})->with([
+    'above one' => ['1.5'],
+    'negative' => [-0.1],
+    'not a number' => ['half'],
+])->throws(InvalidArgumentException::class, 'it must be a number from 0 to 1');

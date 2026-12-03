@@ -20,4 +20,7 @@ return [
     'service_name' => env('LANGFUSE_SERVICE_NAME', env('APP_NAME', 'laravel')),
     'compression' => env('LANGFUSE_COMPRESSION', false),
     'release' => env('LANGFUSE_RELEASE', null),
+    'tracing' => [
+        'sample_rate' => env('LANGFUSE_SAMPLE_RATE', 1.0),
+    ],
 ];

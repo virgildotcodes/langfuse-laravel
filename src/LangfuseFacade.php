@@ -5,11 +5,14 @@ declare(strict_types=1);
 namespace VirgilDotCodes\Langfuse;
 
 use Illuminate\Support\Facades\Facade;
+use OpenTelemetry\API\Trace\TracerProviderInterface;
+use OpenTelemetry\SDK\Trace\SpanProcessorInterface;
 use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
 use VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\TraceContextResolverInterface;
 use VirgilDotCodes\Langfuse\Prompt\CurrentPromptRegistry;
 use VirgilDotCodes\Langfuse\Testing\LangfuseFake;
+use VirgilDotCodes\Langfuse\Tracing\LangfuseTracing;
 
 /**
  * @method static \VirgilDotCodes\Langfuse\Objects\LangfuseTrace trace(\VirgilDotCodes\Langfuse\Dto\TraceBody $body)
@@ -54,6 +57,31 @@ class LangfuseFacade extends Facade
         static::swap($fake);
 
         return $fake;
+    }
+
+    /**
+     * The processor that exports spans to Langfuse, for adding to the
+     * application's own tracer provider. Tracing-level: it belongs to the
+     * worker's tracing owner, not the client, so fake() leaves it untouched.
+     */
+    public static function spanProcessor(): SpanProcessorInterface
+    {
+        return self::tracing()->spanProcessor();
+    }
+
+    /**
+     * Traces through the application's own provider, which then carries
+     * spanProcessor(), instead of one the package owns. Tracing-level, like
+     * spanProcessor(): fake() leaves it untouched.
+     */
+    public static function useTracerProvider(TracerProviderInterface $provider): void
+    {
+        self::tracing()->useTracerProvider($provider);
+    }
+
+    private static function tracing(): LangfuseTracing
+    {
+        return app(LangfuseTracing::class);
     }
 
     protected static function getFacadeAccessor(): string

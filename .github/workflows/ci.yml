@@ -46,7 +46,7 @@ jobs:
         run: composer update --${{ matrix.stability }} --prefer-dist --no-interaction
 
       - name: Show resolved versions
-        run: composer show | grep -E '^(laravel/framework|orchestra/testbench|pestphp/pest|prism-php/prism|laravel/ai|neuron-core/neuron-ai) '
+        run: composer show | grep -E '^(laravel/framework|orchestra/testbench|pestphp/pest|prism-php/prism|laravel/ai|neuron-core/neuron-ai|open-telemetry/[a-z-]+) '
 
       - name: Run tests
         run: vendor/bin/pest

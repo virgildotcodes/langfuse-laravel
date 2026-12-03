@@ -57,6 +57,32 @@ The SDK uses `EventBatcher` (sync) by default. Set `LANGFUSE_QUEUE` to switch to
 
 API and batching failures are caught and logged. They never propagate exceptions to your application.
 
+## Tracing engine
+
+From 0.6.0 spans are built with the [OpenTelemetry PHP SDK](https://opentelemetry.io/docs/languages/php/). `LangfuseTracing` owns the OpenTelemetry pieces for the lifetime of the worker: it is resolved once when the application boots, so Octane's per-request clones share it, and it holds no request state. Nothing is built until it is first used.
+
+- **Span processor.** `Langfuse::spanProcessor()` returns the `LangfuseSpanProcessor`, which batches ended spans (`LANGFUSE_FLUSH_AT` spans per export, capped at 2048; a partial batch is exported at the next span end once five seconds have passed, and on every flush) and exports them through the exporter bound as `langfuse.span_exporter`.
+- **Package-owned provider (the default).** Without further setup the package traces through a tracer provider of its own, carrying only the Langfuse span processor, with `service.name` from `LANGFUSE_SERVICE_NAME` and room for 1024 attributes per span. Its shutdown is registered for the end of the process. It is never registered as the global OpenTelemetry provider, so spans other libraries create through `Globals` do not reach Langfuse in this mode.
+- **App-provider mode.** An application that already runs OpenTelemetry (for an APM, say) adds the Langfuse span processor to its own provider and hands that provider to the package, which then builds no provider of its own:
+
+  ```php
+  use OpenTelemetry\SDK\Trace\TracerProviderBuilder;
+  use VirgilDotCodes\Langfuse\LangfuseFacade as Langfuse;
+
+  $provider = (new TracerProviderBuilder())
+      ->addSpanProcessor($yourApmProcessor)
+      ->addSpanProcessor(Langfuse::spanProcessor())
+      ->build();
+
+  Langfuse::useTracerProvider($provider);
+  ```
+
+  The application's provider then decides sampling and span limits, and its shutdown stays the application's to register.
+
+`spanProcessor()` and `useTracerProvider()` are tracing-level: they belong to the worker's tracing owner rather than the client, so `Langfuse::fake()` does not replace them. With `LANGFUSE_ENABLED=false` or `OTEL_SDK_DISABLED=true` nothing is built: `spanProcessor()` returns OpenTelemetry's no-op processor, so a provider that includes it keeps working for its other processors.
+
+> In this development build the Langfuse span exporter is not bound yet, so `spanProcessor()` cannot be used until it lands in the next step of the 0.6.0 tracing engine; until then traces still go through the engine described above.
+
 ## Octane compatibility
 
 The `EventBatcher`, `OpenObservationRegistry` and `LangfuseClient` use scoped bindings that reset per request. No leakage between requests.

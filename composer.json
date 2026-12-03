@@ -6,7 +6,11 @@
         "php": "^8.3",
         "illuminate/contracts": "^12.0|^13.0",
         "illuminate/http": "^12.0|^13.0",
-        "illuminate/support": "^12.0|^13.0"
+        "illuminate/support": "^12.0|^13.0",
+        "open-telemetry/api": "^1.13",
+        "open-telemetry/context": "^1.4",
+        "open-telemetry/exporter-otlp": "^1.6",
+        "open-telemetry/sdk": "^1.18"
     },
     "license": "MIT",
     "autoload": {
@@ -60,7 +64,9 @@
     },
     "config": {
         "allow-plugins": {
-            "pestphp/pest-plugin": true
+            "pestphp/pest-plugin": true,
+            "php-http/discovery": true,
+            "tbachert/spi": true
         },
         "sort-packages": true
     },

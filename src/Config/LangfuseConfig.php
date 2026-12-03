@@ -28,6 +28,7 @@ readonly class LangfuseConfig
         public string $serviceName = 'laravel',
         public bool $compression = false,
         public ?string $release = null,
+        public TracingConfig $tracing = new TracingConfig(),
     ) {}
 
     /**
@@ -53,6 +54,7 @@ readonly class LangfuseConfig
             serviceName: self::parseString($config['service_name'] ?? null, 'laravel'),
             compression: self::parseBool($config['compression'] ?? false),
             release: self::parseNullableString($config['release'] ?? null),
+            tracing: TracingConfig::fromArray(is_array($config['tracing'] ?? null) ? $config['tracing'] : []),
         );
     }
 
