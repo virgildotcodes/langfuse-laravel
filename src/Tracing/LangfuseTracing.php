@@ -58,6 +58,9 @@ final class LangfuseTracing
 
     private ?TracerProviderInterface $ownedProvider = null;
 
+    /** @var (callable(mixed): mixed)|null */
+    private $mask = null;
+
     /**
      * @param ClockInterface|null $clock drives the batch processor's scheduled export, the system clock by default
      * @param (Closure(callable): void)|null $registerShutdown registers the owned provider's shutdown for the end of the process
@@ -95,6 +98,25 @@ final class LangfuseTracing
     public function useTracerProvider(TracerProviderInterface $provider): void
     {
         $this->appProvider = $provider;
+    }
+
+    /**
+     * Masks span content on its way to Langfuse; null stops masking. Read on
+     * every export, so it applies to a span processor built before it was set.
+     *
+     * @param (callable(mixed): mixed)|null $mask
+     */
+    public function mask(?callable $mask): void
+    {
+        $this->mask = $mask;
+    }
+
+    /**
+     * @return (callable(mixed): mixed)|null
+     */
+    public function currentMask(): ?callable
+    {
+        return $this->mask;
     }
 
     public function tracer(): TracerInterface

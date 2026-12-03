@@ -79,6 +79,19 @@ class LangfuseFacade extends Facade
         self::tracing()->useTracerProvider($provider);
     }
 
+    /**
+     * Masks span content before it is sent to Langfuse: the callback receives
+     * each input, output, metadata value and GenAI message and returns what to
+     * send instead; null stops masking. Tracing-level, like spanProcessor():
+     * fake() leaves it untouched.
+     *
+     * @param (callable(mixed): mixed)|null $mask
+     */
+    public static function mask(?callable $mask): void
+    {
+        self::tracing()->mask($mask);
+    }
+
     private static function tracing(): LangfuseTracing
     {
         return app(LangfuseTracing::class);

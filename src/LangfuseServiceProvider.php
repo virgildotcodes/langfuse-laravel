@@ -176,13 +176,18 @@ class LangfuseServiceProvider extends ServiceProvider
         });
 
         // Built each time the tracing owner builds its span processor, so it
-        // carries the config and API client of that owner.
+        // carries the config, API client and mask of that owner.
         $this->app->bind(LangfuseTracing::SPAN_EXPORTER, function (Application $app) {
             /** @var LangfuseConfig $config */
             $config = $app->make(LangfuseConfig::class);
+            $tracing = $app->make(LangfuseTracing::class);
 
             return new LangfuseSpanExporter(
-                encoder: new OtlpJsonEncoder(),
+                encoder: new OtlpJsonEncoder(
+                    mask: $tracing->currentMask(...),
+                    environment: $config->environment,
+                    release: $config->release,
+                ),
                 client: $app->make(OtelTraceApiClientInterface::class),
                 config: $config,
             );

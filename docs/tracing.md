@@ -166,6 +166,37 @@ LANGFUSE_EXPORT_SCOPE_PREFIXES=acme.llm,io.vendor.ai
 
 A span sent to Langfuse whose parent is not (an incoming request span, say) is marked `langfuse.internal.is_app_root`, as the official SDKs do, so Langfuse can show it as the root of your application's part of the trace. When W3C baggage already carries `langfuse_trace_id` for the same trace, an upstream service has claimed that root and the span is not marked.
 
+## Masking sensitive data
+
+Register a mask to change span content before it is sent to Langfuse, in a service provider's `boot()` method:
+
+```php
+use VirgilDotCodes\Langfuse\LangfuseFacade as Langfuse;
+
+Langfuse::mask(function (mixed $data): mixed {
+    return is_string($data)
+        ? preg_replace('/\b[\w.+-]+@[\w-]+\.[\w.]+\b/', '[email]', $data)
+        : $data;
+});
+```
+
+The callback receives each value separately and returns what Langfuse receives instead. It covers:
+
+- `langfuse.observation.input` and `langfuse.observation.output`, `langfuse.trace.input` and `langfuse.trace.output`,
+- every metadata value (`langfuse.trace.metadata.*`, `langfuse.observation.metadata.*`, `langfuse.experiment.metadata.*`, `langfuse.experiment.item.metadata.*`),
+- OpenTelemetry GenAI content: `gen_ai.input.messages`, `gen_ai.output.messages`, `gen_ai.system_instructions`, `gen_ai.prompt` and the flattened `gen_ai.prompt.*` keys, `gen_ai.completion` and `gen_ai.completion.*`, `gen_ai.tool.call.arguments` and `gen_ai.tool.call.result`,
+- every attribute of a span event whose name starts with `gen_ai.`.
+
+Returning `null` removes the attribute. A string, number or boolean is sent as it is; anything else is sent as a JSON string. If the callback throws, that span is left out of the Langfuse export rather than sent unmasked: the other spans of the batch are still sent, and one warning per export counts the spans left out.
+
+The mask is read on every export, so it applies to spans that end after it is registered, including when `Langfuse::spanProcessor()` was already added to your own provider. `Langfuse::mask(null)` stops masking. Like `spanProcessor()`, it belongs to the worker's tracing engine rather than the client, so `Langfuse::fake()` leaves it in place.
+
+Only the copy sent to Langfuse is masked. When you [use your own provider](#using-your-own-opentelemetry-provider), your other processors and exporters - an APM, say - still receive every span unchanged.
+
+The configured `LANGFUSE_TRACING_ENVIRONMENT` and `LANGFUSE_RELEASE` are added to that Langfuse copy too, only to spans that do not already carry `langfuse.environment` or `langfuse.release`: a value set on the trace or observation, or by another library, wins. Your other exporters never see them.
+
+> In this development build the mask applies to spans exported through `Langfuse::spanProcessor()`; traces made through `Langfuse::trace()` reach it with the rest of the 0.6.0 tracing engine.
+
 ---
 
 Previous: [Configuration](configuration.md) | Next: [Generations](generations.md)

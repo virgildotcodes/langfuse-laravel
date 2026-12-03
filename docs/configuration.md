@@ -40,6 +40,8 @@ Set `LANGFUSE_TRACING_ENVIRONMENT` (the same variable the official Langfuse SDKs
 
 Traces and scores created through the client are stamped with the configured environment unless they set their own. A trace passes its environment down to every span, generation, event and score created from it, so a per-trace override such as `new TraceBody(environment: 'staging')` keeps the whole trace together. This matters because **Langfuse environments are immutable after first ingestion**: it must be set before the observation is exported, so set it when the trace is created rather than on a later update.
 
+Spans sent to Langfuse without their own `langfuse.environment` - those of another OpenTelemetry library, say - get the configured environment on the way out, and `LANGFUSE_RELEASE` works the same way for `langfuse.release`. Only the copy sent to Langfuse carries them; see [masking sensitive data](tracing.md#masking-sensitive-data).
+
 Must match `^(?!langfuse)[a-z0-9-_]+$` (max 40 chars). Malformed values throw an `InvalidArgumentException` when the config is loaded, because Langfuse would otherwise reject every event. When unset, Langfuse assigns `default`.
 
 ## Users and sessions
