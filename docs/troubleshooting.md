@@ -58,7 +58,16 @@ attribute value.
   valid. Check credentials for a `401`/`403` and the base URL for a `404`.
 - `429`, `502`, `503`, `504` and transport errors are retryable. On the queued
   path the job retries three times with a `10, 60, 300` second backoff, and a
-  `429` is released for exactly the `Retry-After` delay Langfuse sent.
+  `Retry-After` given in seconds releases it for that delay, kept between 1 and
+  300 seconds.
+- `body` holds at most 2 KiB: the start of the response, ending in
+  `…[truncated]` when it was cut.
+
+### `Langfuse batch dropped: a sync queue cannot retry`
+
+`LANGFUSE_QUEUE` is set but the queue connection uses the `sync` driver, so the
+job ran inline and a retryable failure cannot be retried: the batch is dropped.
+Use a real queue driver (database, Redis, SQS) for retries.
 
 ### Rate limits
 

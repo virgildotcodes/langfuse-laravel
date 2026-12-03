@@ -491,3 +491,22 @@ it('queues a score whose metadata has protected-property keys from an array cast
 
     expect(Http::recorded()->first()[0]->body())->toContain('"metadata":{"name":"lead","\u0000*\u0000source":"crm"}');
 });
+
+it('reports queued scores a sync queue connection cannot retry when the flush runs them', function () {
+    Log::spy();
+    Http::fake(['scores.langfuse.com/*' => Http::response('slow down', 429)]);
+    config([
+        'queue.connections.inline' => ['driver' => 'sync'],
+        'queue.default' => 'inline',
+    ]);
+    useScoreDelivery(queue: 'langfuse');
+
+    LangfuseFacade::score(new ScoreBody(name: 'quality', traceId: SCORE_DELIVERY_TRACE_ID, value: 0.9));
+    LangfuseFacade::flush();
+
+    Http::assertSentCount(1);
+    Log::shouldHaveReceived('warning')
+        ->with('Langfuse batch dropped: a sync queue cannot retry', ['status' => 429, 'scores' => 1])
+        ->once();
+    Log::shouldNotHaveReceived('warning', ['Langfuse flush error', Mockery::any()]);
+});

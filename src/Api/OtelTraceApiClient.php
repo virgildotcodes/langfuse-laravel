@@ -7,6 +7,7 @@ namespace VirgilDotCodes\Langfuse\Api;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use VirgilDotCodes\Langfuse\Api\Concerns\ReadsFailedResponses;
 use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
 use VirgilDotCodes\Langfuse\Contracts\OtelTraceApiClientInterface;
 use VirgilDotCodes\Langfuse\Dto\OtelExportResult;
@@ -21,6 +22,8 @@ use VirgilDotCodes\Langfuse\Dto\Otlp\OtlpExportRequest;
  */
 class OtelTraceApiClient implements OtelTraceApiClientInterface
 {
+    use ReadsFailedResponses;
+
     /** How an array payload is encoded before it is sent. */
     public const JSON_FLAGS = JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES;
 
@@ -141,11 +144,12 @@ class OtelTraceApiClient implements OtelTraceApiClientInterface
     {
         $status = $response->status();
         $retryable = in_array($status, self::RETRYABLE_STATUSES, true);
+        $body = $this->truncatedBody($response);
 
         Log::warning('Langfuse OTLP export failed', [
             'status' => $status,
             'retryable' => $retryable,
-            'body' => $response->body(),
+            'body' => $body,
             'spans' => $spanCount,
         ]);
 
@@ -153,14 +157,7 @@ class OtelTraceApiClient implements OtelTraceApiClientInterface
             status: $status,
             retryable: $retryable,
             retryAfterSeconds: $this->retryAfter($response),
-            errorMessage: $response->body(),
+            errorMessage: $body,
         );
-    }
-
-    private function retryAfter(Response $response): ?int
-    {
-        $header = $response->header('Retry-After');
-
-        return ctype_digit($header) ? (int) $header : null;
     }
 }

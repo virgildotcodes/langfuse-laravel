@@ -247,3 +247,46 @@ it('reports a transport error of a send as retryable and logs it once', function
     expect($result->accepted)->toBeFalse()
         ->and($result->retryable)->toBeTrue();
 });
+
+it('clamps a Retry-After delay into one second to five minutes', function (string $header, int $seconds) {
+    Log::spy();
+    Http::fake([OTEL_URL => Http::response('Too Many Requests', 429, ['Retry-After' => $header])]);
+
+    $result = (new OtelTraceApiClient(otelConfig()))->send('{"resourceSpans":[]}', 1);
+
+    expect($result->retryAfterSeconds)->toBe($seconds);
+})->with([
+    'a day' => ['86400', 300],
+    'zero' => ['0', 1],
+    'within the window' => ['30', 30],
+]);
+
+it('ignores a Retry-After that is not a number of seconds', function () {
+    Log::spy();
+    Http::fake([OTEL_URL => Http::response('Too Many Requests', 429, ['Retry-After' => 'Wed, 21 Oct 2026 07:28:00 GMT'])]);
+
+    $result = (new OtelTraceApiClient(otelConfig()))->send('{"resourceSpans":[]}', 1);
+
+    expect($result->retryAfterSeconds)->toBeNull();
+});
+
+it('logs and keeps at most 2 KiB of a failed response body', function (string $body, string $kept) {
+    Log::spy();
+    Http::fake([OTEL_URL => Http::response($body, 400)]);
+
+    $result = (new OtelTraceApiClient(otelConfig()))->send('{"resourceSpans":[]}', 1);
+
+    expect($result->errorMessage)->toBe($kept);
+    expect(strlen((string) $result->errorMessage))->toBeLessThanOrEqual(2048);
+    expect(mb_check_encoding((string) $result->errorMessage, 'UTF-8'))->toBeTrue();
+    Log::shouldHaveReceived('warning')
+        ->with('Langfuse OTLP export failed', Mockery::on(fn(array $context): bool => $context['body'] === $kept))
+        ->once();
+})->with([
+    '10 KiB of ascii' => [str_repeat('x', 10240), str_repeat('x', 2034) . '…[truncated]'],
+    'multibyte characters cut on a character boundary' => [str_repeat('€', 3414), str_repeat('€', 678) . '…[truncated]'],
+    'a 4-byte character split one byte in' => ['x' . str_repeat('😀', 1000), 'x' . str_repeat('😀', 508) . '…[truncated]'],
+    'a 4-byte character split two bytes in' => [str_repeat('😀', 1000), str_repeat('😀', 508) . '…[truncated]'],
+    'a 4-byte character split three bytes in' => ['xxx' . str_repeat('😀', 1000), 'xxx' . str_repeat('😀', 507) . '…[truncated]'],
+    'a body within the limit' => ['Bad Request', 'Bad Request'],
+]);

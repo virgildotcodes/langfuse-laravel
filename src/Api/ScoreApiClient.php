@@ -7,6 +7,7 @@ namespace VirgilDotCodes\Langfuse\Api;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use VirgilDotCodes\Langfuse\Api\Concerns\ReadsFailedResponses;
 use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
 use VirgilDotCodes\Langfuse\Contracts\ScoreApiClientInterface;
 use VirgilDotCodes\Langfuse\Dto\ScoreListResponse;
@@ -20,6 +21,8 @@ use VirgilDotCodes\Langfuse\Dto\ScoreWriteResult;
  */
 class ScoreApiClient implements ScoreApiClientInterface
 {
+    use ReadsFailedResponses;
+
     /** Everything the get-by-id lookup can return about a single score. */
     private const ALL_FIELDS = 'details,subject,annotation';
 
@@ -109,21 +112,20 @@ class ScoreApiClient implements ScoreApiClientInterface
     {
         $status = $response->status();
         $retryable = in_array($status, self::RETRYABLE_STATUSES, true);
+        $body = $this->truncatedBody($response);
 
         Log::warning('Langfuse score write failed', [
             'status' => $status,
             'retryable' => $retryable,
             'scores' => $scores,
-            'body' => $response->body(),
+            'body' => $body,
         ]);
-
-        $retryAfter = $response->header('Retry-After');
 
         return ScoreWriteResult::failed(
             status: $status,
             retryable: $retryable,
-            retryAfterSeconds: ctype_digit($retryAfter) ? (int) $retryAfter : null,
-            errorMessage: $response->body(),
+            retryAfterSeconds: $this->retryAfter($response),
+            errorMessage: $body,
         );
     }
 

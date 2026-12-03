@@ -59,8 +59,9 @@ What other payload hooks add to every job - a large [Laravel Context](https://la
 
 Both jobs try three times with a `10, 60, 300` second backoff and only retry what may succeed later:
 
-- A `Retry-After` given in seconds releases the job for that delay.
+- A `Retry-After` given in seconds releases the job for that delay, kept between 1 and 300 seconds.
 - `429`, `502`, `503`, `504` and transport errors throw, so the worker retries with the backoff.
+- On a connection with the `sync` driver the job runs inline and cannot be retried: a retryable failure is logged once as `Langfuse batch dropped: a sync queue cannot retry` and the batch is dropped. Retries need a real queue driver.
 - `500`, `400` and friends are logged and dropped - the payload will not become valid.
 - A partial success (an OTLP `partialSuccess`, or a scores `207` listing rejected scores) is logged and never retried.
 

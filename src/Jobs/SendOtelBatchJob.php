@@ -8,6 +8,7 @@ use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Queue\Jobs\SyncJob;
 use Illuminate\Support\Facades\Log;
 use VirgilDotCodes\Langfuse\Api\OtelTraceApiClient;
 use VirgilDotCodes\Langfuse\Contracts\OtelTraceApiClientInterface;
@@ -80,6 +81,17 @@ class SendOtelBatchJob implements ShouldQueue
 
     private function retry(OtelExportResult $result): void
     {
+        // A sync job's release() only marks it and a throw fails the dispatch,
+        // so the batch cannot come back: say so once instead.
+        if ($this->job instanceof SyncJob) {
+            Log::warning('Langfuse batch dropped: a sync queue cannot retry', [
+                'status' => $result->status,
+                'spans' => $this->spanCount,
+            ]);
+
+            return;
+        }
+
         if ($result->retryAfterSeconds !== null) {
             $this->release($result->retryAfterSeconds);
 
