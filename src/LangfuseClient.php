@@ -45,11 +45,15 @@ use VirgilDotCodes\Langfuse\Dto\ScoreListResponse;
 use VirgilDotCodes\Langfuse\Dto\ScoreQuery;
 use VirgilDotCodes\Langfuse\Dto\ScoreResponse;
 use VirgilDotCodes\Langfuse\Dto\TraceBody;
+use VirgilDotCodes\Langfuse\Enums\ObservationType;
+use VirgilDotCodes\Langfuse\Objects\LangfuseGeneration;
+use VirgilDotCodes\Langfuse\Objects\LangfuseSpan;
 use VirgilDotCodes\Langfuse\Objects\LangfuseTrace;
 use VirgilDotCodes\Langfuse\Objects\NullLangfuseTrace;
 use VirgilDotCodes\Langfuse\Objects\OpenObservationRegistry;
 use VirgilDotCodes\Langfuse\Prompt\CurrentPromptRegistry;
 use VirgilDotCodes\Langfuse\Prompt\PromptManager;
+use VirgilDotCodes\Langfuse\Tracing\ActiveObservations;
 use VirgilDotCodes\Langfuse\Tracing\LangfuseTracing;
 use VirgilDotCodes\Langfuse\Tracing\NullTraceContextResolver;
 
@@ -61,6 +65,8 @@ class LangfuseClient implements LangfuseClientInterface
     private LangfuseTrace $currentTrace;
 
     private bool $shuttingDown = false;
+
+    private readonly ActiveObservations $activeObservations;
 
     public function __construct(
         private readonly ScoreBatcherInterface $batcher,
@@ -79,6 +85,11 @@ class LangfuseClient implements LangfuseClientInterface
         private readonly TraceContextResolverInterface $contextResolver = new NullTraceContextResolver(),
     ) {
         $this->currentTrace = new NullLangfuseTrace();
+        $this->activeObservations = new ActiveObservations(
+            $this->registry,
+            fn(string $name): LangfuseTrace => $this->trace(new TraceBody(name: $name)),
+            $this->tracing,
+        );
     }
 
     public function trace(TraceBody $body): LangfuseTrace
@@ -143,6 +154,36 @@ class LangfuseClient implements LangfuseClientInterface
     public function setCurrentTrace(LangfuseTrace $trace): void
     {
         $this->currentTrace = $trace;
+    }
+
+    public function observe(string $name, callable $fn, ObservationType $asType = ObservationType::Span): mixed
+    {
+        return $this->activeObservations->observe($name, $fn, $asType);
+    }
+
+    public function startActiveObservation(
+        string $name,
+        ObservationType $asType = ObservationType::Span,
+    ): LangfuseSpan|LangfuseGeneration {
+        return $this->activeObservations->startActive($name, $asType);
+    }
+
+    public function currentObservation(): LangfuseSpan|LangfuseGeneration|null
+    {
+        return $this->activeObservations->current();
+    }
+
+    /**
+     * With tracing disabled it only runs the callback: nothing is stamped on
+     * the application's spans for a Langfuse that sends nothing.
+     */
+    public function propagateAttributes(array $attributes, callable $fn): mixed
+    {
+        if ($this->tracing->isDisabled()) {
+            return $fn();
+        }
+
+        return $this->activeObservations->propagate($attributes, $fn);
     }
 
     public function score(ScoreBody $body): void
@@ -247,9 +288,10 @@ class LangfuseClient implements LangfuseClientInterface
 
     /**
      * Ends every open observation - as an ERROR when the unit of work failed -
-     * and flushes spans and scores. One step failing does not stop the next,
-     * and a shutdown started from inside one (an export job run inline, say)
-     * returns at once.
+     * flushes spans and scores, and restores the context that was current
+     * before any active observation started. One step failing does not stop
+     * the next, and a shutdown started from inside one (an export job run
+     * inline, say) returns at once.
      */
     public function shutdown(bool $failed = false): void
     {
@@ -264,6 +306,8 @@ class LangfuseClient implements LangfuseClientInterface
             $this->attempt('spans', fn(): bool => $this->tracing->forceFlush());
             $this->attempt('scores', fn() => $this->batcher->flush());
         } finally {
+            $this->restoreContext();
+
             // The unit of work is over: drop the references so a long-running process
             // that shuts down repeatedly does not accumulate them, and so the next
             // unit of work starts without the ended trace or an unconsumed prompt.
@@ -272,6 +316,15 @@ class LangfuseClient implements LangfuseClientInterface
             $this->promptRegistry->clear();
             $this->tracing->clearInUse(Container::getInstance());
             $this->shuttingDown = false;
+        }
+    }
+
+    private function restoreContext(): void
+    {
+        try {
+            $this->activeObservations->detachAll();
+        } catch (Throwable $throwable) {
+            Log::warning('Langfuse shutdown could not restore the context', ['message' => $throwable->getMessage()]);
         }
     }
 

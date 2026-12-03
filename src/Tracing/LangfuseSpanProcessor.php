@@ -7,11 +7,14 @@ namespace VirgilDotCodes\Langfuse\Tracing;
 use OpenTelemetry\API\Baggage\Baggage;
 use OpenTelemetry\API\Trace\Span;
 use OpenTelemetry\API\Trace\SpanInterface;
+use OpenTelemetry\Context\Context;
 use OpenTelemetry\Context\ContextInterface;
 use OpenTelemetry\SDK\Common\Future\CancellationInterface;
 use OpenTelemetry\SDK\Trace\ReadableSpanInterface;
 use OpenTelemetry\SDK\Trace\ReadWriteSpanInterface;
 use OpenTelemetry\SDK\Trace\SpanProcessorInterface;
+use VirgilDotCodes\Langfuse\Tracing\Attributes\AttributeEncoder;
+use VirgilDotCodes\Langfuse\Tracing\Attributes\MetadataCap;
 use VirgilDotCodes\Langfuse\Version;
 use WeakMap;
 
@@ -27,6 +30,13 @@ use WeakMap;
  * baggage already claims its trace for a Langfuse root upstream. A parent only
  * counts as sent when this processor saw it start: a span of another tracer
  * provider never reaches Langfuse through it, whatever its attributes.
+ *
+ * Every span that starts - meant for Langfuse or not - takes the attributes
+ * Langfuse::propagateAttributes() carries where it starts, best effort: a span
+ * already at its attribute limit keeps its own, and each metadata map stays
+ * within its cap across what the span carries and what is propagated.
+ *
+ * @phpstan-import-type AttributeMap from AttributeEncoder
  */
 final class LangfuseSpanProcessor implements SpanProcessorInterface
 {
@@ -47,9 +57,18 @@ final class LangfuseSpanProcessor implements SpanProcessorInterface
         $this->started = new WeakMap();
     }
 
+    /**
+     * Whether the span started on a tracer provider this processor is part of.
+     */
+    public function sawStart(SpanInterface $span): bool
+    {
+        return $span instanceof ReadableSpanInterface && isset($this->started[$span]);
+    }
+
     public function onStart(ReadWriteSpanInterface $span, ContextInterface $parentContext): void
     {
         $this->started[$span] = true;
+        MetadataCap::set($span, $this->propagatedAttributes($parentContext));
 
         if ($this->isAppRoot($span, $parentContext)) {
             $span->setAttribute(self::APP_ROOT_ATTRIBUTE, true);
@@ -73,6 +92,20 @@ final class LangfuseSpanProcessor implements SpanProcessorInterface
     public function shutdown(?CancellationInterface $cancellation = null): bool
     {
         return $this->batch->shutdown($cancellation);
+    }
+
+    /**
+     * What Langfuse::propagateAttributes() carries for the span: through its
+     * parent context, or - for a span given a parent outside it, as the
+     * package's own spans are - through the context current where it starts.
+     *
+     * @return AttributeMap
+     */
+    private function propagatedAttributes(ContextInterface $parentContext): array
+    {
+        $attributes = PropagatedAttributes::from($parentContext);
+
+        return $attributes !== [] ? $attributes : PropagatedAttributes::from(Context::getCurrent());
     }
 
     private function isAppRoot(ReadWriteSpanInterface $span, ContextInterface $parentContext): bool

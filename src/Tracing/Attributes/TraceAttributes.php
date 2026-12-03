@@ -50,8 +50,31 @@ final class TraceAttributes
             $this->forExperiment($trace->experiment),
             $this->forExperimentItem($trace->experimentItem, $rootObservationId),
             $this->encoder->metadata('langfuse.trace.metadata.', $trace->metadata),
-            $this->encoder->metadata('langfuse.experiment.metadata.', $trace->experiment?->metadata),
+            $this->experimentMetadata($trace),
         );
+    }
+
+    /**
+     * The experiment the trace runs, its metadata and its dataset item, which
+     * link a span to the item.
+     *
+     * @return AttributeMap
+     */
+    public function forExperimentRun(TraceBody $trace, string $rootObservationId): array
+    {
+        return array_merge(
+            $this->forExperiment($trace->experiment),
+            $this->forExperimentItem($trace->experimentItem, $rootObservationId),
+            $this->experimentMetadata($trace),
+        );
+    }
+
+    /**
+     * @return AttributeMap
+     */
+    private function experimentMetadata(TraceBody $trace): array
+    {
+        return $this->encoder->metadata('langfuse.experiment.metadata.', $trace->experiment?->metadata);
     }
 
     /**

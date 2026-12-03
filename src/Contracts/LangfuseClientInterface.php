@@ -12,6 +12,7 @@ use VirgilDotCodes\Langfuse\Dto\DatasetItemQuery;
 use VirgilDotCodes\Langfuse\Dto\DatasetItemResponse;
 use VirgilDotCodes\Langfuse\Dto\DatasetListResponse;
 use VirgilDotCodes\Langfuse\Dto\DatasetResponse;
+use VirgilDotCodes\Langfuse\Dto\ExperimentContext;
 use VirgilDotCodes\Langfuse\Dto\ExperimentItemListResponse;
 use VirgilDotCodes\Langfuse\Dto\ExperimentItemQuery;
 use VirgilDotCodes\Langfuse\Dto\ExperimentListResponse;
@@ -28,6 +29,9 @@ use VirgilDotCodes\Langfuse\Dto\ScoreListResponse;
 use VirgilDotCodes\Langfuse\Dto\ScoreQuery;
 use VirgilDotCodes\Langfuse\Dto\ScoreResponse;
 use VirgilDotCodes\Langfuse\Dto\TraceBody;
+use VirgilDotCodes\Langfuse\Enums\ObservationType;
+use VirgilDotCodes\Langfuse\Objects\LangfuseGeneration;
+use VirgilDotCodes\Langfuse\Objects\LangfuseSpan;
 use VirgilDotCodes\Langfuse\Objects\LangfuseTrace;
 
 interface LangfuseClientInterface
@@ -43,6 +47,62 @@ interface LangfuseClientInterface
     public function currentTrace(): LangfuseTrace;
 
     public function setCurrentTrace(LangfuseTrace $trace): void;
+
+    /**
+     * Runs $fn inside a new observation that is the active OpenTelemetry span
+     * while it runs, so spans started inside - by the package, a library or the
+     * application - nest under it. It nests under the active observation or,
+     * with none, starts a trace of the same name under any active span. The
+     * observation ends with what $fn returns as its output, or as an ERROR
+     * when $fn throws, and the exception is rethrown. A generator returned by
+     * $fn is wrapped so each step runs inside the observation, which ends when
+     * the generator finishes; one abandoned is ended by shutdown(). With
+     * tracing turned off nothing is activated: the code inside keeps the
+     * application's active span. So does a span of another tracer provider -
+     * an APM's - which stays active over the observation; observations
+     * started inside still nest under it.
+     *
+     * @param callable(LangfuseSpan|LangfuseGeneration): mixed $fn
+     * @return mixed what $fn returns, or a generator that runs the one it returns
+     */
+    public function observe(string $name, callable $fn, ObservationType $asType = ObservationType::Span): mixed;
+
+    /**
+     * Starts an observation, as observe() does, that is the active span until
+     * it ends. End it in the reverse order of starting; one ended early logs a
+     * warning and the context still comes back right. shutdown() ends one left
+     * open and restores the context it started in. With tracing turned off it
+     * is never made active.
+     */
+    public function startActiveObservation(
+        string $name,
+        ObservationType $asType = ObservationType::Span,
+    ): LangfuseSpan|LangfuseGeneration;
+
+    /**
+     * The observation started by observe() or startActiveObservation() that
+     * the code runs in, or null.
+     */
+    public function currentObservation(): LangfuseSpan|LangfuseGeneration|null;
+
+    /**
+     * Runs $fn with the user, session, tags, metadata and experiment given set
+     * on the active span and on every span that starts inside - the package's
+     * and any other instrumentation's. Nested calls add to the outer ones.
+     *
+     * @template T
+     *
+     * @param array{
+     *     userId?: string|null,
+     *     sessionId?: string|null,
+     *     tags?: array<string>|null,
+     *     metadata?: array<string, mixed>|null,
+     *     experiment?: ExperimentContext|null,
+     * } $attributes
+     * @param callable(): T $fn
+     * @return T
+     */
+    public function propagateAttributes(array $attributes, callable $fn): mixed;
 
     /**
      * The body's `timestamp`, together with its id and name, decides whether a
@@ -91,8 +151,8 @@ interface LangfuseClientInterface
 
     /**
      * Ends every observation that is still open - as an ERROR when $failed -
-     * flushes, and resets the current trace and pending prompt for the next
-     * unit of work. The terminate hook and the end of every queue job attempt
+     * flushes, restores the context active observations replaced, and resets
+     * the current trace and pending prompt for the next unit of work. The terminate hook and the end of every queue job attempt
      * call it; call it yourself at the end of each unit of work of a
      * long-running CLI command.
      */

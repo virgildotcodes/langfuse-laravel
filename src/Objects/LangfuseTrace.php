@@ -6,6 +6,7 @@ namespace VirgilDotCodes\Langfuse\Objects;
 
 use Illuminate\Container\Container;
 use Illuminate\Support\Facades\Log;
+use OpenTelemetry\Context\Context;
 use VirgilDotCodes\Langfuse\Contracts\EndsOnShutdownInterface;
 use VirgilDotCodes\Langfuse\Contracts\ScoreBatcherInterface;
 use VirgilDotCodes\Langfuse\Dto\EventBody;
@@ -18,6 +19,7 @@ use VirgilDotCodes\Langfuse\Enums\ObservationLevel;
 use VirgilDotCodes\Langfuse\Tracing\Attributes\ObservationAttributes;
 use VirgilDotCodes\Langfuse\Tracing\LangfuseTracing;
 use VirgilDotCodes\Langfuse\Tracing\ObservationSpan;
+use VirgilDotCodes\Langfuse\Tracing\PropagatedAttributes;
 
 /**
  * A trace and its root observation: an OpenTelemetry span started when the
@@ -62,7 +64,7 @@ class LangfuseTrace implements EndsOnShutdownInterface
         // With tracing disabled the root has no valid trace id; the trace still
         // needs one of its own, so its scores keep pointing at it alone.
         $this->id = $this->root->hasValidIds() ? $this->root->traceId() : ($body->id ?? IdGenerator::traceId());
-        $this->root->setAttributes($this->attributes->forRoot($body, $this->root->spanId()));
+        $this->setRootAttributes();
 
         $this->registry?->register($this);
     }
@@ -105,7 +107,7 @@ class LangfuseTrace implements EndsOnShutdownInterface
 
         $this->body = $this->body->mergedWith($body);
         $this->root->rename($body->name);
-        $this->root->setAttributes($this->attributes->forRoot($this->body, $this->getRootObservationId()));
+        $this->setRootAttributes();
     }
 
     public function span(SpanBody $span): LangfuseSpan
@@ -181,6 +183,19 @@ class LangfuseTrace implements EndsOnShutdownInterface
 
         $this->root->setAttributes($this->attributes->forEnd($output, $level, $statusMessage));
         $this->root->end($endTime ?? IdGenerator::timestamp(), $level, $statusMessage);
+    }
+
+    /**
+     * The trace's fields on its root, under what Langfuse::propagateAttributes()
+     * carries where they are set: that wins on the root as it does on every
+     * child, whose propagated attributes are stamped when it starts.
+     */
+    private function setRootAttributes(): void
+    {
+        $this->root->setAttributes(array_merge(
+            $this->attributes->forRoot($this->body, $this->getRootObservationId()),
+            PropagatedAttributes::from(Context::getCurrent()),
+        ));
     }
 
     public function endOnShutdown(bool $failed = false): void

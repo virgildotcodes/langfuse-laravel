@@ -18,6 +18,7 @@ use Tests\Fixtures\Queue\TracesLangfuseJob;
 use Tests\Fixtures\Shutdown\ShutdownProbe;
 use Tests\Support\LangfuseTestState;
 use Tests\Support\OtlpWire;
+use VirgilDotCodes\Langfuse\Contracts\EndsOnShutdownInterface;
 use VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface;
 use VirgilDotCodes\Langfuse\Dto\GenerationBody;
 use VirgilDotCodes\Langfuse\Dto\ScoreBody;
@@ -333,6 +334,32 @@ it('ends the other open observations and still flushes when one cannot be ended'
     workNextDatabaseJob();
 
     expect(queueLifecycleExportedSpanNames())->toContain('next-unit', 'next-unit-span');
+});
+
+it('ends and exports the other open observations when one cannot say whether it has ended', function () {
+    Log::spy();
+
+    $langfuse = app(LangfuseClientInterface::class);
+    $root = $langfuse->trace(new TraceBody(name: 'resilient-root'));
+    $child = $root->span(new SpanBody(name: 'healthy-child'));
+
+    app(OpenObservationRegistry::class)->register(new class () implements EndsOnShutdownInterface {
+        public function endOnShutdown(bool $failed = false): void {}
+
+        public function hasEnded(): bool
+        {
+            throw new RuntimeException('cannot tell');
+        }
+    });
+
+    $langfuse->shutdown();
+
+    expect($root->hasEnded())->toBeTrue()
+        ->and($child->hasEnded())->toBeTrue()
+        ->and(queueLifecycleExportedSpanNames())->toContain('healthy-child', 'resilient-root');
+
+    Log::shouldHaveReceived('warning')->once()
+        ->withArgs(fn(string $message): bool => $message === 'Langfuse observation could not be ended by shutdown');
 });
 
 it('runs a shutdown that is started again from inside it only once', function () {

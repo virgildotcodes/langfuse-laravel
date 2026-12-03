@@ -18,11 +18,13 @@ use VirgilDotCodes\Langfuse\Dto\EventBody;
 use VirgilDotCodes\Langfuse\Dto\Timestamp;
 use VirgilDotCodes\Langfuse\Enums\ObservationLevel;
 use VirgilDotCodes\Langfuse\Tracing\Attributes\AttributeEncoder;
+use VirgilDotCodes\Langfuse\Tracing\Attributes\MetadataCap;
 
 /**
  * The OpenTelemetry span behind one observation handle. Handles never make
  * their span the active one: a child names its parent explicitly, so code that
- * runs between a handle's start and end keeps the context it had.
+ * runs between a handle's start and end keeps the context it had. Only
+ * Langfuse::observe() and its siblings activate one, around the code they run.
  *
  * Times arrive as the ISO 8601 strings of the body DTOs and are sent as
  * nanoseconds; one that cannot be parsed is replaced by the current time, with
@@ -139,11 +141,23 @@ final class ObservationSpan
     }
 
     /**
+     * The context with this span as the active one, for code that runs inside
+     * the observation and should nest under it.
+     */
+    public function storeInContext(ContextInterface $context): ContextInterface
+    {
+        return $this->span->storeInContext($context);
+    }
+
+    /**
+     * Each metadata map stays within its cap across everything the span
+     * carries, propagated attributes included.
+     *
      * @param AttributeMap $attributes
      */
     public function setAttributes(array $attributes): void
     {
-        $this->span->setAttributes($attributes);
+        MetadataCap::set($this->span, $attributes);
     }
 
     /**

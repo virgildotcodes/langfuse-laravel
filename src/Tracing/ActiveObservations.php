@@ -1,0 +1,281 @@
+<?php
+
+declare(strict_types=1);
+
+namespace VirgilDotCodes\Langfuse\Tracing;
+
+use Closure;
+use Generator;
+use JsonSerializable;
+use OpenTelemetry\API\Trace\Span;
+use OpenTelemetry\Context\Context;
+use OpenTelemetry\Context\ContextInterface;
+use OpenTelemetry\Context\ContextKeyInterface;
+use Throwable;
+use VirgilDotCodes\Langfuse\Dto\GenerationBody;
+use VirgilDotCodes\Langfuse\Dto\SpanBody;
+use VirgilDotCodes\Langfuse\Enums\ObservationLevel;
+use VirgilDotCodes\Langfuse\Enums\ObservationType;
+use VirgilDotCodes\Langfuse\Objects\LangfuseGeneration;
+use VirgilDotCodes\Langfuse\Objects\LangfuseSpan;
+use VirgilDotCodes\Langfuse\Objects\LangfuseTrace;
+use VirgilDotCodes\Langfuse\Objects\OpenObservationRegistry;
+use VirgilDotCodes\Langfuse\Tracing\Attributes\MetadataCap;
+
+/**
+ * Observations that are the active OpenTelemetry span while code runs, so
+ * whatever starts a span in that code - the package, an instrumented library,
+ * the application - nests under them. The only place the package makes one
+ * of its spans active.
+ *
+ * The span of another tracer provider - an APM's, alongside the package's own
+ * provider - stays the active one instead (see LangfuseTracing::activates()):
+ * the observation is still the current one, and observations started inside
+ * still nest under it, but the APM's spans nest under its own.
+ *
+ * An observation starts under the active one, or - with none - as the child
+ * of a new trace named after it, nested under any active span of the
+ * application, which ends when the observation does.
+ *
+ * @phpstan-import-type Propagated from PropagatedAttributes
+ */
+final class ActiveObservations
+{
+    /** @var ContextKeyInterface<array{observation: LangfuseSpan|LangfuseGeneration, activeSpanId: string}>|null */
+    private static ?ContextKeyInterface $observationKey = null;
+
+    private readonly ScopeStack $scopes;
+
+    /**
+     * @param OpenObservationRegistry $registry the registry the client's handles register in
+     * @param Closure(string): LangfuseTrace $startTrace starts a trace with the given name through the client
+     * @param LangfuseTracing $tracing decides whether an observation is activated: never while tracing is off
+     */
+    public function __construct(
+        private readonly OpenObservationRegistry $registry,
+        private readonly Closure $startTrace,
+        private readonly LangfuseTracing $tracing,
+    ) {
+        $this->scopes = new ScopeStack();
+    }
+
+    /**
+     * @param callable(LangfuseSpan|LangfuseGeneration): mixed $fn
+     * @return mixed what $fn returns, or a generator that runs the one it returns
+     */
+    public function observe(string $name, callable $fn, ObservationType $asType): mixed
+    {
+        $observation = $this->start($name, $asType);
+        $context = $this->activatedContext($observation);
+
+        try {
+            $result = $this->runIn($context, static fn(): mixed => $fn($observation));
+        } catch (Throwable $throwable) {
+            $this->finish($observation, $throwable);
+
+            throw $throwable;
+        }
+
+        if ($result instanceof Generator) {
+            return ObservedGenerator::wrap(
+                $result,
+                $context === null ? static fn(Closure $step): mixed => $step() : $this->scopes->stepping($context, $result),
+                fn(?Throwable $failure, mixed $returned) => $this->finish($observation, $failure, $returned),
+            );
+        }
+
+        $this->finish($observation, null, $result);
+
+        return $result;
+    }
+
+    /**
+     * An observation that is the active one until it ends.
+     */
+    public function startActive(string $name, ObservationType $asType): LangfuseSpan|LangfuseGeneration
+    {
+        $observation = $this->start($name, $asType);
+        $context = $this->activatedContext($observation);
+
+        if ($context !== null) {
+            $scope = $this->scopes->attach($context);
+
+            $this->registry->whenEnded($observation, fn() => $this->scopes->detach($scope));
+        }
+
+        return $observation;
+    }
+
+    /**
+     * The observation activated last, while the span active with it - its
+     * own, or the one left active over it - still is.
+     */
+    public function current(): LangfuseSpan|LangfuseGeneration|null
+    {
+        $context = Context::getCurrent();
+        $current = $context->get(self::observationKey());
+
+        if ($current === null) {
+            return null;
+        }
+
+        return Span::fromContext($context)->getContext()->getSpanId() === $current['activeSpanId'] ? $current['observation'] : null;
+    }
+
+    /**
+     * @template T
+     *
+     * @param Propagated $attributes
+     * @param callable(): T $fn
+     * @return T
+     */
+    public function propagate(array $attributes, callable $fn): mixed
+    {
+        $context = PropagatedAttributes::add(Context::getCurrent(), PropagatedAttributes::map($attributes));
+
+        // The active span takes what every span started inside takes: these values combined with the outer calls'.
+        // So does the current observation when another provider's span was left active over it.
+        $values = PropagatedAttributes::from($context);
+        $active = Span::getCurrent();
+        MetadataCap::set($active, $values);
+
+        $observed = $this->current()?->storeInContext(Context::getRoot());
+
+        if ($observed !== null && Span::fromContext($observed) !== $active) {
+            MetadataCap::set(Span::fromContext($observed), $values);
+        }
+
+        return $this->scopes->run($context, $fn);
+    }
+
+    /**
+     * Restores the context that was current before any of these observations
+     * became active: what shutdown leaves behind.
+     */
+    public function detachAll(): void
+    {
+        $this->scopes->detachAll();
+    }
+
+    /**
+     * The context that makes the observation the current one, or null when
+     * tracing is off: its span then records nothing, and activating it would
+     * hide the application's own active span from the code inside.
+     */
+    private function activatedContext(LangfuseSpan|LangfuseGeneration $observation): ?ContextInterface
+    {
+        return $this->tracing->isDisabled() ? null : $this->contextOf($observation);
+    }
+
+    /**
+     * @template T
+     *
+     * @param Closure(): T $fn
+     * @return T
+     */
+    private function runIn(?ContextInterface $context, Closure $fn): mixed
+    {
+        return $context === null ? $fn() : $this->scopes->run($context, $fn);
+    }
+
+    private function start(string $name, ObservationType $type): LangfuseSpan|LangfuseGeneration
+    {
+        $parent = $this->current();
+
+        if ($parent !== null) {
+            return $this->child($parent, $name, $type);
+        }
+
+        $trace = ($this->startTrace)($name);
+        $observation = $this->child($trace, $name, $type);
+
+        $this->registry->whenEnded($observation, static function () use ($trace, $observation): void {
+            $ended = $observation->getBody();
+
+            $trace->end(output: $ended->output, statusMessage: $ended->statusMessage, level: $ended->level);
+        });
+
+        return $observation;
+    }
+
+    private function child(
+        LangfuseTrace|LangfuseSpan|LangfuseGeneration $parent,
+        string $name,
+        ObservationType $type,
+    ): LangfuseSpan|LangfuseGeneration {
+        return $type === ObservationType::Generation
+            ? $parent->generation(new GenerationBody(name: $name))
+            : $parent->span(new SpanBody(name: $name, type: $type));
+    }
+
+    /**
+     * The current context with the observation as the one currentObservation()
+     * returns, and its span as the active one unless the span active now stays.
+     */
+    private function contextOf(LangfuseSpan|LangfuseGeneration $observation): ContextInterface
+    {
+        $current = Context::getCurrent();
+        $context = $observation->storeInContext($current);
+
+        if (! $this->tracing->activates(Span::fromContext($context), $current)) {
+            $context = Span::fromContext($current)->storeInContext($context);
+        }
+
+        return $context->with(self::observationKey(), [
+            'observation' => $observation,
+            'activeSpanId' => Span::fromContext($context)->getContext()->getSpanId(),
+        ]);
+    }
+
+    /**
+     * Ends the observation unless the code it ran already did: as an ERROR
+     * when that code threw, otherwise with what it returned as the output.
+     */
+    private function finish(LangfuseSpan|LangfuseGeneration $observation, ?Throwable $failure, mixed $result = null): void
+    {
+        if ($observation->hasEnded()) {
+            return;
+        }
+
+        if ($failure !== null) {
+            $this->end($observation, null, $failure->getMessage(), ObservationLevel::ERROR);
+
+            return;
+        }
+
+        $this->end($observation, $this->output($result), null, null);
+    }
+
+    private function end(
+        LangfuseSpan|LangfuseGeneration $observation,
+        mixed $output,
+        ?string $statusMessage,
+        ?ObservationLevel $level,
+    ): void {
+        // Split by type only for PHPStan, which rejects named arguments on a union whose end() parameters differ.
+        if ($observation instanceof LangfuseGeneration) {
+            $observation->end(output: $output, statusMessage: $statusMessage, level: $level);
+
+            return;
+        }
+
+        $observation->end(output: $output, statusMessage: $statusMessage, level: $level);
+    }
+
+    /**
+     * Data is sent as the output; objects that do not describe themselves as
+     * data are not.
+     */
+    private function output(mixed $result): mixed
+    {
+        return is_scalar($result) || is_array($result) || $result instanceof JsonSerializable ? $result : null;
+    }
+
+    /**
+     * @return ContextKeyInterface<array{observation: LangfuseSpan|LangfuseGeneration, activeSpanId: string}>
+     */
+    private static function observationKey(): ContextKeyInterface
+    {
+        return self::$observationKey ??= Context::createKey('langfuse.observation');
+    }
+}

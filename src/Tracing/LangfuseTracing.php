@@ -10,9 +10,12 @@ use Illuminate\Contracts\Container\Container;
 use OpenTelemetry\API\Common\Time\Clock;
 use OpenTelemetry\API\Common\Time\ClockInterface;
 use OpenTelemetry\API\Trace\NoopTracer;
+use OpenTelemetry\API\Trace\Span;
+use OpenTelemetry\API\Trace\SpanInterface;
 use OpenTelemetry\API\Trace\TracerInterface;
 use OpenTelemetry\API\Trace\TracerProviderInterface;
 use OpenTelemetry\Context\Context;
+use OpenTelemetry\Context\ContextInterface;
 use OpenTelemetry\SDK\Common\Attribute\Attributes;
 use OpenTelemetry\SDK\Common\Util\ShutdownHandler;
 use OpenTelemetry\SDK\Resource\ResourceInfo;
@@ -59,7 +62,7 @@ final class LangfuseTracing
     /** @var Closure(SpanExporterInterface): SpanProcessorInterface */
     private readonly Closure $exportProcessor;
 
-    private ?SpanProcessorInterface $processor = null;
+    private ?LangfuseSpanProcessor $processor = null;
 
     private ?TracerProviderInterface $appProvider = null;
 
@@ -157,6 +160,26 @@ final class LangfuseTracing
         return $this->mask;
     }
 
+    /**
+     * Whether a Langfuse span is made the active span over the context's own.
+     * It is not when that span records for another tracer provider - an APM
+     * alongside the package's own provider, whose spans started inside would
+     * then get a parent it never receives - or when the Langfuse span records
+     * nothing and would hide it. Spans the package's provider or the
+     * application's provider carrying the span processor started are seen,
+     * so in app-provider mode Langfuse spans are made active over them.
+     */
+    public function activates(SpanInterface $langfuseSpan, ContextInterface $current): bool
+    {
+        $active = Span::fromContext($current);
+
+        if (! $active->isRecording()) {
+            return true;
+        }
+
+        return $langfuseSpan->isRecording() && $this->processor?->sawStart($active) === true;
+    }
+
     public function tracer(): TracerInterface
     {
         if ($this->isDisabled()) {
@@ -196,12 +219,15 @@ final class LangfuseTracing
         return $this->processor?->forceFlush() ?? true;
     }
 
-    private function isDisabled(): bool
+    /**
+     * Whether nothing is traced: Langfuse or OpenTelemetry is turned off.
+     */
+    public function isDisabled(): bool
     {
         return ! $this->recordsEverything && (! $this->config->enabled || Sdk::isDisabled());
     }
 
-    private function buildProcessor(): SpanProcessorInterface
+    private function buildProcessor(): LangfuseSpanProcessor
     {
         $exporter = $this->container->make(self::SPAN_EXPORTER);
 

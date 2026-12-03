@@ -127,7 +127,69 @@ $completionGen->end(
 $trace->end(output: 'RAG stands for...');
 ```
 
-Call `span()`, `generation()`, or `event()` on both traces and spans. Parent-child relationships are set automatically: observations created from the trace nest under its root observation, observations created from a span nest under that span.
+Call `span()`, `generation()`, or `event()` on both traces and spans, and `span()` or `generation()` on a generation (a tool call it made, say). Parent-child relationships are set automatically: observations created from the trace nest under its root observation, observations created from a span nest under that span.
+
+These handles never become the active OpenTelemetry span, so code that runs while one is open does not nest under it on its own. To nest everything that runs inside - your own observations, an instrumented library's spans - use an active observation.
+
+## Active observations
+
+`Langfuse::observe()` runs a callback inside a new observation that is the active OpenTelemetry span while the callback runs:
+
+```php
+use VirgilDotCodes\Langfuse\Dto\GenerationBody;
+use VirgilDotCodes\Langfuse\Enums\ObservationType;
+use VirgilDotCodes\Langfuse\Objects\LangfuseGeneration;
+
+$answer = Langfuse::observe('answer-question', function () use ($question) {
+    $context = Langfuse::observe('retrieve', fn() => $retriever->search($question), ObservationType::Retriever);
+
+    return Langfuse::observe('llm', function (LangfuseGeneration $generation) use ($question, $context) {
+        $generation->update(new GenerationBody(model: 'gpt-4o', input: $question));
+
+        return $llm->complete($question, $context);
+    }, ObservationType::Generation);
+});
+```
+
+- The callback receives the observation: a `LangfuseGeneration` for `ObservationType::Generation`, a `LangfuseSpan` of the given type otherwise.
+- An observation nests under the active one. With none active, `observe()` starts a trace of the same name - under the active span of your own OpenTelemetry instrumentation, if there is one - and the observation is that trace's child; the trace ends with it, with the same level, status and output.
+- What the callback returns is the observation's output (scalars, arrays and `JsonSerializable` objects; other objects are left out) and is returned from `observe()`. When the callback throws, the observation ends as an `ERROR` with the exception's message and the same exception is rethrown, so every enclosing `observe()` ends as an `ERROR` too. An observation the callback ended itself is left as it ended.
+- When the callback returns a generator, `observe()` returns a generator that runs it step by step with the observation active: your code has its own context back at every `yield`, so several streams can be consumed in turn. The observation ends when the generator finishes or throws. One you stop consuming stays open and is ended by `Langfuse::shutdown()` as a `WARNING`.
+- Spans any library starts inside the callback nest under the observation, and attributes a library sets on the active span (`Span::getCurrent()->setAttribute('gen_ai.usage.input_tokens', 12)`, say) reach Langfuse on the observation.
+
+`Langfuse::startActiveObservation()` starts the same kind of observation for code that cannot be wrapped in a callback. It is the active span until you end it:
+
+```php
+$import = Langfuse::startActiveObservation('import-orders', ObservationType::Agent);
+
+// ... everything here nests under it
+
+$import->end(output: $summary);
+```
+
+End active observations in the reverse order you started them. Ending one early logs a warning and the context still comes back right: the ones started inside it stay active until they end, and then the context that was current before the early one returns. `Langfuse::shutdown()` - run at the end of every request and job - ends any still open as a `WARNING` and restores the context that was current when they started, even when that was a span of your own instrumentation.
+
+`Langfuse::currentObservation()` returns the observation started by `observe()` or `startActiveObservation()` that the code runs in, or `null`.
+
+Alongside an APM that has its own tracer provider while Langfuse traces through the package's, the APM's span stays the active one inside `observe()` and `startActiveObservation()` - as it does when the sample rate leaves the Langfuse span out - so the spans the APM starts there nest under its own and its trace stays whole. Langfuse nesting is unaffected: observations started inside still nest under the current one, which `currentObservation()` returns. For one combined tree in both, [use your own provider](#using-your-own-opentelemetry-provider).
+
+## Propagating attributes
+
+`Langfuse::propagateAttributes()` puts trace-level attributes on the active span and on every span started while its callback runs - the package's own and any other instrumentation's, through [your own provider](#using-your-own-opentelemetry-provider) too - so Langfuse can filter all of them by user, session, tag, metadata or experiment:
+
+```php
+use VirgilDotCodes\Langfuse\Dto\ExperimentContext;
+
+$answer = Langfuse::propagateAttributes([
+    'userId' => (string) $user->id,
+    'sessionId' => $conversation->id,
+    'tags' => ['beta'],
+    'metadata' => ['plan' => 'pro'],
+    'experiment' => ExperimentContext::named('prompt-v2', datasetId: $dataset->id),
+], fn() => $agent->run($question));
+```
+
+Nested calls add to the outer ones: a key given again replaces the outer value and tags are combined. The values go on under the keys a trace's own use (`user.id`, `session.id`, `langfuse.trace.tags`, `langfuse.trace.metadata.*`, `langfuse.experiment.*`) and replace what a span set for those keys itself. They are set best effort: a span of your own provider already at its attribute limit keeps its own attributes and the propagated ones are dropped.
 
 ## Using your own OpenTelemetry provider
 

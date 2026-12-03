@@ -6,6 +6,7 @@ namespace VirgilDotCodes\Langfuse\Objects;
 
 use Illuminate\Container\Container;
 use Illuminate\Support\Facades\Log;
+use OpenTelemetry\Context\ContextInterface;
 use VirgilDotCodes\Langfuse\Contracts\EndsOnShutdownInterface;
 use VirgilDotCodes\Langfuse\Contracts\ScoreBatcherInterface;
 use VirgilDotCodes\Langfuse\Dto\EventBody;
@@ -15,8 +16,10 @@ use VirgilDotCodes\Langfuse\Dto\ScoreBody;
 use VirgilDotCodes\Langfuse\Dto\SpanBody;
 use VirgilDotCodes\Langfuse\Enums\ObservationLevel;
 use VirgilDotCodes\Langfuse\Tracing\Attributes\ObservationAttributes;
+use VirgilDotCodes\Langfuse\Tracing\Attributes\TraceAttributes;
 use VirgilDotCodes\Langfuse\Tracing\LangfuseTracing;
 use VirgilDotCodes\Langfuse\Tracing\ObservationSpan;
+use VirgilDotCodes\Langfuse\Tracing\PropagatedAttributes;
 
 /**
  * A span observation: an OpenTelemetry span started under its parent when the
@@ -99,6 +102,21 @@ class LangfuseSpan implements EndsOnShutdownInterface
     }
 
     /**
+     * The context with this observation's span as the active one.
+     *
+     * @internal what Langfuse::observe() and its siblings activate
+     */
+    public function storeInContext(ContextInterface $context): ContextInterface
+    {
+        // A library's span started inside links to the trace's experiment item
+        // as the trace's own spans do.
+        return PropagatedAttributes::add(
+            $this->span->storeInContext($context),
+            (new TraceAttributes())->forExperimentRun($this->trace->getBody(), $this->trace->getRootObservationId()),
+        );
+    }
+
+    /**
      * Folds the fields the body gives into the observation: onto the open
      * span, and into what end() and the children started from now on use.
      */
@@ -170,6 +188,10 @@ class LangfuseSpan implements EndsOnShutdownInterface
         $this->batcher->enqueueScore($target->withEnvironment($this->trace->getBody()->environment));
     }
 
+    /**
+     * A second call is ignored. What waits on the observation's end - an
+     * active observation's context, say - runs once the span has ended.
+     */
     public function end(
         ?string $endTime = null,
         mixed $output = null,
@@ -183,17 +205,20 @@ class LangfuseSpan implements EndsOnShutdownInterface
         }
 
         $this->ended = true;
-        $this->registry?->unregister($this);
 
-        $this->body = $this->body->completed(
-            endTime: $endTime ?? IdGenerator::timestamp(),
-            output: $output,
-            statusMessage: $statusMessage,
-            level: $level,
-        );
+        try {
+            $this->body = $this->body->completed(
+                endTime: $endTime ?? IdGenerator::timestamp(),
+                output: $output,
+                statusMessage: $statusMessage,
+                level: $level,
+            );
 
-        $this->span->setAttributes($this->attributes->forEnd($output, $level, $statusMessage));
-        $this->span->end((string) $this->body->endTime, $this->body->level, $this->body->statusMessage);
+            $this->span->setAttributes($this->attributes->forEnd($output, $level, $statusMessage));
+            $this->span->end((string) $this->body->endTime, $this->body->level, $this->body->statusMessage);
+        } finally {
+            $this->registry?->unregister($this);
+        }
     }
 
     public function endOnShutdown(bool $failed = false): void

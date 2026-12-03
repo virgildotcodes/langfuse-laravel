@@ -19,7 +19,10 @@ use VirgilDotCodes\Langfuse\Dto\PromptFactory;
 use VirgilDotCodes\Langfuse\Dto\PromptListResponse;
 use VirgilDotCodes\Langfuse\Dto\ScoreBody;
 use VirgilDotCodes\Langfuse\Dto\TraceBody;
+use VirgilDotCodes\Langfuse\Enums\ObservationType;
 use VirgilDotCodes\Langfuse\Exceptions\PromptNotFoundException;
+use VirgilDotCodes\Langfuse\Objects\LangfuseGeneration;
+use VirgilDotCodes\Langfuse\Objects\LangfuseSpan;
 use VirgilDotCodes\Langfuse\Objects\LangfuseTrace;
 use VirgilDotCodes\Langfuse\Objects\NullLangfuseTrace;
 use VirgilDotCodes\Langfuse\Objects\OpenObservationRegistry;
@@ -28,6 +31,7 @@ use VirgilDotCodes\Langfuse\Testing\Concerns\AssertsTracing;
 use VirgilDotCodes\Langfuse\Testing\Concerns\FakesDatasets;
 use VirgilDotCodes\Langfuse\Testing\Concerns\FakesExperiments;
 use VirgilDotCodes\Langfuse\Testing\Concerns\FakesReads;
+use VirgilDotCodes\Langfuse\Tracing\ActiveObservations;
 use VirgilDotCodes\Langfuse\Tracing\EncodedSpans;
 use VirgilDotCodes\Langfuse\Tracing\LangfuseTracing;
 use VirgilDotCodes\Langfuse\Tracing\NullTraceContextResolver;
@@ -61,6 +65,8 @@ class LangfuseFake implements LangfuseClientInterface
 
     private readonly LangfuseConfig $tracingConfig;
 
+    private readonly ActiveObservations $activeObservations;
+
     private LangfuseTrace $currentTrace;
 
     private bool $shuttingDown = false;
@@ -90,8 +96,21 @@ class LangfuseFake implements LangfuseClientInterface
         $this->currentTrace = new NullLangfuseTrace();
         $this->recorded = new InMemoryExporter();
 
-        // Always on, whatever the application's config says, like the fake itself.
-        $this->tracingConfig = new LangfuseConfig(
+        $this->tracingConfig = self::tracingConfig($config);
+        $this->tracing = LangfuseTracing::recordingTo($this->recorded, $this->tracingConfig);
+        $this->activeObservations = new ActiveObservations(
+            $this->observationRegistry,
+            fn(string $name): LangfuseTrace => $this->trace(new TraceBody(name: $name)),
+            $this->tracing,
+        );
+    }
+
+    /**
+     * Always on, whatever the application's config says, like the fake itself.
+     */
+    private static function tracingConfig(?LangfuseConfig $config): LangfuseConfig
+    {
+        return new LangfuseConfig(
             publicKey: 'pk-fake',
             secretKey: 'sk-fake',
             serviceName: $config->serviceName ?? 'laravel',
@@ -99,8 +118,6 @@ class LangfuseFake implements LangfuseClientInterface
             release: $config?->release,
             tracing: $config->tracing ?? new TracingConfig(),
         );
-
-        $this->tracing = LangfuseTracing::recordingTo($this->recorded, $this->tracingConfig);
     }
 
     public function registry(): OpenObservationRegistry
@@ -149,6 +166,28 @@ class LangfuseFake implements LangfuseClientInterface
     public function setCurrentTrace(LangfuseTrace $trace): void
     {
         $this->currentTrace = $trace;
+    }
+
+    public function observe(string $name, callable $fn, ObservationType $asType = ObservationType::Span): mixed
+    {
+        return $this->activeObservations->observe($name, $fn, $asType);
+    }
+
+    public function startActiveObservation(
+        string $name,
+        ObservationType $asType = ObservationType::Span,
+    ): LangfuseSpan|LangfuseGeneration {
+        return $this->activeObservations->startActive($name, $asType);
+    }
+
+    public function currentObservation(): LangfuseSpan|LangfuseGeneration|null
+    {
+        return $this->activeObservations->current();
+    }
+
+    public function propagateAttributes(array $attributes, callable $fn): mixed
+    {
+        return $this->activeObservations->propagate($attributes, $fn);
     }
 
     public function score(ScoreBody $body): void
@@ -236,6 +275,7 @@ class LangfuseFake implements LangfuseClientInterface
             $this->observationRegistry->endAll($failed);
             $this->batcher->flush();
         } finally {
+            $this->activeObservations->detachAll();
             $this->currentTrace = new NullLangfuseTrace();
             $this->promptRegistry->clear();
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace VirgilDotCodes\Langfuse\Objects;
 
+use OpenTelemetry\Context\ContextInterface;
 use VirgilDotCodes\Langfuse\Dto\EventBody;
 use VirgilDotCodes\Langfuse\Dto\GenerationBody;
 use VirgilDotCodes\Langfuse\Dto\ScoreBody;
@@ -35,6 +36,11 @@ class NullLangfuseSpan extends LangfuseSpan
     }
 
     public function update(SpanBody $body): void {}
+
+    public function storeInContext(ContextInterface $context): ContextInterface
+    {
+        return $context;
+    }
 
     public function span(SpanBody $span): LangfuseSpan
     {
