@@ -12,12 +12,12 @@ use NeuronAI\Agent\Observability\InferenceStart;
 use NeuronAI\Agent\Observability\InferenceStop;
 use NeuronAI\Agent\Observability\ToolCalled;
 use NeuronAI\Agent\Observability\ToolCalling;
-use NeuronAI\Chat\Messages\Usage as NeuronUsage;
 use NeuronAI\Observability\ObservabilityEvent;
 use NeuronAI\Providers\AIProviderInterface;
 use NeuronAI\RAG\Observability\Retrieved;
 use NeuronAI\RAG\Observability\Retrieving;
 use NeuronAI\Tools\ToolCall;
+use NeuronAI\Tools\ToolOutput;
 use NeuronAI\Workflow\Observability\WorkflowEnd;
 use NeuronAI\Workflow\Observability\WorkflowError;
 use NeuronAI\Workflow\Observability\WorkflowStart;
@@ -27,7 +27,6 @@ use VirgilDotCodes\Langfuse\Dto\EventBody;
 use VirgilDotCodes\Langfuse\Dto\GenerationBody;
 use VirgilDotCodes\Langfuse\Dto\SpanBody;
 use VirgilDotCodes\Langfuse\Dto\TraceBody;
-use VirgilDotCodes\Langfuse\Dto\Usage;
 use VirgilDotCodes\Langfuse\Enums\ObservationLevel;
 use VirgilDotCodes\Langfuse\Enums\ObservationType;
 use VirgilDotCodes\Langfuse\Objects\LangfuseGeneration;
@@ -189,20 +188,20 @@ class NeuronAiListener
     {
         $key = NeuronRuns::branchOf($event);
         $response = $event->response->message();
-        $model = $this->modelOf($event);
+        $provider = $this->providerOf($event);
 
         $generation = $this->generations[$key]['generation']
             ?? $this->startGeneration($event, $event->message === false ? null : $event->message->getContent());
 
         unset($this->generations[$key]);
 
-        if ($model !== null) {
-            $generation->update(new GenerationBody(model: $model));
+        if ($provider !== null) {
+            $generation->update(new GenerationBody(model: $provider->getModel()));
         }
 
         $generation->end(
             output: $response->getContent(),
-            usage: $this->mapUsage($response->getUsage()),
+            usage: NeuronTokenUsage::fromAnswer($response, $provider),
         );
     }
 
@@ -230,12 +229,25 @@ class NeuronAiListener
             return;
         }
 
-        $this->toolSpans[$index]['span']->end(
-            endTime: $this->formatTime(microtime(true)),
-            output: (string) $event->tool->getResult(),
-        );
+        $this->endToolSpan($this->toolSpans[$index]['span'], $event->tool->getResult(), $this->formatTime(microtime(true)));
 
         unset($this->toolSpans[$index]);
+    }
+
+    /**
+     * Ends a tool span with its result, at ERROR when the result is an error
+     * the model is told about (`ToolOutput::error()`).
+     */
+    private function endToolSpan(LangfuseSpan $span, string|ToolOutput $result, string $endTime): void
+    {
+        $error = NeuronToolResult::errorStatus($result);
+
+        $span->end(
+            endTime: $endTime,
+            output: NeuronToolResult::output($result),
+            statusMessage: $error,
+            level: $error === null ? null : ObservationLevel::ERROR,
+        );
     }
 
     /**
@@ -325,7 +337,7 @@ class NeuronAiListener
         // it keeps its own result rather than the sibling's error.
         foreach (NeuronRuns::takeOpen($this->toolSpans, $run) as $open) {
             if ($open['call']->hasResult()) {
-                $open['span']->end(endTime: $endTime, output: (string) $open['call']->getResult());
+                $this->endToolSpan($open['span'], $open['call']->getResult(), $endTime);
 
                 continue;
             }
@@ -352,11 +364,11 @@ class NeuronAiListener
     /**
      * Neuron passes the answering provider with InferenceStop since 4.1.
      */
-    private function modelOf(InferenceStop $event): ?string
+    private function providerOf(InferenceStop $event): ?AIProviderInterface
     {
         $provider = get_object_vars($event)['provider'] ?? null;
 
-        return $provider instanceof AIProviderInterface ? $provider->getModel() : null;
+        return $provider instanceof AIProviderInterface ? $provider : null;
     }
 
     /**
@@ -392,19 +404,6 @@ class NeuronAiListener
         );
 
         $this->langfuse()->setCurrentTrace(new NullLangfuseTrace());
-    }
-
-    private function mapUsage(?NeuronUsage $usage): ?Usage
-    {
-        if ($usage === null) {
-            return null;
-        }
-
-        return new Usage(
-            input: $usage->inputTokens,
-            output: $usage->outputTokens,
-            total: $usage->getTotal(),
-        );
     }
 
     private function getOrCreateTrace(ObservabilityEvent $event): LangfuseTrace

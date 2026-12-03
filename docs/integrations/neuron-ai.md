@@ -38,13 +38,22 @@ The listener maps Neuron AI's observability events to Langfuse:
 - **Workflow start/end** - creates a trace, then sets the workflow state as its output and ends it
 - **Inference** - opens a generation with its input when the inference starts, so its timing covers the whole provider call (and a streamed answer). When the inference stops, the generation gets the response, the token usage and, from Neuron 4.1, the provider's model, and ends. The managed prompt registered by `Langfuse::prompt()` is linked when the generation opens
 - **Retried inference** - when structured output retries an inference that failed before it answered, the earlier generation ends at `WARNING` with the status message `superseded by a retried inference`, and the retry opens a generation of its own
-- **Tool calls** - creates a span per call with its arguments and result, marked with the `tool` observation type, and ends it. Parallel calls are traced one span each, even when they share a call id
+- **Tool calls** - creates a span per call with its arguments and result, marked with the `tool` observation type, and ends it. Parallel calls are traced one span each, even when they share a call id. A result with text is recorded as its text; a `ToolOutput` with no text, such as an image or a file, is recorded as a list of its content blocks' type, source type and media type (never their content). A `ToolOutput::error()` result, which the model sees and the run continues past, ends the span at `ERROR` with the error text as its output (so a mask covers it) and the fixed status message "The tool returned an error"
 - **RAG retrieval** - creates a span with query and document count, marked with the `retriever` observation type, and ends it
 - **Errors** - see below
 
 Generations and spans are attached to the trace explicitly; the listener never makes them the active OpenTelemetry span, so the context of your code does not change while an agent runs or streams.
 
 A run is one execution of one workflow instance. When a tool runs another traced agent, each workflow keeps its own observations, even when both were started with the same run id.
+
+## Token usage
+
+Neuron reports each answer's input and output tokens together with the cached input and reasoning tokens inside or beside them. The listener splits them into Langfuse's exclusive usage buckets, so each token is priced once, and sends `total` as the sum of the buckets:
+
+- **Input** - `input_cached_tokens` is the cached input, taken out of `input` (Neuron counts it inside the input on every adapter). With Anthropic, the tokens written to the prompt cache are taken out as `input_cache_creation` too
+- **Output** - `output_reasoning_tokens` is the reasoning, and whether it comes out of `output` depends on the provider. OpenAI's adapters (chat completions and responses, and every adapter built on them, such as Deepseek, Grok or `OpenAILike`) count reasoning inside the output, so it is subtracted; Gemini's adapters report it apart, so the output stays as reported. For any other provider, and before Neuron 4.1 (whose `InferenceStop` does not name the provider), the output is kept as reported and no reasoning bucket is sent
+
+When a breakdown adds up to more than the count it is part of (more cached than input tokens, or more reasoning than output tokens from an OpenAI adapter), that count is kept whole and the breakdown left out. Neuron reports a missing cached or reasoning count as `0`, which is sent as `0`.
 
 ## Failures and observer errors
 

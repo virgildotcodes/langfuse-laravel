@@ -15,6 +15,9 @@ use NeuronAI\Chat\Messages\Usage;
 use NeuronAI\Chat\Messages\UserMessage;
 use NeuronAI\Exceptions\AgentException;
 use NeuronAI\Observability\ObservabilityEvent;
+use NeuronAI\Providers\AIProviderInterface;
+use NeuronAI\Providers\Gemini\Gemini;
+use NeuronAI\Providers\OpenAI\OpenAI;
 use NeuronAI\Providers\ProviderResponse;
 use NeuronAI\RAG\Document;
 use NeuronAI\Testing\FakeAIProvider;
@@ -26,10 +29,13 @@ use NeuronAI\Workflow\Observability\WorkflowEnd;
 use NeuronAI\Workflow\Observability\WorkflowNodeStart;
 use NeuronAI\Workflow\Observability\WorkflowStart;
 use OpenTelemetry\Context\Context;
+use Tests\Fixtures\NeuronAi\CannedHttpClient;
+use Tests\Fixtures\NeuronAi\ChartTool;
 use Tests\Fixtures\NeuronAi\DelegatingTool;
 use Tests\Fixtures\NeuronAi\FailingAIProvider;
 use Tests\Fixtures\NeuronAi\FailingTool;
 use Tests\Fixtures\NeuronAi\FlakyStructuredAIProvider;
+use Tests\Fixtures\NeuronAi\LookupTool;
 use Tests\Fixtures\NeuronAi\ProbingAIProvider;
 use Tests\Fixtures\NeuronAi\SearchTool;
 use Tests\Fixtures\NeuronAi\TestAgent;
@@ -137,6 +143,59 @@ function neuronToolCallMessage(ToolCall ...$calls): ToolCallMessage
     return new ToolCallMessage(null, $calls);
 }
 
+/**
+ * The usage of the one generation of a run answered by the given provider.
+ *
+ * @return array<string, mixed>
+ */
+function neuronUsageThrough(AIProviderInterface $provider): array
+{
+    $fake = makeNeuronLangfuseClient();
+
+    TestAgent::make()
+        ->setThreadId('neuron-test')
+        ->setAiProvider($provider)
+        ->subscribe(ObservabilityEvent::class, makeNeuronListener($fake))
+        ->chat(new UserMessage('Hello'));
+
+    return neuronGenerationBodies($fake)[0]['usage'];
+}
+
+/**
+ * The usage Langfuse receives when it cannot tell the answering provider:
+ * Neuron passes it with InferenceStop only since 4.1, so on 4.0 and 4.1.0 the
+ * output is kept as reported and the reasoning left out, whatever the provider.
+ *
+ * @return array<string, mixed>
+ */
+function neuronUsageOfUnknownProvider(): array
+{
+    return [
+        'input' => 40,
+        'output' => 100,
+        'total' => 150,
+        'details' => ['input_cached_tokens' => 10],
+    ];
+}
+
+function neuronReportsProvider(): bool
+{
+    return property_exists(InferenceStop::class, 'provider');
+}
+
+/**
+ * OpenAI's chat completions adapter answering with the given usage block.
+ *
+ * @param array<string, mixed> $usage
+ */
+function openAiAnswering(array $usage): OpenAI
+{
+    return new OpenAI('sk-test', 'gpt-test', httpClient: new CannedHttpClient([
+        'choices' => [['message' => ['role' => 'assistant', 'content' => 'Hi'], 'finish_reason' => 'stop']],
+        'usage' => $usage,
+    ]));
+}
+
 it('creates a trace named after the agent when the workflow starts', function () {
     $fake = makeNeuronLangfuseClient();
 
@@ -175,7 +234,7 @@ it('records the model of the provider that answered', function () {
     expect(RecordedObservations::ofType($fake, ObservationType::Generation)[0]->attribute('langfuse.observation.model.name'))
         ->toBe('fake');
 })->skip(
-    ! property_exists(InferenceStop::class, 'provider'),
+    ! neuronReportsProvider(),
     'Neuron passes the answering provider with InferenceStop since 4.1',
 );
 
@@ -194,6 +253,78 @@ it('captures token usage in generation', function () {
         ->and($body['usage']['total'])->toBe(30);
 });
 
+it('splits cached input and reasoning out of the input and output an OpenAI-style provider reports', function () {
+    $usage = neuronUsageThrough(openAiAnswering([
+        'prompt_tokens' => 50,
+        'completion_tokens' => 100,
+        'prompt_tokens_details' => ['cached_tokens' => 10],
+        'completion_tokens_details' => ['reasoning_tokens' => 20],
+    ]));
+
+    // OpenAI counts reasoning inside completion_tokens and cache hits inside
+    // prompt_tokens: each token lands in exactly one bucket.
+    expect($usage)->toEqual(neuronReportsProvider() ? [
+        'input' => 40,
+        'output' => 80,
+        'total' => 150,
+        'details' => ['input_cached_tokens' => 10, 'output_reasoning_tokens' => 20],
+    ] : neuronUsageOfUnknownProvider());
+});
+
+it('keeps the output a Gemini-style provider reports apart from its reasoning', function () {
+    $usage = neuronUsageThrough(new Gemini('key-test', 'gemini-test', httpClient: new CannedHttpClient([
+        'candidates' => [['content' => ['role' => 'model', 'parts' => [['text' => 'Hi']]], 'finishReason' => 'STOP']],
+        'usageMetadata' => [
+            'promptTokenCount' => 50,
+            'candidatesTokenCount' => 100,
+            'cachedContentTokenCount' => 10,
+            'thoughtsTokenCount' => 20,
+        ],
+    ])));
+
+    // Gemini reports thoughtsTokenCount apart from candidatesTokenCount.
+    expect($usage)->toEqual(neuronReportsProvider() ? [
+        'input' => 40,
+        'output' => 100,
+        'total' => 170,
+        'details' => ['input_cached_tokens' => 10, 'output_reasoning_tokens' => 20],
+    ] : neuronUsageOfUnknownProvider());
+});
+
+it('keeps the output as reported when the provider convention for reasoning is unknown', function () {
+    $response = new AssistantMessage('Hi');
+    $response->setUsage(new Usage(inputTokens: 50, outputTokens: 100, cachedInputTokens: 10, reasoningTokens: 20));
+
+    expect(neuronUsageThrough(new FakeAIProvider($response)))->toEqual(neuronUsageOfUnknownProvider());
+});
+
+it('keeps the output whole when an OpenAI-style provider reports more reasoning than output', function () {
+    $usage = neuronUsageThrough(openAiAnswering([
+        'prompt_tokens' => 50,
+        'completion_tokens' => 10,
+        'prompt_tokens_details' => ['cached_tokens' => 10],
+        'completion_tokens_details' => ['reasoning_tokens' => 20],
+    ]));
+
+    expect($usage)->toEqual([
+        'input' => 40,
+        'output' => 10,
+        'total' => 60,
+        'details' => ['input_cached_tokens' => 10],
+    ]);
+});
+
+it('keeps the input whole when more cached input than input is reported', function () {
+    $response = new AssistantMessage('Hi');
+    $response->setUsage(new Usage(inputTokens: 10, outputTokens: 5, cachedInputTokens: 30));
+
+    expect(neuronUsageThrough(new FakeAIProvider($response)))->toEqual([
+        'input' => 10,
+        'output' => 5,
+        'total' => 15,
+    ]);
+});
+
 it('creates and ends a span for each tool call', function () {
     $fake = makeNeuronLangfuseClient();
 
@@ -210,6 +341,57 @@ it('creates and ends a span for each tool call', function () {
         ->and($body['name'])->toBe('tool-search')
         ->and($body['type'])->toBe('tool')
         ->and($body['output'])->toBe('Results for PHP');
+});
+
+it('records the content blocks of an image-only tool result instead of an empty output', function () {
+    $fake = makeNeuronLangfuseClient();
+
+    makeObservedNeuronAgent(
+        makeNeuronListener($fake),
+        neuronToolCallMessage(new ToolCall('chart', 'call_1')),
+        new AssistantMessage('Here is the chart'),
+    )->addTool(ChartTool::make())->chat(new UserMessage('Draw a chart'));
+
+    $tools = RecordedObservations::ofType($fake, ObservationType::Tool);
+
+    expect($tools)->toHaveCount(1)
+        ->and(json_decode((string) $tools[0]->output(), true))
+        ->toBe([['type' => 'image', 'source_type' => 'url', 'media_type' => 'image/png']]);
+});
+
+it('ends the tool span of an error result at ERROR and lets the run continue', function () {
+    $fake = makeNeuronLangfuseClient();
+
+    makeObservedNeuronAgent(
+        makeNeuronListener($fake),
+        neuronToolCallMessage(new ToolCall('lookup', 'call_1')),
+        new AssistantMessage('I could not find it'),
+    )->addTool(LookupTool::make())->chat(new UserMessage('Find my order'));
+
+    $tools = RecordedObservations::ofType($fake, ObservationType::Tool);
+
+    expect($tools)->toHaveCount(1)
+        ->and($tools[0]->level())->toBe(ObservationLevel::ERROR)
+        ->and($tools[0]->statusMessage())->toBe('The tool returned an error')
+        ->and($tools[0]->output())->toBe('Nothing found for that order')
+        ->and(neuronErrorObservations($fake))->toHaveCount(1);
+});
+
+it('keeps the text of a tool error result out of the status message, so a mask covers it', function () {
+    $fake = makeNeuronLangfuseClient();
+    $fake->mask(fn(mixed $value): string => '[redacted]');
+
+    makeObservedNeuronAgent(
+        makeNeuronListener($fake),
+        neuronToolCallMessage(new ToolCall('lookup', 'call_1')),
+        new AssistantMessage('I could not find it'),
+    )->addTool(LookupTool::make())->chat(new UserMessage('Find my order'));
+
+    $tools = RecordedObservations::ofType($fake, ObservationType::Tool);
+
+    expect(json_encode($fake->exported(), JSON_THROW_ON_ERROR))->not->toContain('Nothing found for that order')
+        ->and($tools[0]->level())->toBe(ObservationLevel::ERROR)
+        ->and($tools[0]->statusMessage())->toBe('The tool returned an error');
 });
 
 it('creates and ends a span for RAG retrieval', function () {
