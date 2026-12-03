@@ -37,9 +37,26 @@ final class ObservationSpan
      */
     public const AS_ROOT_ATTRIBUTE = 'langfuse.internal.as_root';
 
+    /**
+     * Whether the SDK started a span of its own for the observation, rather
+     * than handing back its parent's, as a disabled SDK does.
+     */
+    private readonly bool $ownSpan;
+
+    /**
+     * The id the observation goes by when it has no span of its own, so it
+     * never passes for its parent - an upstream service's span, say.
+     */
+    private readonly ?string $localSpanId;
+
     private function __construct(
         private readonly SpanInterface $span,
-    ) {}
+        string $parentSpanId,
+    ) {
+        $context = $span->getContext();
+        $this->ownSpan = $context->isValid() && $context->getSpanId() !== $parentSpanId;
+        $this->localSpanId = $this->ownSpan ? null : (new RandomIdGenerator())->generateSpanId();
+    }
 
     /**
      * The root of a trace. With a requested trace id it starts that trace under
@@ -51,11 +68,14 @@ final class ObservationSpan
         $builder = $tracer->spanBuilder(self::spanName($name))
             ->setStartTimestamp(self::nanos($startTime));
 
+        $parent = Context::getCurrent();
+
         if ($traceId !== null) {
-            $builder->setParent(self::seededParent($traceId))->setAttribute(self::AS_ROOT_ATTRIBUTE, true);
+            $parent = self::seededParent($traceId);
+            $builder->setParent($parent)->setAttribute(self::AS_ROOT_ATTRIBUTE, true);
         }
 
-        return new self($builder->startSpan());
+        return new self($builder->startSpan(), Span::fromContext($parent)->getContext()->getSpanId());
     }
 
     /**
@@ -72,7 +92,7 @@ final class ObservationSpan
             ->setParent($parent->span->storeInContext(Context::getRoot()))
             ->setAttributes($attributes)
             ->setStartTimestamp(self::nanos($startTime))
-            ->startSpan());
+            ->startSpan(), $parent->span->getContext()->getSpanId());
     }
 
     /**
@@ -86,9 +106,13 @@ final class ObservationSpan
             ->end($event->startTime, $event->level, $event->statusMessage);
     }
 
+    /**
+     * The span id the SDK gave the observation or, without a span of its own,
+     * a random one of its own.
+     */
     public function spanId(): string
     {
-        return $this->span->getContext()->getSpanId();
+        return $this->localSpanId ?? $this->span->getContext()->getSpanId();
     }
 
     public function traceId(): string
@@ -102,6 +126,16 @@ final class ObservationSpan
     public function hasValidIds(): bool
     {
         return $this->span->getContext()->isValid();
+    }
+
+    /**
+     * Whether the SDK started a span of its own for the observation: not when
+     * tracing is disabled, where it hands back the parent's - possibly that
+     * of an upstream service - so nothing can point at the observation.
+     */
+    public function hasOwnSpan(): bool
+    {
+        return $this->ownSpan;
     }
 
     /**

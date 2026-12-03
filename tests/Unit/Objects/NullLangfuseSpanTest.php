@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use VirgilDotCodes\Langfuse\Dto\EventBody;
 use VirgilDotCodes\Langfuse\Dto\GenerationBody;
+use VirgilDotCodes\Langfuse\Dto\ScoreBody;
 use VirgilDotCodes\Langfuse\Dto\SpanBody;
 use VirgilDotCodes\Langfuse\Objects\NullLangfuseGeneration;
 use VirgilDotCodes\Langfuse\Objects\NullLangfuseSpan;
@@ -67,4 +68,12 @@ it('end is a no-op', function () {
 
     expect($span->getId())->toBe('')
         ->and($span->hasEnded())->toBeTrue();
+});
+
+it('score is a no-op', function () {
+    $span = new NullLangfuseSpan();
+
+    $span->score(new ScoreBody(name: 'accuracy', value: 0.9));
+
+    expect($span->getId())->toBe('');
 });

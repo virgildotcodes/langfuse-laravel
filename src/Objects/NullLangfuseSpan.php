@@ -6,6 +6,7 @@ namespace VirgilDotCodes\Langfuse\Objects;
 
 use VirgilDotCodes\Langfuse\Dto\EventBody;
 use VirgilDotCodes\Langfuse\Dto\GenerationBody;
+use VirgilDotCodes\Langfuse\Dto\ScoreBody;
 use VirgilDotCodes\Langfuse\Dto\SpanBody;
 use VirgilDotCodes\Langfuse\Enums\ObservationLevel;
 
@@ -46,6 +47,8 @@ class NullLangfuseSpan extends LangfuseSpan
     }
 
     public function event(EventBody $event): void {}
+
+    public function score(ScoreBody $score): void {}
 
     public function end(
         ?string $endTime = null,

@@ -6,8 +6,10 @@ namespace VirgilDotCodes\Langfuse\Objects;
 
 use Illuminate\Support\Facades\Log;
 use VirgilDotCodes\Langfuse\Contracts\EndsOnShutdownInterface;
+use VirgilDotCodes\Langfuse\Contracts\ScoreBatcherInterface;
 use VirgilDotCodes\Langfuse\Dto\GenerationBody;
 use VirgilDotCodes\Langfuse\Dto\IdGenerator;
+use VirgilDotCodes\Langfuse\Dto\ScoreBody;
 use VirgilDotCodes\Langfuse\Dto\Usage;
 use VirgilDotCodes\Langfuse\Enums\ObservationLevel;
 use VirgilDotCodes\Langfuse\Tracing\Attributes\ObservationAttributes;
@@ -22,6 +24,10 @@ class LangfuseGeneration implements EndsOnShutdownInterface
 {
     protected GenerationBody $body;
 
+    protected ScoreBatcherInterface $batcher;
+
+    protected LangfuseTrace $trace;
+
     protected ?OpenObservationRegistry $registry;
 
     protected ObservationSpan $span;
@@ -33,11 +39,14 @@ class LangfuseGeneration implements EndsOnShutdownInterface
     public function __construct(
         GenerationBody $body,
         LangfuseTracing $tracing,
+        ScoreBatcherInterface $batcher,
         LangfuseTrace $trace,
         ObservationSpan $parent,
         ?OpenObservationRegistry $registry = null,
     ) {
         $this->body = $body->startedAt(IdGenerator::timestamp());
+        $this->batcher = $batcher;
+        $this->trace = $trace;
         $this->registry = $registry;
         $this->attributes = new ObservationAttributes();
 
@@ -53,16 +62,21 @@ class LangfuseGeneration implements EndsOnShutdownInterface
     }
 
     /**
-     * The 16 hex span id OpenTelemetry gave this observation.
+     * The 16 hex span id OpenTelemetry gave this observation; with tracing
+     * disabled, a random one of its own.
      */
     public function getId(): string
     {
         return $this->span->spanId();
     }
 
+    /**
+     * The trace's id: with tracing disabled the span has no valid ids, and the
+     * observation, its scores included, still belongs to its own trace.
+     */
     public function getTraceId(): string
     {
-        return $this->span->traceId();
+        return $this->span->hasValidIds() ? $this->span->traceId() : $this->trace->getId();
     }
 
     public function getBody(): GenerationBody
@@ -90,6 +104,20 @@ class LangfuseGeneration implements EndsOnShutdownInterface
         $this->body = $this->body->mergedWith($body);
         $this->span->rename($body->name);
         $this->span->setAttributes($this->attributes->forUpdate($body));
+    }
+
+    /**
+     * Scores this observation: the score points at this span of the trace and
+     * takes the trace's environment when it has none. With tracing disabled,
+     * when there is no span of its own to point at, it scores the trace.
+     */
+    public function score(ScoreBody $score): void
+    {
+        $target = $this->span->hasOwnSpan()
+            ? $score->withObservation($this->getTraceId(), $this->getId())
+            : $score->withTraceId($this->getTraceId());
+
+        $this->batcher->enqueueScore($target->withEnvironment($this->trace->getBody()->environment));
     }
 
     public function end(

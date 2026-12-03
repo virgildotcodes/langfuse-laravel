@@ -4,6 +4,10 @@ declare(strict_types=1);
 
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use OpenTelemetry\API\Trace\Span;
+use OpenTelemetry\API\Trace\SpanContext;
+use OpenTelemetry\API\Trace\TraceFlags;
+use OpenTelemetry\Context\Context;
 use OpenTelemetry\SDK\Trace\TracerProviderBuilder;
 use Tests\Support\LangfuseTestState;
 use Tests\Support\OtlpWire;
@@ -476,4 +480,73 @@ it('gives each trace its own valid id, and its scores their own target, when the
         ->and($first->getId())->not->toBe($second->getId())
         ->and($seeded->getId())->toBe(IdGenerator::traceIdFromSeed('order-42'))
         ->and($scored)->toBe([$first->getId(), $second->getId()]);
+});
+
+it('points the scores of each trace\'s observations at that trace when the OpenTelemetry SDK is disabled', function () {
+    putenv('OTEL_SDK_DISABLED=true');
+
+    try {
+        sdkHandlesFreshTracing();
+
+        $first = Langfuse::trace(new TraceBody(name: 'first'));
+        $second = Langfuse::trace(new TraceBody(name: 'second'));
+        $firstGeneration = $first->generation(new GenerationBody(name: 'answer'));
+        $secondSpan = $second->span(new SpanBody(name: 'step'));
+        $firstGeneration->score(new ScoreBody(name: 'quality', value: 1));
+        $secondSpan->score(new ScoreBody(name: 'quality', value: 2));
+        Langfuse::flush();
+    } finally {
+        putenv('OTEL_SDK_DISABLED');
+    }
+
+    $scored = [];
+
+    foreach (Http::recorded() as [$request]) {
+        if ($request->url() === 'https://handles.langfuse.com/api/public/scores') {
+            $scored = [...$scored, ...array_column(json_decode($request->body(), true), 'traceId')];
+        }
+    }
+
+    expect($first->getId())->not->toBe($second->getId())
+        ->and($firstGeneration->getTraceId())->toBe($first->getId())
+        ->and($secondSpan->getTraceId())->toBe($second->getId())
+        ->and($scored)->toBe([$first->getId(), $second->getId()]);
+});
+
+it('scores an observation as its trace, not the upstream span, when the OpenTelemetry SDK is disabled under a remote parent', function () {
+    $upstreamTraceId = '0af7651916cd43dd8448eb211c80319c';
+    $upstreamSpanId = 'b7ad6b7169203331';
+    $scope = Span::wrap(SpanContext::createFromRemoteParent($upstreamTraceId, $upstreamSpanId, TraceFlags::SAMPLED))
+        ->storeInContext(Context::getRoot())
+        ->activate();
+    putenv('OTEL_SDK_DISABLED=true');
+
+    try {
+        sdkHandlesFreshTracing();
+
+        $trace = Langfuse::trace(new TraceBody(name: 'downstream'));
+        $generation = $trace->generation(new GenerationBody(name: 'answer'));
+        $span = $trace->span(new SpanBody(name: 'step'));
+        $generation->score(new ScoreBody(name: 'quality', id: 'score-generation', value: 1));
+        $span->score(new ScoreBody(name: 'quality', id: 'score-span', value: 2));
+        Langfuse::flush();
+    } finally {
+        putenv('OTEL_SDK_DISABLED');
+        $scope->detach();
+    }
+
+    $scores = [];
+
+    foreach (Http::recorded() as [$request]) {
+        if ($request->url() === 'https://handles.langfuse.com/api/public/scores') {
+            $scores = [...$scores, ...array_column(json_decode($request->body(), true), null, 'id')];
+        }
+    }
+
+    expect($generation->getId())->not->toBe($upstreamSpanId)
+        ->and($span->getId())->not->toBe($upstreamSpanId)
+        ->and($scores['score-generation']['traceId'])->toBe($trace->getId())
+        ->and($scores['score-generation'])->not->toHaveKey('observationId')
+        ->and($scores['score-span']['traceId'])->toBe($trace->getId())
+        ->and($scores['score-span'])->not->toHaveKey('observationId');
 });

@@ -22,18 +22,33 @@ $trace->score(new ScoreBody(
 
 ## Scoring a specific observation
 
-`observationId` is the 16 hex character ID of the observation, which is exactly what `getId()` returns:
+Score a span or generation through its handle. The score points at that observation's span and its trace, and takes the trace's environment when it has none:
 
 ```php
-$trace->score(new ScoreBody(
+$generation->score(new ScoreBody(
     name: 'relevance',
+    value: 'high',
+    dataType: ScoreDataType::CATEGORICAL,
+));
+
+$span->score(new ScoreBody(name: 'latency-ok', value: true, dataType: ScoreDataType::BOOLEAN));
+```
+
+This works after the observation has ended. Handles from a disabled client ignore it. With only tracing off (`OTEL_SDK_DISABLED=true`), an observation has no span of its own to point at, so its score goes to its trace without an `observationId`, and `getId()` returns a random ID of its own rather than that of an upstream span.
+
+To score an observation without its handle, pass the trace ID and the observation's 16 hex character ID, which is exactly what `getId()` returns:
+
+```php
+Langfuse::score(new ScoreBody(
+    name: 'relevance',
+    traceId: $generation->getTraceId(),
     observationId: $generation->getId(),
     value: 'high',
     dataType: ScoreDataType::CATEGORICAL,
 ));
 ```
 
-A `traceId` or `observationId` you pass yourself is normalised the same way observation IDs are, so a score written against `'order-42'` still lands on the trace created from `'order-42'`. Use `getId()` where you can.
+`observationId` is sent exactly as given. Observation IDs are assigned by OpenTelemetry, so a free-form ID such as `'gen-1'` matches no observation and may fail to link server-side. A `traceId` you pass yourself is normalised the way a trace's ID is, so a score written against `'order-42'` still lands on the trace created from `'order-42'`. Use `getId()` and `getTraceId()` where you can.
 
 ## Score values
 
@@ -49,7 +64,7 @@ There is no `stringValue` on the wire any more. The `stringValue` constructor ar
 
 ## Overwriting a score
 
-Unlike traces and observations, a score can be overwritten. Langfuse identifies it by `id`, `name` and `timestamp` at date granularity. `timestamp` is a `ScoreBody` field: it defaults to the moment the body is created and is kept by every copy, so a score sent again (or retried from the queue) keeps its identity. Set it to write to an earlier day:
+Unlike traces and observations, a score can be overwritten. Langfuse identifies it by `id`, `name` and `timestamp` at date granularity. `timestamp` is a `ScoreBody` field: it defaults to the moment the body is created (an empty string counts as unset) and is kept by every copy, so a score sent again (or retried from the queue) keeps its identity. Set it to write to an earlier day:
 
 ```php
 Langfuse::score(new ScoreBody(
@@ -61,7 +76,7 @@ Langfuse::score(new ScoreBody(
 ));
 ```
 
-The same applies to `$trace->score()`.
+The same applies to `$trace->score()`, `$span->score()` and `$generation->score()`.
 
 ## Scoring via the facade
 

@@ -8,16 +8,21 @@ use VirgilDotCodes\Langfuse\Contracts\SerializableInterface;
 use VirgilDotCodes\Langfuse\Enums\ScoreDataType;
 
 /**
- * Scores keep their free-form UUID id: they are not OTLP spans. `traceId` and
- * `observationId` are normalised the same way the observation ids are, so a
- * score written against a custom id still lands on the observation produced
- * from that id.
+ * Scores keep their free-form UUID id: they are not OTLP spans. `traceId` is
+ * normalised the way a trace's id is, so a score written against a custom
+ * trace id still lands on the trace created from it.
+ *
+ * `observationId` is sent exactly as given. Langfuse links it to the
+ * observation with that id, which is the 16 hex span id `getId()` returns; a
+ * free-form id may fail to link server-side. `$span->score()` and
+ * `$generation->score()` set it for you.
  *
  * An empty id is replaced like a missing one, so every score sent carries one.
  *
- * `timestamp` is fixed when the body is created and kept by every copy: with
- * the id and name it identifies the score for overwriting, so a retried or
- * re-sent score keeps the same identity, even across midnight.
+ * `timestamp` is fixed when the body is created (an empty one counts as none)
+ * and kept by every copy: with the id and name it identifies the score for
+ * overwriting, so a retried or re-sent score keeps the same identity, even
+ * across midnight.
  *
  * The v4 write schema has no `stringValue`: string scores go into the
  * polymorphic `value`. `stringValue` is kept as a constructor argument for
@@ -56,16 +61,22 @@ readonly class ScoreBody implements SerializableInterface
         ?string $timestamp = null,
     ) {
         $this->id = (string) $id !== '' ? (string) $id : IdGenerator::uuid();
-        $this->timestamp = $timestamp ?? IdGenerator::timestamp();
+        $this->timestamp = (string) $timestamp !== '' ? (string) $timestamp : IdGenerator::timestamp();
         $this->traceId = IdGenerator::normalizeTraceId($traceId);
-        $this->observationId = $observationId === null
-            ? null
-            : IdGenerator::normalizeObservationId($observationId);
+        $this->observationId = $observationId;
     }
 
     public function withTraceId(string $traceId): self
     {
-        return $this->copy($traceId, $this->environment);
+        return $this->copy($traceId, $this->observationId, $this->environment);
+    }
+
+    /**
+     * Returns a copy pointed at the given observation of the given trace.
+     */
+    public function withObservation(string $traceId, string $observationId): self
+    {
+        return $this->copy($traceId, $observationId, $this->environment);
     }
 
     /**
@@ -77,10 +88,10 @@ readonly class ScoreBody implements SerializableInterface
             return $this;
         }
 
-        return $this->copy($this->traceId, $environment);
+        return $this->copy($this->traceId, $this->observationId, $environment);
     }
 
-    private function copy(?string $traceId, ?string $environment): self
+    private function copy(?string $traceId, ?string $observationId, ?string $environment): self
     {
         return new self(
             name: $this->name,
@@ -89,7 +100,7 @@ readonly class ScoreBody implements SerializableInterface
             value: $this->value,
             stringValue: $this->stringValue,
             dataType: $this->dataType,
-            observationId: $this->observationId,
+            observationId: $observationId,
             comment: $this->comment,
             configId: $this->configId,
             sessionId: $this->sessionId,

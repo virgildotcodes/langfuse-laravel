@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use VirgilDotCodes\Langfuse\Dto\GenerationBody;
+use VirgilDotCodes\Langfuse\Dto\ScoreBody;
 use VirgilDotCodes\Langfuse\Objects\NullLangfuseGeneration;
 
 it('does not enqueue events on construction', function () {
@@ -40,4 +41,12 @@ it('end is a no-op', function () {
 
     expect($generation->getId())->toBe('')
         ->and($generation->hasEnded())->toBeTrue();
+});
+
+it('score is a no-op', function () {
+    $generation = new NullLangfuseGeneration();
+
+    $generation->score(new ScoreBody(name: 'accuracy', value: 0.9));
+
+    expect($generation->getId())->toBe('');
 });

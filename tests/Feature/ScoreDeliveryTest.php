@@ -7,7 +7,9 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Tests\Support\LangfuseTestState;
+use Tests\Support\OtlpWire;
 use VirgilDotCodes\Langfuse\Contracts\ScoreApiClientInterface;
+use VirgilDotCodes\Langfuse\Dto\GenerationBody;
 use VirgilDotCodes\Langfuse\Dto\ScoreBody;
 use VirgilDotCodes\Langfuse\Dto\SpanBody;
 use VirgilDotCodes\Langfuse\Dto\TraceBody;
@@ -157,6 +159,71 @@ it('sends flushed scores to the scores endpoint as one array', function () {
         ['id' => 'score-run', 'name' => 'notes', 'value' => 'looks good', 'dataType' => 'TEXT', 'datasetRunId' => 'run-1'],
         ['id' => 'score-correction', 'traceId' => SCORE_DELIVERY_TRACE_ID, 'name' => 'answer', 'value' => 'the right answer', 'dataType' => 'CORRECTION', 'observationId' => SCORE_DELIVERY_OBSERVATION_ID],
     ]);
+});
+
+it('scores spans and generations against the span exported for them, and the trace without an observation', function () {
+    Http::fake(['scores.langfuse.com/*' => Http::response('', 200)]);
+
+    $trace = LangfuseFacade::trace(new TraceBody(name: 'scored', environment: 'staging'));
+    $span = $trace->span(new SpanBody(name: 'step'));
+    $generation = $span->generation(new GenerationBody(name: 'llm'));
+    $generation->end();
+    $span->end();
+    $trace->end();
+
+    $generation->score(new ScoreBody(name: 'relevance', id: 'score-generation', value: 0.8));
+    $span->score(new ScoreBody(name: 'latency', id: 'score-span', value: 1.0));
+    $trace->score(new ScoreBody(name: 'quality', id: 'score-trace', value: 0.9));
+    LangfuseFacade::flush();
+
+    $scores = array_column(sentScoreBodies()[0], null, 'id');
+    $llm = OtlpWire::named('llm');
+    $step = OtlpWire::named('step');
+
+    expect($llm['spanId'])->not->toBe($step['spanId'])
+        ->and($scores['score-generation']['traceId'])->toBe($llm['traceId'])
+        ->and($scores['score-generation']['observationId'])->toBe($llm['spanId'])
+        ->and($scores['score-span']['traceId'])->toBe($step['traceId'])
+        ->and($scores['score-span']['observationId'])->toBe($step['spanId'])
+        ->and($scores['score-trace']['traceId'])->toBe(OtlpWire::named('scored')['traceId'])
+        ->and($scores['score-trace'])->not->toHaveKey('observationId')
+        ->and(array_column($scores, 'environment'))->toBe(['staging', 'staging', 'staging']);
+});
+
+it('queues a generation score with the span queued for that generation as its target', function () {
+    Queue::fake();
+    useScoreDelivery(queue: 'langfuse');
+
+    $trace = LangfuseFacade::trace(new TraceBody(name: 'scored'));
+    $generation = $trace->generation(new GenerationBody(name: 'llm'));
+    $generation->end();
+    $trace->end();
+
+    $generation->score(new ScoreBody(name: 'relevance', id: 'score-generation', value: 0.8));
+    LangfuseFacade::flush();
+
+    $queuedSpans = [];
+
+    foreach (Queue::pushed(SendOtelBatchJob::class) as $job) {
+        foreach (OtlpWire::spansOf(json_decode($job->payload, true, flags: JSON_THROW_ON_ERROR)) as $queuedSpan) {
+            $queuedSpans[$queuedSpan['name']] = $queuedSpan;
+        }
+    }
+
+    $score = decodedJobScores(Queue::pushed(SendScoresBatchJob::class)->first())[0];
+
+    expect($score['id'])->toBe('score-generation')
+        ->and($score['traceId'])->toBe($queuedSpans['llm']['traceId'])
+        ->and($score['observationId'])->toBe($queuedSpans['llm']['spanId']);
+});
+
+it('sends an observation id that is not an otlp span id exactly as given', function () {
+    Http::fake(['scores.langfuse.com/*' => Http::response([], 202)]);
+
+    LangfuseFacade::score(new ScoreBody(name: 'quality', id: 'score-1', traceId: SCORE_DELIVERY_TRACE_ID, value: 0.9, observationId: 'gen-1'));
+    LangfuseFacade::flush();
+
+    expect(sentScoreBodies()[0][0]['observationId'])->toBe('gen-1');
 });
 
 it('keeps a historical score timestamp', function () {

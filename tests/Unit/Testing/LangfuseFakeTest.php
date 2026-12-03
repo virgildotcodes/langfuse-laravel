@@ -377,6 +377,21 @@ it('supports full trace flow', function () {
         ->assertEventCreated('user-action');
 });
 
+it('records a generation score against the span recorded for that generation', function () {
+    $fake = new LangfuseFake();
+
+    $trace = $fake->trace(new TraceBody(name: 'scored'));
+    $generation = $trace->generation(new GenerationBody(name: 'llm'));
+    $generation->end();
+    $generation->score(new ScoreBody(name: 'relevance', value: 0.8));
+
+    $recorded = array_values(array_filter($fake->observations(), fn(RecordedObservation $observation): bool => $observation->name() === 'llm'))[0];
+
+    expect($fake->scores())->toHaveCount(1)
+        ->and($fake->scores()[0]->traceId)->toBe($recorded->traceId())
+        ->and($fake->scores()[0]->observationId)->toBe($recorded->spanId());
+});
+
 it('chains assertions fluently', function () {
     $fake = new LangfuseFake();
 

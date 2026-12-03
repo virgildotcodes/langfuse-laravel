@@ -112,6 +112,7 @@ class LangfuseTrace implements EndsOnShutdownInterface
         return new LangfuseSpan(
             body: $span->withEnvironment($this->body->environment),
             tracing: $this->tracing,
+            batcher: $this->batcher,
             trace: $this,
             parent: $this->root,
             registry: $this->registry,
@@ -123,6 +124,7 @@ class LangfuseTrace implements EndsOnShutdownInterface
         return new LangfuseGeneration(
             body: $generation->withEnvironment($this->body->environment),
             tracing: $this->tracing,
+            batcher: $this->batcher,
             trace: $this,
             parent: $this->root,
             registry: $this->registry,
