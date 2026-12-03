@@ -96,15 +96,19 @@ final class ObservationAttributes
     }
 
     /**
-     * What an update sets on an open observation: the fields the body gives.
-     * A span body without a type leaves the observation's type alone; a usage
-     * replaces the observation's earlier usage and cost whole.
+     * What an update sets on an open observation: the fields the body gives,
+     * plus the trace's user and session as they are now, so an id the trace
+     * learned while the observation was open reaches it too. A span body
+     * without a type leaves the observation's type alone; a usage replaces the
+     * observation's earlier usage and cost whole.
      *
+     * @param AttributeMap $traceIdentity the trace's user and session as its spans carry them
      * @return AttributeMap
      */
-    public function forUpdate(SpanBody|GenerationBody $body): array
+    public function forUpdate(SpanBody|GenerationBody $body, array $traceIdentity): array
     {
         $attributes = array_merge(
+            $traceIdentity,
             $this->common($body),
             $body instanceof GenerationBody
                 ? [...$this->forGeneration($body), ...$this->replacingUsage($body->usage)]

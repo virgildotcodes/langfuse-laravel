@@ -642,6 +642,26 @@ it('lets propagated attributes win over the trace\'s own on its root, as they do
     }
 });
 
+it('keeps the propagated user on a generation an update changes, as on its root', function () {
+    $generation = Langfuse::propagateAttributes(['userId' => 'delegated'], function () {
+        $trace = Langfuse::trace(new TraceBody(name: 'delegated-run', userId: 'account'));
+        $generation = $trace->generation(new GenerationBody(name: 'llm', model: 'm1'));
+        $generation->update(new GenerationBody(model: 'm2'));
+
+        return $generation;
+    });
+
+    $generation->update(new GenerationBody(metadata: ['late' => true]));
+    $generation->end();
+    Langfuse::shutdown();
+
+    expect(OtlpWire::attributes(OtlpWire::named('delegated-run'))['user.id'])->toBe('delegated')
+        ->and(OtlpWire::attributes(OtlpWire::named('llm')))->toMatchArray([
+            'user.id' => 'delegated',
+            'langfuse.observation.model.name' => 'm2',
+        ]);
+});
+
 it('only runs the callback, stamping nothing, when Langfuse is disabled', function (Closure $disable) {
     $restore = $disable();
 

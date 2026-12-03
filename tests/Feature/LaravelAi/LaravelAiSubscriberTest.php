@@ -142,3 +142,57 @@ it('dispatches tool events through subscriber', function () {
         ->and($spans[0]->name())->toStartWith('tool-')
         ->and($spans[0]->output())->toBe('Search results here');
 });
+
+it('records each run on the client of the unit of work it ran in', function () {
+    config([
+        'langfuse.laravel_ai_enabled' => true,
+        'langfuse.public_key' => 'pk-test',
+        'langfuse.secret_key' => 'sk-test',
+    ]);
+
+    LangfuseTestState::freshConfig($this->app);
+
+    $provider = new \VirgilDotCodes\Langfuse\LangfuseServiceProvider($this->app);
+    $provider->register();
+    $provider->boot();
+
+    $run = function (string $invocationId, string $text): void {
+        $prompt = new \Laravel\Ai\Prompts\AgentPrompt(
+            agent: new \Tests\Fixtures\LaravelAi\TestAgent(),
+            prompt: $text,
+            attachments: [],
+            provider: new \Tests\Fixtures\LaravelAi\TestTextProvider(),
+            model: 'gpt-4',
+        );
+
+        event(new \Laravel\Ai\Events\PromptingAgent(invocationId: $invocationId, prompt: $prompt));
+        event(new \Laravel\Ai\Events\AgentPrompted(
+            invocationId: $invocationId,
+            prompt: $prompt,
+            response: new \Laravel\Ai\Responses\AgentResponse(
+                invocationId: $invocationId,
+                text: 'answer',
+                usage: new \Laravel\Ai\Responses\Data\TextUsage(inputTokens: 1, outputTokens: 1),
+                meta: new \Laravel\Ai\Responses\Data\Meta(provider: 'openai', model: 'gpt-4'),
+            ),
+        ));
+    };
+
+    $first = new \VirgilDotCodes\Langfuse\Testing\LangfuseFake();
+    $this->app->instance(\VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface::class, $first);
+    $run('inv-1', 'first request');
+
+    // A new request or job on the same worker gets its own client.
+    LangfuseTestState::newUnitOfWork($this->app);
+    $second = new \VirgilDotCodes\Langfuse\Testing\LangfuseFake();
+    $this->app->instance(\VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface::class, $second);
+    $run('inv-2', 'second request');
+
+    $inputs = fn(\VirgilDotCodes\Langfuse\Testing\LangfuseFake $fake): array => array_map(
+        fn(\VirgilDotCodes\Langfuse\Testing\RecordedObservation $o): mixed => $o->input(),
+        RecordedObservations::ofType($fake, \VirgilDotCodes\Langfuse\Enums\ObservationType::Generation),
+    );
+
+    expect($inputs($first))->toBe(['first request'])
+        ->and($inputs($second))->toBe(['second request']);
+});

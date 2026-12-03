@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace VirgilDotCodes\Langfuse\LaravelAi;
 
+use Throwable;
 use VirgilDotCodes\Langfuse\Tracing\TraceUserId;
 
 /**
@@ -11,8 +12,10 @@ use VirgilDotCodes\Langfuse\Tracing\TraceUserId;
  * Laravel AI's own conversation state: the conversation id becomes the
  * session and the conversation participant becomes the user.
  *
- * Agents are inspected by method rather than by type, so both agents using
- * the RemembersConversations trait and agents implementing the contract work.
+ * Agents are inspected by their public methods rather than by type, so both
+ * agents using the RemembersConversations trait and agents implementing the
+ * contract work, and an agent's own non-public helpers of the same name are
+ * never called.
  */
 final readonly class ConversationContext
 {
@@ -56,9 +59,22 @@ final readonly class ConversationContext
         return $this->sessionId === null && $this->userId === null;
     }
 
+    /**
+     * Calls the method only when it is part of the agent's public API, and
+     * treats its failure as no value: tracing must never replace the exception
+     * the application is about to see.
+     */
     private static function call(object $object, string $method): mixed
     {
-        return method_exists($object, $method) ? $object->{$method}() : null;
+        if (! is_callable([$object, $method])) {
+            return null;
+        }
+
+        try {
+            return $object->{$method}();
+        } catch (Throwable) {
+            return null;
+        }
     }
 
     private static function stringOrNull(mixed $value): ?string

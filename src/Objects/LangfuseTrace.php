@@ -17,6 +17,7 @@ use VirgilDotCodes\Langfuse\Dto\ScoreBody;
 use VirgilDotCodes\Langfuse\Dto\SpanBody;
 use VirgilDotCodes\Langfuse\Dto\TraceBody;
 use VirgilDotCodes\Langfuse\Enums\ObservationLevel;
+use VirgilDotCodes\Langfuse\Tracing\Attributes\AttributeEncoder;
 use VirgilDotCodes\Langfuse\Tracing\Attributes\ObservationAttributes;
 use VirgilDotCodes\Langfuse\Tracing\LangfuseTracing;
 use VirgilDotCodes\Langfuse\Tracing\ObservationSpan;
@@ -30,6 +31,8 @@ use VirgilDotCodes\Langfuse\Tracing\PropagatedAttributes;
  *
  * The trace's fields go on its root and on every child as the child starts, so
  * an update reaches the root and the children started after it.
+ *
+ * @phpstan-import-type AttributeMap from AttributeEncoder
  */
 class LangfuseTrace implements EndsOnShutdownInterface
 {
@@ -48,6 +51,11 @@ class LangfuseTrace implements EndsOnShutdownInterface
     protected ObservationAttributes $attributes;
 
     protected bool $ended = false;
+
+    /**
+     * @var AttributeMap the user and session the root carries
+     */
+    protected array $identity = [];
 
     public function __construct(
         TraceBody $body,
@@ -102,6 +110,20 @@ class LangfuseTrace implements EndsOnShutdownInterface
     public function hasEnded(): bool
     {
         return $this->ended;
+    }
+
+    /**
+     * The user and session the trace's spans carry: what its root carries -
+     * the body's, under what Langfuse::propagateAttributes() carried where
+     * the root was last set - under what it carries where this is asked.
+     *
+     * @internal what an update of one of the trace's observations sets on it
+     *
+     * @return AttributeMap
+     */
+    public function identity(): array
+    {
+        return array_merge($this->identity, self::identityOf(PropagatedAttributes::from(Context::getCurrent())));
     }
 
     /**
@@ -203,10 +225,22 @@ class LangfuseTrace implements EndsOnShutdownInterface
      */
     private function setRootAttributes(): void
     {
-        $this->root->setAttributes(array_merge(
+        $attributes = array_merge(
             $this->attributes->forRoot($this->body, $this->getRootObservationId()),
             PropagatedAttributes::from(Context::getCurrent()),
-        ));
+        );
+
+        $this->identity = self::identityOf($attributes);
+        $this->root->setAttributes($attributes);
+    }
+
+    /**
+     * @param AttributeMap $attributes
+     * @return AttributeMap
+     */
+    private static function identityOf(array $attributes): array
+    {
+        return array_intersect_key($attributes, ['user.id' => true, 'session.id' => true]);
     }
 
     public function endOnShutdown(bool $failed = false): void

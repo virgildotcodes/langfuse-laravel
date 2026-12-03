@@ -117,7 +117,8 @@ class LangfuseGeneration implements EndsOnShutdownInterface
 
     /**
      * Folds the fields the body gives into the observation: onto the open
-     * span, and into what end() and the children started from now on use.
+     * span, and into what end() and the children started from now on use. The
+     * trace's current user and session go on the span too.
      */
     public function update(GenerationBody $body): void
     {
@@ -129,7 +130,7 @@ class LangfuseGeneration implements EndsOnShutdownInterface
 
         $this->body = $this->body->mergedWith($body);
         $this->span->rename($body->name);
-        $this->span->setAttributes($this->attributes->forUpdate($body));
+        $this->span->setAttributes($this->attributes->forUpdate($body, $this->trace->identity()));
     }
 
     /**
