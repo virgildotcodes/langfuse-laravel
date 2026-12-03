@@ -123,7 +123,8 @@ it('leaves the host provider usable after a Langfuse flush', function () {
 
     $tracing->forceFlush();
 
-    $host->getTracer('host')->spanBuilder('after-flush')->startSpan()->end();
+    // A gen_ai attribute makes the host span one Langfuse exports.
+    $host->getTracer('host')->spanBuilder('after-flush')->setAttribute('gen_ai.request.model', 'gpt-5')->startSpan()->end();
     $tracing->forceFlush();
 
     expect(exportedNames($apm))->toBe(['after-flush'])

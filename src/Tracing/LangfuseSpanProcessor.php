@@ -4,31 +4,65 @@ declare(strict_types=1);
 
 namespace VirgilDotCodes\Langfuse\Tracing;
 
+use OpenTelemetry\API\Baggage\Baggage;
+use OpenTelemetry\API\Trace\Span;
+use OpenTelemetry\API\Trace\SpanInterface;
 use OpenTelemetry\Context\ContextInterface;
 use OpenTelemetry\SDK\Common\Future\CancellationInterface;
 use OpenTelemetry\SDK\Trace\ReadableSpanInterface;
 use OpenTelemetry\SDK\Trace\ReadWriteSpanInterface;
 use OpenTelemetry\SDK\Trace\SpanProcessorInterface;
+use VirgilDotCodes\Langfuse\Version;
+use WeakMap;
 
 /**
  * The span processor that carries spans to Langfuse, in the package-owned
- * provider or added to the application's own provider. It hands every span to
- * the batch processor that exports them.
+ * provider or added to the application's own provider.
+ *
+ * Only spans meant for Langfuse reach the batch processor that exports them:
+ * the package's own spans, spans with a `gen_ai.*` attribute, and spans of an
+ * instrumentation scope under one of the configured prefixes. A span meant for
+ * Langfuse whose parent is not (an incoming request, a host span left out) is
+ * marked as the application's root, as the official SDKs do, unless the W3C
+ * baggage already claims its trace for a Langfuse root upstream. A parent only
+ * counts as sent when this processor saw it start: a span of another tracer
+ * provider never reaches Langfuse through it, whatever its attributes.
  */
 final class LangfuseSpanProcessor implements SpanProcessorInterface
 {
+    public const APP_ROOT_ATTRIBUTE = 'langfuse.internal.is_app_root';
+
+    public const TRACE_ID_BAGGAGE_KEY = 'langfuse_trace_id';
+
+    /** @var WeakMap<ReadableSpanInterface, true> the spans this processor saw start */
+    private WeakMap $started;
+
+    /**
+     * @param list<string> $exportScopePrefixes instrumentation scopes, besides the package's own, whose spans are exported
+     */
     public function __construct(
         private readonly SpanProcessorInterface $batch,
-    ) {}
+        private readonly array $exportScopePrefixes = [],
+    ) {
+        $this->started = new WeakMap();
+    }
 
     public function onStart(ReadWriteSpanInterface $span, ContextInterface $parentContext): void
     {
+        $this->started[$span] = true;
+
+        if ($this->isAppRoot($span, $parentContext)) {
+            $span->setAttribute(self::APP_ROOT_ATTRIBUTE, true);
+        }
+
         $this->batch->onStart($span, $parentContext);
     }
 
     public function onEnd(ReadableSpanInterface $span): void
     {
-        $this->batch->onEnd($span);
+        if ($this->isExported($span)) {
+            $this->batch->onEnd($span);
+        }
     }
 
     public function forceFlush(?CancellationInterface $cancellation = null): bool
@@ -39,5 +73,72 @@ final class LangfuseSpanProcessor implements SpanProcessorInterface
     public function shutdown(?CancellationInterface $cancellation = null): bool
     {
         return $this->batch->shutdown($cancellation);
+    }
+
+    private function isAppRoot(ReadWriteSpanInterface $span, ContextInterface $parentContext): bool
+    {
+        $parent = Span::fromContext($parentContext);
+
+        if (! $parent->getContext()->isValid() || ! $this->isExported($span) || $this->exports($parent)) {
+            return false;
+        }
+
+        return ! $this->isClaimedByBaggage($span->getContext()->getTraceId(), $parentContext);
+    }
+
+    /**
+     * Whether this processor sends the span to Langfuse: one it saw start, that
+     * was sampled and that is meant for Langfuse as it stands now. A remote or
+     * non-recording span, one recorded without being sampled - which the batch
+     * processor drops - or one of another tracer provider never is.
+     */
+    public function exports(SpanInterface $span): bool
+    {
+        return $span instanceof ReadableSpanInterface
+            && isset($this->started[$span])
+            && $span->getContext()->isSampled()
+            && $this->isExported($span);
+    }
+
+    private function isClaimedByBaggage(string $traceId, ContextInterface $parentContext): bool
+    {
+        $claimed = Baggage::fromContext($parentContext)->getValue(self::TRACE_ID_BAGGAGE_KEY);
+
+        return is_string($claimed) && strtolower($claimed) === $traceId;
+    }
+
+    private function isExported(ReadableSpanInterface $span): bool
+    {
+        $scope = $span->getInstrumentationScope()->getName();
+
+        return $scope === Version::SDK_NAME
+            || $this->matchesExportScope($scope)
+            || $this->hasGenAiAttribute($span);
+    }
+
+    /**
+     * A prefix matches its own scope and the scopes nested under it, never a
+     * scope that merely starts with the same letters.
+     */
+    private function matchesExportScope(string $scope): bool
+    {
+        foreach ($this->exportScopePrefixes as $prefix) {
+            if ($scope === $prefix || str_starts_with($scope, $prefix . '.')) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function hasGenAiAttribute(ReadableSpanInterface $span): bool
+    {
+        foreach (array_keys($span->toSpanData()->getAttributes()->toArray()) as $key) {
+            if (str_starts_with((string) $key, 'gen_ai.')) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

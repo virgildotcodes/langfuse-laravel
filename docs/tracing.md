@@ -146,9 +146,25 @@ $provider = (new TracerProviderBuilder())
 Langfuse::useTracerProvider($provider);
 ```
 
-Spans that provider ends are exported to Langfuse as OTLP/JSON, through `LANGFUSE_QUEUE` when it is set. Your provider decides sampling and span limits, and registering its shutdown stays your application's job. The package never registers a global OpenTelemetry provider. See [Architecture](architecture.md#tracing-engine) for how the pieces fit together.
+Spans that provider ends and that are [meant for Langfuse](#which-spans-reach-langfuse) are exported to Langfuse as OTLP/JSON, through `LANGFUSE_QUEUE` when it is set. Your provider decides sampling and span limits, and registering its shutdown stays your application's job. The package never registers a global OpenTelemetry provider. See [Architecture](architecture.md#tracing-engine) for how the pieces fit together.
 
 > In this development build traces made through `Langfuse::trace()` do not go through this provider yet; that lands with the rest of the 0.6.0 tracing engine.
+
+### Which spans reach Langfuse
+
+Your provider ends spans for HTTP requests, database queries and everything else your instrumentation covers. Langfuse receives only:
+
+- the package's own spans,
+- spans with any `gen_ai.*` attribute when they end (OpenTelemetry's GenAI conventions), even one set after the span started,
+- spans whose instrumentation scope is listed in `LANGFUSE_EXPORT_SCOPE_PREFIXES`, or nested under one (`acme.llm` matches `acme.llm` and `acme.llm.openai`, not `acme.llmx`).
+
+Your other processors still receive every span. This default is narrower than the official Python and JS SDKs, whose built-in list of known LLM instrumentation scopes names Python and JavaScript libraries; a PHP library that does not set `gen_ai.*` attributes needs its scope added:
+
+```dotenv
+LANGFUSE_EXPORT_SCOPE_PREFIXES=acme.llm,io.vendor.ai
+```
+
+A span sent to Langfuse whose parent is not (an incoming request span, say) is marked `langfuse.internal.is_app_root`, as the official SDKs do, so Langfuse can show it as the root of your application's part of the trace. When W3C baggage already carries `langfuse_trace_id` for the same trace, an upstream service has claimed that root and the span is not marked.
 
 ---
 

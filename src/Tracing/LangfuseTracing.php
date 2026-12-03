@@ -148,7 +148,7 @@ final class LangfuseTracing
             $scope->detach();
         }
 
-        return new LangfuseSpanProcessor($batch);
+        return new LangfuseSpanProcessor($batch, $this->config->tracing->exportScopePrefixes);
     }
 
     /**
@@ -163,6 +163,7 @@ final class LangfuseTracing
     {
         $provider = new TracerProvider(
             spanProcessors: $this->spanProcessor(),
+            sampler: new LangfuseSampler($this->config->tracing->sampleRate),
             resource: ResourceInfoFactory::defaultResource()->merge(ResourceInfo::create(Attributes::create([
                 'service.name' => $this->config->serviceName,
             ]))),

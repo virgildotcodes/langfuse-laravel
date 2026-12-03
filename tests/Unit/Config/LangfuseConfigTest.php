@@ -324,6 +324,20 @@ it('rejects a sample rate outside 0 to 1', function (mixed $value) {
     'not a number' => ['half'],
 ])->throws(InvalidArgumentException::class, 'it must be a number from 0 to 1');
 
+it('exports no extra instrumentation scopes by default', function () {
+    expect(LangfuseConfig::fromArray([])->tracing->exportScopePrefixes)->toBe([])
+        ->and(LangfuseConfig::fromArray(['tracing' => ['export_scope_prefixes' => '']])->tracing->exportScopePrefixes)->toBe([])
+        ->and((new LangfuseConfig(publicKey: 'pk', secretKey: 'sk'))->tracing->exportScopePrefixes)->toBe([]);
+});
+
+it('reads the export scope prefixes from a comma list or an array', function (mixed $value) {
+    expect(LangfuseConfig::fromArray(['tracing' => ['export_scope_prefixes' => $value]])->tracing->exportScopePrefixes)
+        ->toBe(['acme.llm', 'io.vendor.ai']);
+})->with([
+    'env string' => [' acme.llm, ,io.vendor.ai,'],
+    'array' => [['acme.llm', '', ' io.vendor.ai ']],
+]);
+
 it('defaults the byte budgets to 4 MiB per request and 900 KiB per queued job', function () {
     $config = LangfuseConfig::fromArray([]);
 

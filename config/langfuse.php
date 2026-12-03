@@ -24,5 +24,6 @@ return [
     'tracing' => [
         'sample_rate' => env('LANGFUSE_SAMPLE_RATE', 1.0),
         'max_request_bytes' => env('LANGFUSE_OTLP_MAX_REQUEST_BYTES', 4 * 1024 * 1024),
+        'export_scope_prefixes' => env('LANGFUSE_EXPORT_SCOPE_PREFIXES', ''),
     ],
 ];
