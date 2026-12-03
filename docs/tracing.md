@@ -191,6 +191,24 @@ $answer = Langfuse::propagateAttributes([
 
 Nested calls add to the outer ones: a key given again replaces the outer value and tags are combined. The values go on under the keys a trace's own use (`user.id`, `session.id`, `langfuse.trace.tags`, `langfuse.trace.metadata.*`, `langfuse.experiment.*`) and replace what a span set for those keys itself. They are set best effort: a span of your own provider already at its attribute limit keeps its own attributes and the propagated ones are dropped.
 
+## Queued jobs
+
+A job queued while a span is active carries that span's W3C trace context - `traceparent`, `tracestate` and `baggage` - in its payload, under the `langfuse` key. With no active span, a job queued while the current trace (`Langfuse::setCurrentTrace()`) is open carries that trace's root. The worker runs each attempt under the context the job carries, so a trace the job starts nests under the span that queued it, in the same Langfuse trace:
+
+```php
+Langfuse::observe('checkout', function () use ($order) {
+    SendReceipt::dispatch($order); // traces inside the job join the checkout trace
+});
+```
+
+- Nothing is added when nothing is active and Langfuse was not used in the request or job that queues it; no Langfuse client is constructed for the check.
+- When the span carried is sent to Langfuse, the baggage claims its trace with `langfuse_trace_id`, so the job's own root is not marked as a separate app root. A claim the baggage already carries is kept when it is for the same trace; a stale claim for another trace is replaced, or dropped when the span carried is not sent to Langfuse.
+- After the attempt - completed, failed or released - the worker returns to the context it had before.
+- A job run with `dispatchSync()` or on a `sync` connection runs inside its caller and keeps the caller's context.
+- The package's own export jobs (`SendOtelBatchJob`, `SendScoresBatchJob`) carry nothing and run under no carried context.
+- Sampling follows the trace across the queue. The package-owned provider decides by trace id at `LANGFUSE_SAMPLE_RATE`, so the job's spans are kept or dropped with the trace that queued them, and the sampled flag the job carries never overrides the rate. With [your own provider](#using-your-own-opentelemetry-provider) its sampler decides; a parent-based one follows the flag the job carries.
+- The context is added by a queue payload hook, which `Queue::fake()` bypasses. Each application registers it once when it boots.
+
 ## Using your own OpenTelemetry provider
 
 An application that already runs OpenTelemetry - for an APM, say - adds the Langfuse span processor to its own tracer provider and hands that provider to the package, so one provider feeds both:

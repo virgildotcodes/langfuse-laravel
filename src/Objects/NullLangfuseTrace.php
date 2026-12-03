@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace VirgilDotCodes\Langfuse\Objects;
 
+use OpenTelemetry\Context\ContextInterface;
 use VirgilDotCodes\Langfuse\Dto\EventBody;
 use VirgilDotCodes\Langfuse\Dto\GenerationBody;
 use VirgilDotCodes\Langfuse\Dto\ScoreBody;
@@ -32,6 +33,11 @@ class NullLangfuseTrace extends LangfuseTrace
     public function getBody(): TraceBody
     {
         return new TraceBody();
+    }
+
+    public function storeInContext(ContextInterface $context): ContextInterface
+    {
+        return $context;
     }
 
     public function hasEnded(): bool

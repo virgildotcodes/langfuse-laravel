@@ -7,6 +7,7 @@ namespace VirgilDotCodes\Langfuse\Objects;
 use Illuminate\Container\Container;
 use Illuminate\Support\Facades\Log;
 use OpenTelemetry\Context\Context;
+use OpenTelemetry\Context\ContextInterface;
 use VirgilDotCodes\Langfuse\Contracts\EndsOnShutdownInterface;
 use VirgilDotCodes\Langfuse\Contracts\ScoreBatcherInterface;
 use VirgilDotCodes\Langfuse\Dto\EventBody;
@@ -86,6 +87,16 @@ class LangfuseTrace implements EndsOnShutdownInterface
     public function getBody(): TraceBody
     {
         return $this->body;
+    }
+
+    /**
+     * The context with the trace's root span as the active one.
+     *
+     * @internal what a job queued while the trace is current carries to the worker
+     */
+    public function storeInContext(ContextInterface $context): ContextInterface
+    {
+        return $this->root->storeInContext($context);
     }
 
     public function hasEnded(): bool

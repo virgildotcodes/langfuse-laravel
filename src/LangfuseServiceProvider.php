@@ -9,10 +9,12 @@ use Illuminate\Contracts\Config\Repository;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Queue\Events\JobAttempted;
+use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Queue\Events\JobQueueing;
 use Illuminate\Queue\Jobs\SyncJob;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\ServiceProvider;
 use VirgilDotCodes\Langfuse\Api\DatasetApiClient;
 use VirgilDotCodes\Langfuse\Api\DatasetItemApiClient;
@@ -48,6 +50,7 @@ use VirgilDotCodes\Langfuse\Tracing\AuthTraceContextResolver;
 use VirgilDotCodes\Langfuse\Tracing\LangfuseSpanExporter;
 use VirgilDotCodes\Langfuse\Tracing\LangfuseTracing;
 use VirgilDotCodes\Langfuse\Tracing\OtlpJsonEncoder;
+use VirgilDotCodes\Langfuse\Tracing\QueueTraceContext;
 
 class LangfuseServiceProvider extends ServiceProvider
 {
@@ -83,7 +86,6 @@ class LangfuseServiceProvider extends ServiceProvider
         });
 
         $this->registerQueueLifecycle();
-        $this->registerQueueBudgetWarning();
 
         $this->registerPrismIntegration();
         $this->registerLaravelAiIntegration();
@@ -92,19 +94,45 @@ class LangfuseServiceProvider extends ServiceProvider
 
     /**
      * Every attempt of a queued job - completed, failed or released - is a unit
-     * of work, and a worker never terminates between them. A SyncJob runs inside
-     * its caller (dispatchSync, a sync-driver connection of any name), whose
-     * trace must stay open. What a failed attempt left open ends as an ERROR.
+     * of work, and a worker never terminates between them. It runs under the
+     * trace context the job carries from where it was queued. A SyncJob runs
+     * inside its caller (dispatchSync, a sync-driver connection of any name),
+     * whose trace must stay open. What a failed attempt left open ends as an ERROR.
+     *
+     * Registered once per application, however often it boots, together with
+     * the queue budget warning. Payload hooks
+     * are process-wide and Laravel's test teardown clears them all, so each new
+     * application registers its own; the hook resolves the container current
+     * when a job is queued rather than this application.
      */
     private function registerQueueLifecycle(): void
     {
-        Event::listen(JobAttempted::class, function (JobAttempted $event) {
+        if ($this->app->bound(QueueTraceContext::class)) {
+            return;
+        }
+
+        $traceContext = new QueueTraceContext();
+        $this->app->instance(QueueTraceContext::class, $traceContext);
+
+        Queue::createPayloadUsing($traceContext->payload(...));
+
+        Event::listen(JobProcessing::class, static function (JobProcessing $event) use ($traceContext) {
+            $traceContext->attach($event->job);
+        });
+
+        Event::listen(JobAttempted::class, function (JobAttempted $event) use ($traceContext) {
             if ($event->job instanceof SyncJob) {
                 return;
             }
 
-            $this->endUnitOfWork(IlluminateContainer::getInstance(), failed: ! $event->successful());
+            try {
+                $this->endUnitOfWork(IlluminateContainer::getInstance(), failed: ! $event->successful());
+            } finally {
+                $traceContext->detach($event->job);
+            }
         });
+
+        $this->registerQueueBudgetWarning();
     }
 
     /**

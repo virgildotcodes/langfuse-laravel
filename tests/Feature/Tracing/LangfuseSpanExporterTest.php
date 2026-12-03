@@ -22,6 +22,7 @@ use VirgilDotCodes\Langfuse\Dto\ScoreBody;
 use VirgilDotCodes\Langfuse\Jobs\SendOtelBatchJob;
 use VirgilDotCodes\Langfuse\Jobs\SendScoresBatchJob;
 use VirgilDotCodes\Langfuse\LangfuseFacade as Langfuse;
+use VirgilDotCodes\Langfuse\LangfuseServiceProvider;
 use VirgilDotCodes\Langfuse\Tracing\LangfuseTracing;
 
 const SPAN_EXPORT_URL = 'https://exporter.langfuse.com/api/public/otel/v1/traces';
@@ -595,6 +596,27 @@ it('warns when a queued score job fits but its final payload is over the queue b
             'bytes' => strlen($payloads[0]),
             'budget' => 12 * 1024,
         ])
+        ->once();
+});
+
+it('warns once about a queued job over the queue budget however often the provider boots', function () {
+    Log::spy();
+    $this->loadLaravelMigrations();
+    config([
+        'queue.default' => 'database',
+        'langfuse.queue' => SPAN_EXPORT_QUEUE,
+        'langfuse.queue_max_payload_bytes' => 12 * 1024,
+    ]);
+    spanExportTracing();
+    $this->app->getProvider(LangfuseServiceProvider::class)->boot();
+
+    Queue::createPayloadUsing(fn(): array => ['foreign' => str_repeat('z', 20 * 1024)]);
+
+    Langfuse::score(new ScoreBody(name: 'crowded', traceId: 'abcdefabcdefabcdefabcdefabcdefab', value: 1.0));
+    Langfuse::flush();
+
+    Log::shouldHaveReceived('warning')
+        ->with('Langfuse queued job payload is over the queue budget', Mockery::any())
         ->once();
 });
 

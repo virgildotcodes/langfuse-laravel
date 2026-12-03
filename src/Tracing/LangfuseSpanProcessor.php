@@ -79,7 +79,7 @@ final class LangfuseSpanProcessor implements SpanProcessorInterface
 
     public function onEnd(ReadableSpanInterface $span): void
     {
-        if ($this->isExported($span)) {
+        if (self::isMeantForLangfuse($span, $this->exportScopePrefixes)) {
             $this->batch->onEnd($span);
         }
     }
@@ -112,7 +112,11 @@ final class LangfuseSpanProcessor implements SpanProcessorInterface
     {
         $parent = Span::fromContext($parentContext);
 
-        if (! $parent->getContext()->isValid() || ! $this->isExported($span) || $this->exports($parent)) {
+        if (
+            ! $parent->getContext()->isValid()
+            || ! self::isMeantForLangfuse($span, $this->exportScopePrefixes)
+            || $this->exports($parent)
+        ) {
             return false;
         }
 
@@ -130,7 +134,7 @@ final class LangfuseSpanProcessor implements SpanProcessorInterface
         return $span instanceof ReadableSpanInterface
             && isset($this->started[$span])
             && $span->getContext()->isSampled()
-            && $this->isExported($span);
+            && self::isMeantForLangfuse($span, $this->exportScopePrefixes);
     }
 
     private function isClaimedByBaggage(string $traceId, ContextInterface $parentContext): bool
@@ -140,22 +144,27 @@ final class LangfuseSpanProcessor implements SpanProcessorInterface
         return is_string($claimed) && strtolower($claimed) === $traceId;
     }
 
-    private function isExported(ReadableSpanInterface $span): bool
+    /**
+     * @param list<string> $exportScopePrefixes
+     */
+    private static function isMeantForLangfuse(ReadableSpanInterface $span, array $exportScopePrefixes): bool
     {
         $scope = $span->getInstrumentationScope()->getName();
 
         return $scope === Version::SDK_NAME
-            || $this->matchesExportScope($scope)
-            || $this->hasGenAiAttribute($span);
+            || self::matchesExportScope($scope, $exportScopePrefixes)
+            || self::hasGenAiAttribute($span);
     }
 
     /**
      * A prefix matches its own scope and the scopes nested under it, never a
      * scope that merely starts with the same letters.
+     *
+     * @param list<string> $exportScopePrefixes
      */
-    private function matchesExportScope(string $scope): bool
+    private static function matchesExportScope(string $scope, array $exportScopePrefixes): bool
     {
-        foreach ($this->exportScopePrefixes as $prefix) {
+        foreach ($exportScopePrefixes as $prefix) {
             if ($scope === $prefix || str_starts_with($scope, $prefix . '.')) {
                 return true;
             }
@@ -164,7 +173,7 @@ final class LangfuseSpanProcessor implements SpanProcessorInterface
         return false;
     }
 
-    private function hasGenAiAttribute(ReadableSpanInterface $span): bool
+    private static function hasGenAiAttribute(ReadableSpanInterface $span): bool
     {
         foreach (array_keys($span->toSpanData()->getAttributes()->toArray()) as $key) {
             if (str_starts_with((string) $key, 'gen_ai.')) {

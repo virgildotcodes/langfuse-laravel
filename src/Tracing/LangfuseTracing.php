@@ -7,6 +7,8 @@ namespace VirgilDotCodes\Langfuse\Tracing;
 use Closure;
 use Illuminate\Container\Container as IlluminateContainer;
 use Illuminate\Contracts\Container\Container;
+use OpenTelemetry\API\Baggage\Baggage;
+use OpenTelemetry\API\Baggage\BaggageInterface;
 use OpenTelemetry\API\Common\Time\Clock;
 use OpenTelemetry\API\Common\Time\ClockInterface;
 use OpenTelemetry\API\Trace\NoopTracer;
@@ -189,6 +191,49 @@ final class LangfuseTracing
         $provider = $this->appProvider ?? $this->ownedProvider ??= $this->buildOwnedProvider();
 
         return $provider->getTracer(Version::SDK_NAME, Version::SDK_VERSION);
+    }
+
+    /**
+     * The context to carry to another process. When its span is one the span
+     * processor sends to Langfuse - judged as it judges a parent: seen by it,
+     * sampled and meant for Langfuse - the W3C baggage claims its trace for a
+     * Langfuse root, so the other process does not mark its own root as the
+     * application's. A claim the baggage already carries from upstream is kept
+     * when it is for this trace; one for another trace is stale, and is
+     * replaced by this trace's claim or, when there is none, dropped.
+     */
+    public function claimed(ContextInterface $context): ContextInterface
+    {
+        $span = Span::fromContext($context);
+        $traceId = $span->getContext()->getTraceId();
+        $baggage = Baggage::fromContext($context);
+        $carried = $baggage->getValue(LangfuseSpanProcessor::TRACE_ID_BAGGAGE_KEY);
+
+        if (self::isClaimFor($carried, $traceId)) {
+            return $context;
+        }
+
+        $claim = $this->processor?->exports($span) === true ? $traceId : null;
+
+        return $claim === $carried ? $context : self::withClaim($baggage, $claim)->storeInContext($context);
+    }
+
+    private static function isClaimFor(mixed $claim, string $traceId): bool
+    {
+        return is_string($claim) && strtolower($claim) === $traceId;
+    }
+
+    /**
+     * The baggage claiming the trace for a Langfuse root, or claiming none.
+     */
+    private static function withClaim(BaggageInterface $baggage, ?string $traceId): BaggageInterface
+    {
+        $builder = $baggage->toBuilder();
+
+        return ($traceId === null
+            ? $builder->remove(LangfuseSpanProcessor::TRACE_ID_BAGGAGE_KEY)
+            : $builder->set(LangfuseSpanProcessor::TRACE_ID_BAGGAGE_KEY, $traceId)
+        )->build();
     }
 
     /**
