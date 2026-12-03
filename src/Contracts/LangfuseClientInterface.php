@@ -33,6 +33,7 @@ use VirgilDotCodes\Langfuse\Enums\ObservationType;
 use VirgilDotCodes\Langfuse\Objects\LangfuseGeneration;
 use VirgilDotCodes\Langfuse\Objects\LangfuseSpan;
 use VirgilDotCodes\Langfuse\Objects\LangfuseTrace;
+use VirgilDotCodes\Langfuse\Tracing\ActiveObservations;
 
 interface LangfuseClientInterface
 {
@@ -84,6 +85,15 @@ interface LangfuseClientInterface
      * the code runs in, or null.
      */
     public function currentObservation(): LangfuseSpan|LangfuseGeneration|null;
+
+    /**
+     * The observations made active through this client, which an integration
+     * activates an observation it opened itself through, so it shares the
+     * stack observe() and startActiveObservation() use.
+     *
+     * @internal for the package's integrations
+     */
+    public function activeObservations(): ActiveObservations;
 
     /**
      * Runs $fn with the user, session, tags, metadata and experiment given set

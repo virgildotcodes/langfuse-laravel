@@ -25,8 +25,8 @@ use VirgilDotCodes\Langfuse\Tracing\Attributes\MetadataCap;
 /**
  * Observations that are the active OpenTelemetry span while code runs, so
  * whatever starts a span in that code - the package, an instrumented library,
- * the application - nests under them. The only place the package makes one
- * of its spans active.
+ * the application - nests under them. An integration that opens its own
+ * observation activates it with run() or stepping().
  *
  * The span of another tracer provider - an APM's, alongside the package's own
  * provider - stays the active one instead (see LangfuseTracing::activates()):
@@ -79,7 +79,7 @@ final class ActiveObservations
         if ($result instanceof Generator) {
             return ObservedGenerator::wrap(
                 $result,
-                $context === null ? static fn(Closure $step): mixed => $step() : $this->scopes->stepping($context, $result),
+                $this->steppingIn($context, $result),
                 fn(?Throwable $failure, mixed $returned) => $this->finish($observation, $failure, $returned),
             );
         }
@@ -104,6 +104,39 @@ final class ActiveObservations
         }
 
         return $observation;
+    }
+
+    /**
+     * Runs the call with an observation an integration opened itself as the
+     * active one, as observe() runs its callback.
+     *
+     * @internal for the package's integrations
+     *
+     * @template T
+     *
+     * @param Closure(): T $call
+     * @return T
+     */
+    public function run(LangfuseSpan|LangfuseGeneration $observation, Closure $call): mixed
+    {
+        return $this->runIn($this->activatedContext($observation), $call);
+    }
+
+    /**
+     * Runs each step of a generator with an observation an integration opened
+     * itself as the active one, as observe() runs a generator its callback
+     * returns: what a step leaves active - an observation it started with
+     * startActiveObservation(), say - is set aside while the generator is
+     * suspended and active again when it resumes.
+     *
+     * @internal for the package's integrations
+     *
+     * @param Generator<mixed, mixed, mixed, mixed> $generator
+     * @return Closure(Closure(): mixed): mixed
+     */
+    public function stepping(LangfuseSpan|LangfuseGeneration $observation, Generator $generator): Closure
+    {
+        return $this->steppingIn($this->activatedContext($observation), $generator);
     }
 
     /**
@@ -176,6 +209,15 @@ final class ActiveObservations
     private function runIn(?ContextInterface $context, Closure $fn): mixed
     {
         return $context === null ? $fn() : $this->scopes->run($context, $fn);
+    }
+
+    /**
+     * @param Generator<mixed, mixed, mixed, mixed> $generator
+     * @return Closure(Closure(): mixed): mixed
+     */
+    private function steppingIn(?ContextInterface $context, Generator $generator): Closure
+    {
+        return $context === null ? static fn(Closure $step): mixed => $step() : $this->scopes->stepping($context, $generator);
     }
 
     private function start(string $name, ObservationType $type): LangfuseSpan|LangfuseGeneration

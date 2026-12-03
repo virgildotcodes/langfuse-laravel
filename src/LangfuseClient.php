@@ -173,6 +173,11 @@ class LangfuseClient implements LangfuseClientInterface
         return $this->activeObservations->current();
     }
 
+    public function activeObservations(): ActiveObservations
+    {
+        return $this->activeObservations;
+    }
+
     /**
      * With tracing disabled it only runs the callback: nothing is stamped on
      * the application's spans for a Langfuse that sends nothing.

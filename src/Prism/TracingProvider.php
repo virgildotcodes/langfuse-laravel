@@ -7,6 +7,7 @@ namespace VirgilDotCodes\Langfuse\Prism;
 use Generator;
 use Illuminate\Container\Container;
 use Illuminate\Http\Client\RequestException;
+use Illuminate\Support\Facades\Log;
 use Prism\Prism\Audio\AudioResponse as TextToSpeechResponse;
 use Prism\Prism\Audio\SpeechToTextRequest;
 use Prism\Prism\Audio\TextResponse as SpeechToTextResponse;
@@ -18,26 +19,29 @@ use Prism\Prism\Images\Response as ImagesResponse;
 use Prism\Prism\Moderation\Request as ModerationRequest;
 use Prism\Prism\Moderation\Response as ModerationResponse;
 use Prism\Prism\Providers\Provider;
-use Prism\Prism\Streaming\Events\StreamEndEvent;
-use Prism\Prism\Streaming\Events\TextDeltaEvent;
 use Prism\Prism\Structured\Request as StructuredRequest;
 use Prism\Prism\Structured\Response as StructuredResponse;
 use Prism\Prism\Text\Request as TextRequest;
 use Prism\Prism\Text\Response as TextResponse;
+use Throwable;
 use VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface;
-use VirgilDotCodes\Langfuse\Contracts\PromptInterface;
 use VirgilDotCodes\Langfuse\Dto\GenerationBody;
 use VirgilDotCodes\Langfuse\Dto\TraceBody;
-use VirgilDotCodes\Langfuse\Dto\Usage;
-use VirgilDotCodes\Langfuse\Enums\ObservationLevel;
+use VirgilDotCodes\Langfuse\Objects\LangfuseTrace;
 use VirgilDotCodes\Langfuse\Objects\NullLangfuseTrace;
 use VirgilDotCodes\Langfuse\Prompt\CurrentPromptRegistry;
 
 /**
+ * Traces Prism's text(), structured() and stream() calls as generations opened
+ * when the call starts and active while the provider runs, so spans started
+ * inside - by the provider's HTTP client, a tool, the application - nest
+ * under them.
+ *
  * Without explicit overrides, the Langfuse client and prompt registry are
- * resolved from the active container when each Prism operation starts, so a
+ * resolved from the active container when each Prism operation is called, so a
  * provider resolved once keeps recording on the current scope's client after
- * Octane or a queue worker resets scoped instances.
+ * Octane or a queue worker resets scoped instances, and a stream records on
+ * the client of the scope it was created in.
  */
 class TracingProvider extends Provider
 {
@@ -49,74 +53,48 @@ class TracingProvider extends Provider
 
     public function text(TextRequest $request): TextResponse
     {
-        $startTime = microtime(true);
-        $langfuse = $this->langfuse();
-        $managedPrompt = $this->prompts()->consume();
+        $generation = $this->open($request);
 
-        try {
-            $response = $this->inner->text($request);
-
-            $this->recordGeneration(
-                langfuse: $langfuse,
-                request: $request,
-                output: $response->text,
-                usage: $response->usage,
-                finishReason: $response->finishReason->name,
-                startTime: $startTime,
-                managedPrompt: $managedPrompt,
-            );
-
-            return $response;
-        } catch (\Throwable $e) {
-            $this->recordGenerationError($langfuse, $request, $e, $startTime, $managedPrompt);
-
-            throw $e;
+        if ($generation === null) {
+            return $this->inner->text($request);
         }
+
+        $response = $generation->run(fn(): TextResponse => $this->inner->text($request));
+        $generation->succeed($response->text, $response->usage, $response->finishReason->name);
+
+        return $response;
     }
 
     public function structured(StructuredRequest $request): StructuredResponse
     {
-        $startTime = microtime(true);
-        $langfuse = $this->langfuse();
-        $managedPrompt = $this->prompts()->consume();
+        $generation = $this->open($request);
 
-        try {
-            $response = $this->inner->structured($request);
-
-            $this->recordGeneration(
-                langfuse: $langfuse,
-                request: $request,
-                output: $response->structured,
-                usage: $response->usage,
-                finishReason: $response->finishReason->name,
-                startTime: $startTime,
-                managedPrompt: $managedPrompt,
-            );
-
-            return $response;
-        } catch (\Throwable $e) {
-            $this->recordGenerationError($langfuse, $request, $e, $startTime, $managedPrompt);
-
-            throw $e;
+        if ($generation === null) {
+            return $this->inner->structured($request);
         }
+
+        $response = $generation->run(fn(): StructuredResponse => $this->inner->structured($request));
+        $generation->succeed($response->structured, $response->usage, $response->finishReason->name);
+
+        return $response;
     }
 
     /**
+     * The generation opens, on the client of the scope the stream is created
+     * in, when this is called; the provider's stream starts on the first
+     * iteration.
+     *
      * @return Generator<\Prism\Prism\Streaming\Events\StreamEvent>
      */
     public function stream(TextRequest $request): Generator
     {
-        $startTime = microtime(true);
-        $langfuse = $this->langfuse();
-        $managedPrompt = $this->prompts()->consume();
+        $generation = $this->open($request);
 
-        try {
-            yield from $this->traceStream($langfuse, $request, $startTime, $managedPrompt);
-        } catch (\Throwable $e) {
-            $this->recordGenerationError($langfuse, $request, $e, $startTime, $managedPrompt);
-
-            throw $e;
+        if ($generation === null) {
+            return $this->inner->stream($request);
         }
+
+        return $generation->stream(fn(): Generator => $this->inner->stream($request));
     }
 
     public function embeddings(EmbeddingsRequest $request): EmbeddingsResponse
@@ -150,146 +128,63 @@ class TracingProvider extends Provider
     }
 
     /**
-     * @return Generator<\Prism\Prism\Streaming\Events\StreamEvent>
+     * Opens the call's generation under the active observation - an outer
+     * Prism call's generation, say - or else under the current trace, or under
+     * a trace started for this call. Tracing never stops the call: when the
+     * client or prompt registry cannot be resolved, or the generation cannot
+     * be opened, a warning is logged and the call runs untraced.
      */
-    private function traceStream(LangfuseClientInterface $langfuse, TextRequest $request, float $startTime, ?PromptInterface $managedPrompt): Generator
+    private function open(TextRequest|StructuredRequest $request): ?PrismGeneration
     {
-        $text = '';
-        $streamUsage = null;
-        $finishReason = null;
+        try {
+            $langfuse = $this->langfuse();
+            $body = $this->buildGenerationBody($request)->withPrompt($this->prompts()->consume());
+            $active = $langfuse->currentObservation();
 
-        foreach ($this->inner->stream($request) as $event) {
-            if ($event instanceof TextDeltaEvent) {
-                $text .= $event->delta;
+            if ($active !== null) {
+                return new PrismGeneration($langfuse, $langfuse->currentTrace(), false, $active->generation($body));
             }
 
-            if ($event instanceof StreamEndEvent) {
-                $streamUsage = $event->usage;
-                $finishReason = $event->finishReason->name;
-            }
+            $owned = $langfuse->currentTrace() instanceof NullLangfuseTrace;
+            $trace = $this->createTrace($langfuse, $request);
 
-            yield $event;
-        }
+            return new PrismGeneration($langfuse, $trace, $owned, $trace->generation($body));
+        } catch (Throwable $throwable) {
+            Log::warning('Langfuse could not trace a Prism call; it runs untraced', [
+                'model' => $request->model(),
+                'exception' => $throwable->getMessage(),
+            ]);
 
-        $this->recordGeneration(
-            langfuse: $langfuse,
-            request: $request,
-            output: $text,
-            usage: $streamUsage,
-            finishReason: $finishReason,
-            startTime: $startTime,
-            managedPrompt: $managedPrompt,
-        );
-    }
-
-    private function recordGeneration(
-        LangfuseClientInterface $langfuse,
-        TextRequest|StructuredRequest $request,
-        mixed $output,
-        ?\Prism\Prism\ValueObjects\Usage $usage,
-        ?string $finishReason,
-        float $startTime,
-        ?PromptInterface $managedPrompt,
-    ): void {
-        $endTime = microtime(true);
-
-        $owned = $langfuse->currentTrace() instanceof NullLangfuseTrace;
-        $trace = $this->createTrace($langfuse, $request, $startTime);
-
-        $generation = $trace->generation(
-            $this->buildGenerationBody($request, $startTime)->withPrompt($managedPrompt),
-        );
-
-        $generation->end(
-            endTime: $this->formatTime($endTime),
-            output: $output,
-            usage: $this->mapUsage($usage),
-            statusMessage: $finishReason,
-        );
-
-        if ($owned) {
-            $this->endOwnedTrace($langfuse, $trace, $this->formatTime($endTime), $output);
+            return null;
         }
     }
 
-    private function recordGenerationError(
-        LangfuseClientInterface $langfuse,
-        TextRequest|StructuredRequest $request,
-        \Throwable $e,
-        float $startTime,
-        ?PromptInterface $managedPrompt,
-    ): void {
-        $endTime = microtime(true);
-
-        $owned = $langfuse->currentTrace() instanceof NullLangfuseTrace;
-        $trace = $this->createTrace($langfuse, $request, $startTime, ['error' => $e->getMessage()]);
-
-        $generation = $trace->generation(
-            $this->buildGenerationBody($request, $startTime)->withPrompt($managedPrompt),
-        );
-
-        $generation->end(
-            endTime: $this->formatTime($endTime),
-            statusMessage: $e->getMessage(),
-            level: ObservationLevel::ERROR,
-        );
-
-        if ($owned) {
-            $this->endOwnedTrace($langfuse, $trace, $this->formatTime($endTime), null);
-        }
-    }
-
-    /**
-     * Prism owns the whole unit of work when it created the trace itself, so the
-     * root observation is ended here rather than waiting for the terminate hook.
-     */
-    private function endOwnedTrace(LangfuseClientInterface $langfuse, \VirgilDotCodes\Langfuse\Objects\LangfuseTrace $trace, string $endTime, mixed $output): void
-    {
-        $trace->end(endTime: $endTime, output: $output);
-
-        $langfuse->setCurrentTrace(new NullLangfuseTrace());
-    }
-
-    private function buildGenerationBody(TextRequest|StructuredRequest $request, float $startTime): GenerationBody
+    private function buildGenerationBody(TextRequest|StructuredRequest $request): GenerationBody
     {
         return new GenerationBody(
             name: $request->model(),
             model: $request->model(),
             input: $this->extractInput($request),
-            startTime: $this->formatTime($startTime),
             modelParameters: $this->extractModelParameters($request),
         );
     }
 
-    /**
-     * @param array<string, mixed> $extraMetadata
-     */
-    private function createTrace(
-        LangfuseClientInterface $langfuse,
-        TextRequest|StructuredRequest $request,
-        float $startTime,
-        array $extraMetadata = [],
-    ): \VirgilDotCodes\Langfuse\Objects\LangfuseTrace {
+    private function createTrace(LangfuseClientInterface $langfuse, TextRequest|StructuredRequest $request): LangfuseTrace
+    {
         $existing = $langfuse->currentTrace();
 
         if (! $existing instanceof NullLangfuseTrace) {
             return $existing;
         }
 
-        $trace = $langfuse->trace(new TraceBody(
+        return $langfuse->trace(new TraceBody(
             name: 'prism-' . $request->model(),
-            timestamp: $this->formatTime($startTime),
             input: $this->extractInput($request),
             metadata: [
                 'provider' => $request->provider(),
                 'source' => 'prism-auto-instrumentation',
-                ...$extraMetadata,
             ],
         ));
-
-        $langfuse->setCurrentTrace($trace);
-
-        return $trace;
     }
 
     private function langfuse(): LangfuseClientInterface
@@ -300,19 +195,6 @@ class TracingProvider extends Provider
     private function prompts(): CurrentPromptRegistry
     {
         return $this->prompts ?? Container::getInstance()->make(CurrentPromptRegistry::class);
-    }
-
-    private function mapUsage(?\Prism\Prism\ValueObjects\Usage $usage): ?Usage
-    {
-        if ($usage === null) {
-            return null;
-        }
-
-        return new Usage(
-            input: $usage->promptTokens,
-            output: $usage->completionTokens,
-            total: $usage->promptTokens + $usage->completionTokens,
-        );
     }
 
     /**
@@ -352,16 +234,5 @@ class TracingProvider extends Provider
             'maxTokens' => $request->maxTokens(),
             'topP' => $request->topP(),
         ], fn(mixed $v): bool => $v !== null);
-    }
-
-    private function formatTime(float $microtime): string
-    {
-        $dt = \DateTimeImmutable::createFromFormat('U.u', sprintf('%.6f', $microtime));
-
-        if ($dt === false) {
-            return now()->toIso8601ZuluString();
-        }
-
-        return $dt->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d\TH:i:s.u\Z');
     }
 }

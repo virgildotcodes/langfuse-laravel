@@ -185,6 +185,11 @@ class LangfuseFake implements LangfuseClientInterface
         return $this->activeObservations->current();
     }
 
+    public function activeObservations(): ActiveObservations
+    {
+        return $this->activeObservations;
+    }
+
     public function propagateAttributes(array $attributes, callable $fn): mixed
     {
         return $this->activeObservations->propagate($attributes, $fn);

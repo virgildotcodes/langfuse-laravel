@@ -190,6 +190,19 @@ it('a stream keeps the client it started with', function () {
         ->and(prismScopeExportsSince(0))->toHaveKey('stream-model');
 });
 
+it('a stream records on the client of the scope it was created in, even when first iterated in another', function () {
+    $creatingRegistry = $this->app->make(OpenObservationRegistry::class);
+    $stream = $this->app->make(PrismManager::class)->resolve('scoped')->stream(scopedTextRequest('created-stream-model'));
+
+    LangfuseTestState::newUnitOfWork($this->app);
+    $iteratingRegistry = $this->app->make(OpenObservationRegistry::class);
+
+    iterator_to_array($stream, false);
+
+    expect(prismScopeModels($creatingRegistry))->toBe(['created-stream-model'])
+        ->and(prismScopeModels($iteratingRegistry))->toBe([]);
+});
+
 it('a fallback prompt clears the pending prompt link', function () {
     LangfuseFacade::prompt('first-prompt');
     LangfuseFacade::prompt('missing-prompt', fallback: 'Fallback text');

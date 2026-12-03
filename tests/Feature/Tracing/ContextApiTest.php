@@ -17,6 +17,7 @@ use Tests\Support\LangfuseTestState;
 use Tests\Support\OtlpWire;
 use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
 use VirgilDotCodes\Langfuse\Dto\ExperimentContext;
+use VirgilDotCodes\Langfuse\Dto\ExperimentItemContext;
 use VirgilDotCodes\Langfuse\Dto\GenerationBody;
 use VirgilDotCodes\Langfuse\Dto\SpanBody;
 use VirgilDotCodes\Langfuse\Dto\TraceBody;
@@ -745,3 +746,35 @@ it('leaves the host span active inside observe() and startActiveObservation() wh
         };
     }],
 ]);
+
+it('links a library span inside an activated observation of an experiment item trace to the item', function () {
+    $apm = new InMemoryExporter();
+    $host = contextApiHostProvider($apm);
+
+    $trace = Langfuse::trace((new TraceBody(name: 'item-run'))->forExperimentItem(
+        new ExperimentContext(id: 'exp-1', name: 'Experiment', metadata: ['trial' => 'b']),
+        new ExperimentItemContext(itemId: 'item-7', version: 'v3'),
+    ));
+    $generation = $trace->generation(new GenerationBody(name: 'llm'));
+
+    Langfuse::activeObservations()->run($generation, function () use ($host): void {
+        $host->getTracer('acme.llm')->spanBuilder('chat model')
+            ->setAttribute('gen_ai.request.model', 'model-a')
+            ->startSpan()
+            ->end();
+    });
+
+    $generation->end();
+    $trace->end();
+    Langfuse::flush();
+
+    $child = OtlpWire::named('chat model');
+
+    expect($child['parentSpanId'])->toBe($generation->getId())
+        ->and(OtlpWire::attributes($child))->toMatchArray([
+            'langfuse.experiment.item.id' => 'item-7',
+            'langfuse.experiment.item.root_observation_id' => $trace->getRootObservationId(),
+            'langfuse.experiment.item.version' => 'v3',
+            'langfuse.experiment.metadata.trial' => 'b',
+        ]);
+});
