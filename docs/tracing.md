@@ -171,7 +171,7 @@ End active observations in the reverse order you started them. Ending one early 
 
 `Langfuse::currentObservation()` returns the observation started by `observe()` or `startActiveObservation()` that the code runs in, or `null`.
 
-Alongside an APM that has its own tracer provider while Langfuse traces through the package's, the APM's span stays the active one inside `observe()` and `startActiveObservation()` - as it does when the sample rate leaves the Langfuse span out - so the spans the APM starts there nest under its own and its trace stays whole. Langfuse nesting is unaffected: observations started inside still nest under the current one, which `currentObservation()` returns. For one combined tree in both, [use your own provider](#using-your-own-opentelemetry-provider).
+Alongside an APM that has its own tracer provider while Langfuse traces through the package's, the APM's span stays the active one inside `observe()`, `startActiveObservation()` and the [request middleware](middleware.md) - as it does when the sample rate leaves the Langfuse span out - so the spans the APM starts there nest under its own and its trace stays whole. Langfuse nesting is unaffected: observations started inside still nest under the current one, which `currentObservation()` returns. For one combined tree in both, [use your own provider](#using-your-own-opentelemetry-provider).
 
 ## Propagating attributes
 
@@ -208,6 +208,20 @@ Langfuse::observe('checkout', function () use ($order) {
 - The package's own export jobs (`SendOtelBatchJob`, `SendScoresBatchJob`) carry nothing and run under no carried context.
 - Sampling follows the trace across the queue. The package-owned provider decides by trace id at `LANGFUSE_SAMPLE_RATE`, so the job's spans are kept or dropped with the trace that queued them, and the sampled flag the job carries never overrides the rate. With [your own provider](#using-your-own-opentelemetry-provider) its sampler decides; a parent-based one follows the flag the job carries.
 - The context is added by a queue payload hook, which `Queue::fake()` bypasses. Each application registers it once when it boots.
+
+## Outgoing HTTP requests
+
+`Http::withLangfuseTracing()` sends the W3C trace context of the active span - `traceparent`, `tracestate` and `baggage` - as request headers, so a service you call that also traces with OpenTelemetry continues the same trace under the span that called it:
+
+```php
+Langfuse::observe('lookup', function () {
+    return Http::withLangfuseTracing()->get('https://inventory.internal/stock');
+});
+```
+
+- The headers are taken when `withLangfuseTracing()` is called, from the span active at that moment. With no active span and no baggage nothing is added.
+- The baggage carries `langfuse_trace_id` when the active span is sent to Langfuse (inside `Langfuse::observe()`, say) or the request is handled under the [request middleware](middleware.md), which tells a Langfuse SDK on the other side that the trace already has its root, so its own spans are not marked as a separate app root. A claim the baggage already carries is kept when it is for the same trace; a stale claim for another trace is replaced, or dropped when the active span is not sent to Langfuse.
+- An application macro named `withLangfuseTracing` on `PendingRequest` takes precedence; the package's is then not registered.
 
 ## Using your own OpenTelemetry provider
 

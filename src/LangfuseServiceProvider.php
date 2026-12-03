@@ -8,6 +8,7 @@ use Illuminate\Container\Container as IlluminateContainer;
 use Illuminate\Contracts\Config\Repository;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Contracts\Foundation\Application;
+use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Queue\Events\JobAttempted;
 use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Queue\Events\JobQueueing;
@@ -16,6 +17,8 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\ServiceProvider;
+use OpenTelemetry\Context\Context;
+use Psr\Http\Message\RequestInterface;
 use VirgilDotCodes\Langfuse\Api\DatasetApiClient;
 use VirgilDotCodes\Langfuse\Api\DatasetItemApiClient;
 use VirgilDotCodes\Langfuse\Api\ExperimentApiClient;
@@ -51,6 +54,7 @@ use VirgilDotCodes\Langfuse\Tracing\LangfuseSpanExporter;
 use VirgilDotCodes\Langfuse\Tracing\LangfuseTracing;
 use VirgilDotCodes\Langfuse\Tracing\OtlpJsonEncoder;
 use VirgilDotCodes\Langfuse\Tracing\QueueTraceContext;
+use VirgilDotCodes\Langfuse\Tracing\W3cTraceContext;
 
 class LangfuseServiceProvider extends ServiceProvider
 {
@@ -86,6 +90,7 @@ class LangfuseServiceProvider extends ServiceProvider
         });
 
         $this->registerQueueLifecycle();
+        $this->registerOutgoingRequestTracing();
 
         $this->registerPrismIntegration();
         $this->registerLaravelAiIntegration();
@@ -133,6 +138,36 @@ class LangfuseServiceProvider extends ServiceProvider
         });
 
         $this->registerQueueBudgetWarning();
+    }
+
+    /**
+     * `Http::withLangfuseTracing()` sends the W3C trace context of the code
+     * building the request - traceparent, tracestate and baggage, claiming the
+     * trace when its span is sent to Langfuse - so the service it calls
+     * continues the trace. They replace any trace context headers the request
+     * already had, which would name another parent. An application macro of
+     * the same name is left in place.
+     */
+    private function registerOutgoingRequestTracing(): void
+    {
+        if (PendingRequest::hasMacro('withLangfuseTracing')) {
+            return;
+        }
+
+        PendingRequest::macro('withLangfuseTracing', function (): PendingRequest {
+            /** @var LangfuseTracing $tracing */
+            $tracing = IlluminateContainer::getInstance()->make(LangfuseTracing::class);
+            $headers = W3cTraceContext::inject($tracing->claimed(Context::getCurrent()));
+
+            /** @var PendingRequest $this */
+            if ($headers === []) {
+                return $this;
+            }
+
+            return $this->withRequestMiddleware(
+                static fn(RequestInterface $request): RequestInterface => W3cTraceContext::replaceHeaders($request, $headers),
+            );
+        });
     }
 
     /**

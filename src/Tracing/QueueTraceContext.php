@@ -8,13 +8,9 @@ use Illuminate\Container\Container;
 use Illuminate\Contracts\Queue\Job;
 use Illuminate\Queue\Jobs\SyncJob;
 use Illuminate\Support\Arr;
-use OpenTelemetry\API\Baggage\Propagation\BaggagePropagator;
-use OpenTelemetry\API\Trace\Propagation\TraceContextPropagator;
 use OpenTelemetry\API\Trace\Span;
 use OpenTelemetry\Context\Context;
 use OpenTelemetry\Context\ContextInterface;
-use OpenTelemetry\Context\Propagation\MultiTextMapPropagator;
-use OpenTelemetry\Context\Propagation\TextMapPropagatorInterface;
 use OpenTelemetry\Context\ScopeInterface;
 use VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface;
 use VirgilDotCodes\Langfuse\Jobs\SendOtelBatchJob;
@@ -40,17 +36,11 @@ final class QueueTraceContext
 
     private const EXPORT_JOBS = [SendOtelBatchJob::class, SendScoresBatchJob::class];
 
-    private readonly TextMapPropagatorInterface $propagator;
-
     /** @var WeakMap<Job, ScopeInterface> */
     private WeakMap $attached;
 
     public function __construct()
     {
-        $this->propagator = new MultiTextMapPropagator([
-            TraceContextPropagator::getInstance(),
-            BaggagePropagator::getInstance(),
-        ]);
         $this->attached = new WeakMap();
     }
 
@@ -89,7 +79,7 @@ final class QueueTraceContext
             return;
         }
 
-        $context = $this->carriedContext($job->payload());
+        $context = self::carriedContext($job->payload());
 
         if ($context !== null) {
             $this->attached[$job] = $context->activate();
@@ -124,7 +114,7 @@ final class QueueTraceContext
      *
      * @param array<array-key, mixed> $payload
      */
-    private function carriedContext(array $payload): ?ContextInterface
+    private static function carriedContext(array $payload): ?ContextInterface
     {
         $carrier = $payload[self::PAYLOAD_KEY] ?? null;
 
@@ -133,7 +123,7 @@ final class QueueTraceContext
             return null;
         }
 
-        $context = $this->propagator->extract($carrier, null, Context::getRoot());
+        $context = W3cTraceContext::extract($carrier);
 
         return Span::fromContext($context)->getContext()->isValid() ? $context : null;
     }
@@ -153,13 +143,8 @@ final class QueueTraceContext
         }
 
         $context = $this->activeContext(Container::getInstance(), $tracing);
-        $carrier = [];
 
-        if ($context !== null) {
-            $this->propagator->inject($carrier, null, $tracing->claimed($context));
-        }
-
-        return $carrier;
+        return $context === null ? [] : W3cTraceContext::inject($tracing->claimed($context));
     }
 
     private function activeContext(Container $container, LangfuseTracing $tracing): ?ContextInterface
