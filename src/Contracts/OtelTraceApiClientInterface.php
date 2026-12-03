@@ -15,4 +15,11 @@ interface OtelTraceApiClientInterface
      * @param array<string, mixed> $payload
      */
     public function exportRaw(array $payload): OtelExportResult;
+
+    /**
+     * Posts one encoded OTLP/JSON body, unchanged.
+     *
+     * @param int $spanCount how many spans the body carries, for the logs
+     */
+    public function send(string $json, int $spanCount): OtelExportResult;
 }

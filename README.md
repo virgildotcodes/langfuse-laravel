@@ -73,6 +73,8 @@ LANGFUSE_PUBLIC_KEY=pk-lf-...
 LANGFUSE_SECRET_KEY=sk-lf-...
 ```
 
+Already running OpenTelemetry? Add `Langfuse::spanProcessor()` to your own tracer provider and hand it over with `Langfuse::useTracerProvider($provider)` - see [Using your own OpenTelemetry provider](docs/tracing.md#using-your-own-opentelemetry-provider).
+
 Optionally publish the configuration file:
 
 ```bash

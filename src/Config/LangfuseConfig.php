@@ -10,6 +10,8 @@ readonly class LangfuseConfig
 {
     public const ENVIRONMENT_PATTERN = '/^(?!langfuse)[a-z0-9_-]{1,40}$/';
 
+    public const DEFAULT_QUEUE_MAX_PAYLOAD_BYTES = 900 * 1024;
+
     public function __construct(
         public string $publicKey,
         public string $secretKey,
@@ -29,6 +31,7 @@ readonly class LangfuseConfig
         public bool $compression = false,
         public ?string $release = null,
         public TracingConfig $tracing = new TracingConfig(),
+        public int $queueMaxPayloadBytes = self::DEFAULT_QUEUE_MAX_PAYLOAD_BYTES,
     ) {}
 
     /**
@@ -55,6 +58,7 @@ readonly class LangfuseConfig
             compression: self::parseBool($config['compression'] ?? false),
             release: self::parseNullableString($config['release'] ?? null),
             tracing: TracingConfig::fromArray(is_array($config['tracing'] ?? null) ? $config['tracing'] : []),
+            queueMaxPayloadBytes: ByteBudget::parse($config['queue_max_payload_bytes'] ?? null, self::DEFAULT_QUEUE_MAX_PAYLOAD_BYTES, 'queue byte budget'),
         );
     }
 

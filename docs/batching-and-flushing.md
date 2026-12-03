@@ -35,7 +35,7 @@ Langfuse::shutdown();
 
 Langfuse caps an OTLP request at 5 MB. The batcher splits a flush into as many requests as it needs to stay below 4 MB of serialised spans. A single observation larger than that is sent on its own and logged as a warning; the server decides what to do with it. Base64 blobs in `input`/`output` count against that budget.
 
-Scores go in arrays of at most 100. A synchronous flush keeps each request below 4 MB and sends an oversized score on its own. Each OTLP request and each score array is sent separately, so one failure does not discard the others.
+Scores go in arrays of at most 100. A synchronous flush keeps each request within `LANGFUSE_OTLP_MAX_REQUEST_BYTES` (4 MiB by default) and sends an oversized score on its own. Spans exported through `Langfuse::spanProcessor()` use the same budget. Each OTLP request and each score array is sent separately, so one failure does not discard the others.
 
 ## Compression
 
@@ -53,7 +53,9 @@ By default, batches are sent synchronously during the request. To dispatch them 
 LANGFUSE_QUEUE=langfuse
 ```
 
-The SDK then dispatches `SendOtelBatchJob` for the observations and `SendScoresBatchJob` for the scores, onto that queue. You get persistence, retries, and non-blocking flushes from your existing queue infrastructure. Splitting happens before dispatch, so a queued payload stays bounded: OTLP requests below 4 MB, and score arrays sized so the encoded job stays below about 900 KB. A score too large to fit in a job on its own is logged and dropped; the rest of its batch is still queued.
+The SDK then dispatches `SendOtelBatchJob` for the observations and `SendScoresBatchJob` for the scores, onto that queue. You get persistence, retries, and non-blocking flushes from your existing queue infrastructure. Splitting happens before dispatch, so a queued payload stays bounded: OTLP requests below 4 MB, and score arrays - like spans exported through `Langfuse::spanProcessor()` - sized so each job fits `LANGFUSE_QUEUE_MAX_PAYLOAD_BYTES` (900 KiB by default, under the 1 MB some queues such as SQS accept). A job is sized as its serialized form inside the queue's JSON payload plus a 2 KiB allowance for the rest of the envelope. A score or span too large to fit in a job on its own is logged and dropped; the rest of its batch is still queued.
+
+What other payload hooks add to every job - a large [Laravel Context](https://laravel.com/docs/context), say - is not known before dispatch and can still push a payload past the budget. Where the queue exposes the final payload when the job is queued (the database, Redis and SQS drivers do), the package logs a warning for a Langfuse job whose payload is over the budget; it is queued all the same.
 
 Both jobs try three times with a `10, 60, 300` second backoff and only retry what may succeed later:
 

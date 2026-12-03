@@ -11,8 +11,14 @@ use InvalidArgumentException;
  */
 readonly class TracingConfig
 {
+    public const DEFAULT_MAX_REQUEST_BYTES = 4 * 1024 * 1024;
+
+    /**
+     * @param int $maxRequestBytes the largest OTLP or score request body sent at once, in bytes
+     */
     public function __construct(
         public float $sampleRate = 1.0,
+        public int $maxRequestBytes = self::DEFAULT_MAX_REQUEST_BYTES,
     ) {}
 
     /**
@@ -22,6 +28,7 @@ readonly class TracingConfig
     {
         return new self(
             sampleRate: self::parseFloat($config['sample_rate'] ?? null, 1.0, 'sample rate'),
+            maxRequestBytes: ByteBudget::parse($config['max_request_bytes'] ?? null, self::DEFAULT_MAX_REQUEST_BYTES, 'request byte budget'),
         );
     }
 

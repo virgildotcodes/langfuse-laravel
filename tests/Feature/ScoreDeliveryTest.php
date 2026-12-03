@@ -198,11 +198,13 @@ it('splits more than 100 scores into separate requests', function () {
         ->and($bodies[1][49]['name'])->toBe('score-150');
 });
 
-it('sends an oversized score on its own when flushing synchronously', function () {
+it('sends a score over the request budget on its own when flushing synchronously', function () {
     Http::fake(['scores.langfuse.com/*' => Http::response([], 202)]);
+    config(['langfuse.tracing.max_request_bytes' => 64 * 1024]);
+    useScoreDelivery(queue: null);
 
     LangfuseFacade::score(new ScoreBody(name: 'before', traceId: SCORE_DELIVERY_TRACE_ID, value: 1.0));
-    LangfuseFacade::score(new ScoreBody(name: 'huge', traceId: SCORE_DELIVERY_TRACE_ID, value: 1.0, metadata: ['blob' => str_repeat('x', 5 * 1024 * 1024)]));
+    LangfuseFacade::score(new ScoreBody(name: 'huge', traceId: SCORE_DELIVERY_TRACE_ID, value: 1.0, metadata: ['blob' => str_repeat('x', 100 * 1024)]));
     LangfuseFacade::score(new ScoreBody(name: 'after', traceId: SCORE_DELIVERY_TRACE_ID, value: 1.0));
     LangfuseFacade::flush();
 
@@ -261,13 +263,14 @@ it('a queued score job sends the same body the synchronous flush sends', functio
         ->and(array_column($queued, 'id'))->toBe([$scores[0]->id, $scores[1]->id]);
 });
 
-it('drops a score too large to queue and still queues its siblings', function () {
+it('drops a score too large for the queue budget and still queues its siblings', function () {
     Queue::fake();
     Log::spy();
+    config(['langfuse.queue_max_payload_bytes' => 64 * 1024]);
     useScoreDelivery(queue: 'langfuse');
 
     LangfuseFacade::score(new ScoreBody(name: 'before', traceId: SCORE_DELIVERY_TRACE_ID, value: 1.0));
-    LangfuseFacade::score(new ScoreBody(name: 'huge', id: 'score-huge', traceId: SCORE_DELIVERY_TRACE_ID, value: 1.0, metadata: ['blob' => str_repeat('x', 1024 * 1024)]));
+    LangfuseFacade::score(new ScoreBody(name: 'huge', id: 'score-huge', traceId: SCORE_DELIVERY_TRACE_ID, value: 1.0, metadata: ['blob' => str_repeat('x', 100 * 1024)]));
     LangfuseFacade::score(new ScoreBody(name: 'after', traceId: SCORE_DELIVERY_TRACE_ID, value: 1.0));
     LangfuseFacade::flush();
 
@@ -388,12 +391,13 @@ it('drops a score whose metadata fails to serialize and still sends its siblings
         ->once();
 });
 
-it('queues two scores that only fit a job separately as two jobs', function () {
+it('queues two scores that only fit the queue budget separately as two jobs', function () {
     Queue::fake();
+    config(['langfuse.queue_max_payload_bytes' => 64 * 1024]);
     useScoreDelivery(queue: 'langfuse');
 
-    LangfuseFacade::score(new ScoreBody(name: 'first', id: 'score-first', traceId: SCORE_DELIVERY_TRACE_ID, value: 1.0, metadata: ['blob' => str_repeat('x', 600 * 1024)]));
-    LangfuseFacade::score(new ScoreBody(name: 'second', id: 'score-second', traceId: SCORE_DELIVERY_TRACE_ID, value: 1.0, metadata: ['blob' => str_repeat('y', 600 * 1024)]));
+    LangfuseFacade::score(new ScoreBody(name: 'first', id: 'score-first', traceId: SCORE_DELIVERY_TRACE_ID, value: 1.0, metadata: ['blob' => str_repeat('x', 40 * 1024)]));
+    LangfuseFacade::score(new ScoreBody(name: 'second', id: 'score-second', traceId: SCORE_DELIVERY_TRACE_ID, value: 1.0, metadata: ['blob' => str_repeat('y', 40 * 1024)]));
     LangfuseFacade::flush();
 
     $jobs = Queue::pushed(SendScoresBatchJob::class);

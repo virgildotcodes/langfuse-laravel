@@ -24,6 +24,8 @@ All configuration lives in `config/langfuse.php`. Override anything via environm
 | `LANGFUSE_LARAVEL_AI_ENABLED` | `false` | Auto-trace Laravel AI SDK calls |
 | `LANGFUSE_NEURON_AI_ENABLED` | `false` | Auto-trace Neuron AI agents |
 | `LANGFUSE_SAMPLE_RATE` | `1.0` | Fraction of traces to keep, from `0` to `1` (`tracing.sample_rate`). See [tracing engine settings](#tracing-engine-settings) |
+| `LANGFUSE_OTLP_MAX_REQUEST_BYTES` | `4194304` (4 MiB) | Largest span or score request body sent at once without a queue (`tracing.max_request_bytes`). See [tracing engine settings](#tracing-engine-settings) |
+| `LANGFUSE_QUEUE_MAX_PAYLOAD_BYTES` | `921600` (900 KiB) | Budget for one queued span or score job's payload (`queue_max_payload_bytes`). See [queued batching](batching-and-flushing.md#queued-batching) |
 
 ## Publishing the config file
 
@@ -75,10 +77,13 @@ Settings of the OpenTelemetry tracing engine sit in a nested `tracing` array of 
 ```php
 'tracing' => [
     'sample_rate' => env('LANGFUSE_SAMPLE_RATE', 1.0),
+    'max_request_bytes' => env('LANGFUSE_OTLP_MAX_REQUEST_BYTES', 4 * 1024 * 1024),
 ],
 ```
 
 `sample_rate` must be a number from `0` to `1`; anything else throws an `InvalidArgumentException` when the config is loaded, because it would otherwise keep or drop every trace without warning. In this development build the value is read and validated but not yet applied: every trace is kept until trace sampling lands in the 0.6.0 tracing engine.
+
+`max_request_bytes` bounds each request body sent to Langfuse synchronously, spans and scores alike: a batch over it is split into several requests, and a single span or score larger than it is sent on its own for the server to judge. Langfuse Cloud refuses OTLP requests over 5 MB; raise or lower the budget for a self-hosted server or a proxy with a different limit. With `LANGFUSE_QUEUE` set, the body a queued job sends is bounded by `queue_max_payload_bytes` instead, not by this budget, so keep `queue_max_payload_bytes` at or below your proxy's request limit too: a request refused as too large is dropped, not retried. It must be a positive whole number of bytes, like `queue_max_payload_bytes` at the top level of the file; anything else throws an `InvalidArgumentException` when the config is loaded.
 
 A config file published before this array existed keeps working: a missing `tracing` key, or a missing key inside it, falls back to the default.
 

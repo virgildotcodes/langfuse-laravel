@@ -7,8 +7,10 @@ namespace VirgilDotCodes\Langfuse;
 use Illuminate\Contracts\Config\Repository;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Queue\Events\JobAttempted;
+use Illuminate\Queue\Events\JobQueueing;
 use Illuminate\Queue\Jobs\SyncJob;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\ServiceProvider;
 use VirgilDotCodes\Langfuse\Api\DatasetApiClient;
 use VirgilDotCodes\Langfuse\Api\DatasetItemApiClient;
@@ -35,11 +37,15 @@ use VirgilDotCodes\Langfuse\Contracts\PromptApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\PromptCacheInterface;
 use VirgilDotCodes\Langfuse\Contracts\ScoreApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\TraceContextResolverInterface;
+use VirgilDotCodes\Langfuse\Jobs\SendOtelBatchJob;
+use VirgilDotCodes\Langfuse\Jobs\SendScoresBatchJob;
 use VirgilDotCodes\Langfuse\Objects\OpenObservationRegistry;
 use VirgilDotCodes\Langfuse\Prompt\CurrentPromptRegistry;
 use VirgilDotCodes\Langfuse\Prompt\PromptManager;
 use VirgilDotCodes\Langfuse\Tracing\AuthTraceContextResolver;
+use VirgilDotCodes\Langfuse\Tracing\LangfuseSpanExporter;
 use VirgilDotCodes\Langfuse\Tracing\LangfuseTracing;
+use VirgilDotCodes\Langfuse\Tracing\OtlpJsonEncoder;
 
 class LangfuseServiceProvider extends ServiceProvider
 {
@@ -77,6 +83,7 @@ class LangfuseServiceProvider extends ServiceProvider
         });
 
         $this->registerQueueLifecycle();
+        $this->registerQueueBudgetWarning();
 
         $this->registerPrismIntegration();
         $this->registerLaravelAiIntegration();
@@ -97,6 +104,32 @@ class LangfuseServiceProvider extends ServiceProvider
             }
 
             $this->shutdown($this->app);
+        });
+    }
+
+    /**
+     * Package jobs are sized before dispatch, but the final payload also holds
+     * what other payload hooks add (a large Laravel Context, say). Where the
+     * queue exposes that payload, one over the budget is logged.
+     */
+    private function registerQueueBudgetWarning(): void
+    {
+        Event::listen(JobQueueing::class, function (JobQueueing $event) {
+            if (! $event->job instanceof SendOtelBatchJob && ! $event->job instanceof SendScoresBatchJob) {
+                return;
+            }
+
+            /** @var LangfuseConfig $config */
+            $config = $this->app->make(LangfuseConfig::class);
+            $bytes = strlen((string) $event->payload);
+
+            if ($bytes > $config->queueMaxPayloadBytes) {
+                Log::warning('Langfuse queued job payload is over the queue budget', [
+                    'job' => $event->job::class,
+                    'bytes' => $bytes,
+                    'budget' => $config->queueMaxPayloadBytes,
+                ]);
+            }
         });
     }
 
@@ -140,6 +173,19 @@ class LangfuseServiceProvider extends ServiceProvider
             $config = $app->make(LangfuseConfig::class);
 
             return new LangfuseTracing($app, $config);
+        });
+
+        // Built each time the tracing owner builds its span processor, so it
+        // carries the config and API client of that owner.
+        $this->app->bind(LangfuseTracing::SPAN_EXPORTER, function (Application $app) {
+            /** @var LangfuseConfig $config */
+            $config = $app->make(LangfuseConfig::class);
+
+            return new LangfuseSpanExporter(
+                encoder: new OtlpJsonEncoder(),
+                client: $app->make(OtelTraceApiClientInterface::class),
+                config: $config,
+            );
         });
     }
 

@@ -81,7 +81,9 @@ From 0.6.0 spans are built with the [OpenTelemetry PHP SDK](https://opentelemetr
 
 `spanProcessor()` and `useTracerProvider()` are tracing-level: they belong to the worker's tracing owner rather than the client, so `Langfuse::fake()` does not replace them. With `LANGFUSE_ENABLED=false` or `OTEL_SDK_DISABLED=true` nothing is built: `spanProcessor()` returns OpenTelemetry's no-op processor, so a provider that includes it keeps working for its other processors.
 
-> In this development build the Langfuse span exporter is not bound yet, so `spanProcessor()` cannot be used until it lands in the next step of the 0.6.0 tracing engine; until then traces still go through the engine described above.
+- **Span exporter.** `langfuse.span_exporter` is bound to `LangfuseSpanExporter`. It encodes spans with the OpenTelemetry SDK's own OTLP/JSON encoding (`OtlpJsonEncoder`, the SDK's `SpanExporter` over a transport that keeps the body instead of sending it) and splits a batch until each body fits its byte budget. Without `LANGFUSE_QUEUE` it posts each body through `OtelTraceApiClient::send()`, one request at a time so a failed request does not stop the next; with it, it dispatches one `SendOtelBatchJob` per body. Nothing it meets is thrown at the span processor: a failure is logged and the batch reported as not exported.
+
+> In this development build traces made through `Langfuse::trace()` still go through the engine described above; only spans the application creates through a provider carrying `Langfuse::spanProcessor()` use the OpenTelemetry pipeline until the switch lands in the 0.6.0 tracing engine.
 
 ## Octane compatibility
 

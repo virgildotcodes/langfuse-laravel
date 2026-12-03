@@ -323,3 +323,40 @@ it('rejects a sample rate outside 0 to 1', function (mixed $value) {
     'negative' => [-0.1],
     'not a number' => ['half'],
 ])->throws(InvalidArgumentException::class, 'it must be a number from 0 to 1');
+
+it('defaults the byte budgets to 4 MiB per request and 900 KiB per queued job', function () {
+    $config = LangfuseConfig::fromArray([]);
+
+    expect($config->tracing->maxRequestBytes)->toBe(4 * 1024 * 1024)
+        ->and($config->queueMaxPayloadBytes)->toBe(900 * 1024)
+        ->and(LangfuseConfig::fromArray(['tracing' => ['max_request_bytes' => ''], 'queue_max_payload_bytes' => ''])->queueMaxPayloadBytes)->toBe(900 * 1024)
+        ->and((new LangfuseConfig(publicKey: 'pk', secretKey: 'sk'))->tracing->maxRequestBytes)->toBe(4 * 1024 * 1024)
+        ->and((new LangfuseConfig(publicKey: 'pk', secretKey: 'sk'))->queueMaxPayloadBytes)->toBe(900 * 1024);
+});
+
+it('reads the byte budgets from env strings', function () {
+    $config = LangfuseConfig::fromArray([
+        'tracing' => ['max_request_bytes' => '2097152'],
+        'queue_max_payload_bytes' => '262144',
+    ]);
+
+    expect($config->tracing->maxRequestBytes)->toBe(2097152)
+        ->and($config->queueMaxPayloadBytes)->toBe(262144);
+});
+
+it('rejects a request byte budget that is not a positive integer', function (mixed $value) {
+    LangfuseConfig::fromArray(['tracing' => ['max_request_bytes' => $value]]);
+})->with([
+    'zero' => [0],
+    'negative' => ['-1'],
+    'fraction' => ['1.5'],
+    'not a number' => ['lots'],
+])->throws(InvalidArgumentException::class, 'it must be a positive whole number of bytes');
+
+it('rejects a queue byte budget that is not a positive integer', function (mixed $value) {
+    LangfuseConfig::fromArray(['queue_max_payload_bytes' => $value]);
+})->with([
+    'zero' => ['0'],
+    'negative' => [-5],
+    'not a number' => ['big'],
+])->throws(InvalidArgumentException::class, 'it must be a positive whole number of bytes');

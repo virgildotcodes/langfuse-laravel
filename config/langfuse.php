@@ -20,7 +20,9 @@ return [
     'service_name' => env('LANGFUSE_SERVICE_NAME', env('APP_NAME', 'laravel')),
     'compression' => env('LANGFUSE_COMPRESSION', false),
     'release' => env('LANGFUSE_RELEASE', null),
+    'queue_max_payload_bytes' => env('LANGFUSE_QUEUE_MAX_PAYLOAD_BYTES', 900 * 1024),
     'tracing' => [
         'sample_rate' => env('LANGFUSE_SAMPLE_RATE', 1.0),
+        'max_request_bytes' => env('LANGFUSE_OTLP_MAX_REQUEST_BYTES', 4 * 1024 * 1024),
     ],
 ];

@@ -129,6 +129,27 @@ $trace->end(output: 'RAG stands for...');
 
 Call `span()`, `generation()`, or `event()` on both traces and spans. Parent-child relationships are set automatically: observations created from the trace nest under its root observation, observations created from a span nest under that span.
 
+## Using your own OpenTelemetry provider
+
+An application that already runs OpenTelemetry - for an APM, say - adds the Langfuse span processor to its own tracer provider and hands that provider to the package, so one provider feeds both:
+
+```php
+use OpenTelemetry\SDK\Trace\TracerProviderBuilder;
+use VirgilDotCodes\Langfuse\LangfuseFacade as Langfuse;
+
+// In a service provider's boot() method
+$provider = (new TracerProviderBuilder())
+    ->addSpanProcessor($yourApmProcessor)
+    ->addSpanProcessor(Langfuse::spanProcessor())
+    ->build();
+
+Langfuse::useTracerProvider($provider);
+```
+
+Spans that provider ends are exported to Langfuse as OTLP/JSON, through `LANGFUSE_QUEUE` when it is set. Your provider decides sampling and span limits, and registering its shutdown stays your application's job. The package never registers a global OpenTelemetry provider. See [Architecture](architecture.md#tracing-engine) for how the pieces fit together.
+
+> In this development build traces made through `Langfuse::trace()` do not go through this provider yet; that lands with the rest of the 0.6.0 tracing engine.
+
 ---
 
 Previous: [Configuration](configuration.md) | Next: [Generations](generations.md)

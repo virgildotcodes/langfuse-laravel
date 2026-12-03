@@ -176,3 +176,74 @@ it('exports a raw payload for the queue job', function () {
         return json_decode($request->body(), true)['resourceSpans'][0]['scopeSpans'][0]['spans'][0]['name'] === 'raw';
     });
 });
+
+it('sends an encoded OTLP JSON body byte for byte', function () {
+    Http::fake([OTEL_URL => Http::response('', 200)]);
+
+    $json = '{"resourceSpans":[{"scopeSpans":[{"spans":[{"name":"café \"quoted\"","traceId":"0192f1b42c7e7a1b8d3e9f0a1b2c3d4e"}]}]}]}';
+    $config = otelConfig();
+
+    $result = (new OtelTraceApiClient($config))->send($json, 1);
+
+    expect($result->accepted)->toBeTrue();
+
+    Http::assertSent(fn($request): bool => $request->url() === 'https://cloud.langfuse.com/api/public/otel/v1/traces'
+        && $request->body() === $json
+        && $request->hasHeader('Authorization', $config->authHeader())
+        && $request->hasHeader('Content-Type', 'application/json')
+        && $request->hasHeader('x-langfuse-ingestion-version', '4'));
+});
+
+it('gzips a sent body when compression is enabled', function () {
+    Http::fake([OTEL_URL => Http::response('', 200)]);
+
+    $json = '{"resourceSpans":[]}';
+
+    (new OtelTraceApiClient(otelConfig(compression: true)))->send($json, 0);
+
+    Http::assertSent(fn($request): bool => $request->hasHeader('Content-Encoding', 'gzip')
+        && gzdecode($request->body()) === $json);
+});
+
+it('reads a rejected span count the server writes as an int64 string', function () {
+    Log::shouldReceive('warning')
+        ->once()
+        ->with('Langfuse OTLP partial success', Mockery::on(fn(array $context): bool => $context['rejectedSpans'] === 3
+            && $context['errorMessage'] === 'three spans dropped'));
+
+    Http::fake([OTEL_URL => Http::response(['partialSuccess' => ['rejectedSpans' => '3', 'errorMessage' => 'three spans dropped']])]);
+
+    $result = (new OtelTraceApiClient(otelConfig()))->send('{"resourceSpans":[]}', 4);
+
+    expect($result->accepted)->toBeTrue()
+        ->and($result->rejectedSpans)->toBe(3)
+        ->and($result->hasPartialFailure())->toBeTrue();
+});
+
+it('logs the span count of a failed send and reports it retryable', function () {
+    Log::shouldReceive('warning')
+        ->once()
+        ->with('Langfuse OTLP export failed', Mockery::on(fn(array $context): bool => $context['status'] === 503
+            && $context['spans'] === 4));
+
+    Http::fake([OTEL_URL => Http::response('', 503)]);
+
+    $result = (new OtelTraceApiClient(otelConfig()))->send('{"resourceSpans":[]}', 4);
+
+    expect($result->accepted)->toBeFalse()
+        ->and($result->retryable)->toBeTrue();
+});
+
+it('reports a transport error of a send as retryable and logs it once', function () {
+    Log::shouldReceive('warning')
+        ->once()
+        ->with('Langfuse OTLP export error', Mockery::on(fn(array $context): bool => str_contains($context['message'], 'Connection refused')
+            && $context['spans'] === 4));
+
+    Http::fake([OTEL_URL => fn() => throw new \Exception('Connection refused')]);
+
+    $result = (new OtelTraceApiClient(otelConfig()))->send('{"resourceSpans":[]}', 4);
+
+    expect($result->accepted)->toBeFalse()
+        ->and($result->retryable)->toBeTrue();
+});

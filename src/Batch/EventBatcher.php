@@ -31,7 +31,7 @@ class EventBatcher extends AbstractEventBatcher
 
     protected function scoreChunks(array $scores): array
     {
-        return ScoreChunker::forRequests($scores);
+        return ScoreChunker::forRequests($scores, $this->config->tracing->maxRequestBytes);
     }
 
     protected function sendScores(array $scores): void

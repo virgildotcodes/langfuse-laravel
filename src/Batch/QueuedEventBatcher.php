@@ -22,7 +22,7 @@ class QueuedEventBatcher extends AbstractEventBatcher
 
     protected function scoreChunks(array $scores): array
     {
-        return ScoreChunker::forQueue($scores);
+        return ScoreChunker::forQueue($scores, $this->config->queueMaxPayloadBytes);
     }
 
     protected function sendScores(array $scores): void
