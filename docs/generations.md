@@ -27,11 +27,21 @@ $generation->end(
 );
 ```
 
-**`end()` is what sends the generation.** Creating one records the start time and nothing else; the finished observation is exported exactly once, when it ends. A generation that never ends does not appear in Langfuse, unless the application shutdown hook ends it. Ending twice is ignored and logs a warning.
+**`end()` is what sends the generation.** A generation is an OpenTelemetry span: creating one starts it, and it is exported once it ends. A generation that never ends does not appear in Langfuse, unless the application shutdown hook ends it. Ending twice is ignored and logs a warning.
 
 `end()` also accepts `level` (an `ObservationLevel` enum) and `statusMessage` for error tracking. The `endTime` is auto-generated but can be overridden.
 
+`update()` sets fields on a generation that is still open - the model it resolved to, the time the first token arrived:
+
+```php
+$generation->update(new GenerationBody(model: 'gpt-4-0613', completionStartTime: $firstTokenAt));
+```
+
+A generation can open child observations of its own, a tool call it made say, with `$generation->span()` and `$generation->generation()`, and `$generation->score()` scores it.
+
 Use `$generation->getId()` and `$generation->getTraceId()` to get the IDs.
+
+To nest everything that runs during the call - an HTTP client's spans, a GenAI library's - under the generation, run the call inside [`Langfuse::observe(..., ObservationType::Generation)`](tracing.md#active-observations): a generation handle never becomes the active OpenTelemetry span by itself.
 
 ## Usage and cost tracking
 

@@ -18,6 +18,7 @@ The SDK listens to Laravel AI's event system:
 
 - **Agent prompts** - each `prompt()` or `stream()` call creates a trace and generation with model name, token usage, input, and output
 - **Tool invocations** - each tool call creates a span under the agent's trace with arguments and results, marked with the `tool` observation type
+- **Failures** - `AgentFailed` ends the run's generation as an `ERROR` with the exception's message (a trace the integration created gets the error in its metadata), and `ToolFailed` ends the tool's span as an `ERROR`; with provider failover, `AgentFailedOver` does the same for the failed attempt. See [Trace lifecycle](#trace-lifecycle)
 
 ## Users and sessions
 

@@ -88,8 +88,17 @@ Langfuse::score(new ScoreBody(
     traceId: $trace->getId(),
     value: false,
     dataType: ScoreDataType::BOOLEAN,
-    sessionId: 'session-abc',
     environment: 'production',
+));
+```
+
+A score has one target: a trace (with `observationId` for one of its observations), a session (`sessionId`) or an experiment (`datasetRunId`). Set only the fields of that target. To score a whole session instead of one trace:
+
+```php
+Langfuse::score(new ScoreBody(
+    name: 'conversation-quality',
+    sessionId: 'session-abc',
+    value: 0.8,
 ));
 ```
 

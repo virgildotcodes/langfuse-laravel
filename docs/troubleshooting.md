@@ -22,10 +22,17 @@ work is in flight, and an observation that never ends is never exported.
 - In a long-running command, call `Langfuse::shutdown()` at the end of each
   unit of work: it ends every open observation, flushes, and resets the current
   trace.
-- A span or generation ended by the shutdown hook is marked `WARNING` with the
-  status message `ended by shutdown`. Seeing those in Langfuse means the code path
-  is missing an explicit `end()`. The trace's root observation is ended without
-  that marker in 0.5.0.
+- An observation ended by the shutdown hook - the trace's root included - is marked
+  `WARNING` with the status message `ended by shutdown` (`ERROR` with
+  `ended by shutdown after a failure` after a failed job attempt). Seeing those in
+  Langfuse means the code path is missing an explicit `end()`.
+- With `LANGFUSE_SAMPLE_RATE` below `1`, a share of traces is dropped on purpose.
+- With [your own tracer provider](tracing.md#using-your-own-opentelemetry-provider),
+  its sampler decides, and only the package's spans, `gen_ai.*` spans and the scopes
+  in `LANGFUSE_EXPORT_SCOPE_PREFIXES` reach Langfuse.
+- A span whose [mask](tracing.md#masking-sensitive-data) throws is left out; look for
+  `Langfuse mask failed, spans dropped` in the log.
+- `OTEL_SDK_DISABLED=true` in the environment turns tracing off.
 
 ### Traces show up 10-15 minutes late
 
@@ -80,28 +87,45 @@ day on Hobby, 100 per hour on Core and 500 per hour on Pro and up.
 
 ### Request too large
 
-Langfuse caps an OTLP request at 5 MB. The batcher splits a flush to stay below
-4 MB and logs a warning for a single observation that exceeds it on its own:
+Langfuse Cloud caps an OTLP request at 5 MB. A synchronous export is split to stay
+within `LANGFUSE_OTLP_MAX_REQUEST_BYTES` (4 MiB by default), and a single span larger
+than that is sent on its own for the server to judge. With `LANGFUSE_QUEUE` set, a
+span too large to fit a job on its own is dropped instead:
 
 ```
-[2026-09-10] local.WARNING: Langfuse observation exceeds the OTLP request limit
-{"spanId":"...","bytes":5242880}
+[2026-09-10] local.WARNING: Langfuse span too large to queue, dropped
+{"bytes":1048576,"budget":921600}
 ```
 
 Base64 blobs in `input`/`output` are the usual cause. The package does not use
 the Media API, so upload large payloads elsewhere and reference them.
 
+### `Langfuse queued job payload is over the queue budget`
+
+A Langfuse job was sized to fit `LANGFUSE_QUEUE_MAX_PAYLOAD_BYTES` before dispatch,
+but the payload the queue received is larger: other payload hooks - a large
+[Laravel Context](https://laravel.com/docs/context), say - added to it. The job is
+queued all the same; a queue with a hard limit (SQS accepts 1 MB) may refuse it. Lower
+`LANGFUSE_QUEUE_MAX_PAYLOAD_BYTES` to leave room for what the hooks add.
+
+### `Langfuse metadata keys dropped`
+
+A metadata map had more than 64 keys. The first 64 are sent and the rest dropped;
+move bulky data into `input`, `output` or a nested value, which is sent as JSON.
+
 ### Which Langfuse versions work
 
 | Surface | Requirement |
 |---|---|
-| Tracing (OTLP) | Cloud v3 and v4, self-hosted OSS 3.22.0+ |
+| Tracing (OTLP) | Cloud, self-hosted v4.59.0+ |
 | Scores (write) | Cloud, self-hosted v4.59.0+ |
 | Scores (read v3) | Cloud v3 and v4, self-hosted v3+ |
 | Observations v2, Metrics v2, Experiments | Langfuse v4 |
 
-Score writes send arrays to `POST /api/public/scores`, which needs self-hosted
-v4.59.0 or later (array writes arrived in v4.55.0).
+The package supports self-hosted v4.59.0 and later, which reads the `user.id` and
+`session.id` span attributes and integer attributes sent as strings, as the
+OpenTelemetry SDK writes them. Score writes send arrays to `POST /api/public/scores`
+(array writes arrived in v4.55.0); a self-hosted v3 server answers them with a `404`.
 
 ### Checking for errors
 
@@ -135,7 +159,8 @@ Langfuse::shutdown();
 
 ### High memory usage
 
-If you're seeing memory issues, reduce the flush threshold:
+If you're seeing memory issues, reduce the batch size (spans per export and scores
+per send):
 
 ```env
 LANGFUSE_FLUSH_AT=5  # Default is 10

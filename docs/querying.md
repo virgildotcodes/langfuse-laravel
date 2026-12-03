@@ -298,6 +298,12 @@ Both the experiment `id` and `name` must be unique per experiment;
 explicitly with the constructor. Input **and** output are required for an item, so
 set `TraceBody::$input` and pass the output to `end()`.
 
+Every observation created from the item's trace - its spans, generations and events,
+at any depth - carries the experiment and the item, so they can be filtered by them. To put the experiment on spans
+that other instrumentation starts during the item too, run the pipeline inside
+`Langfuse::propagateAttributes(['experiment' => $experiment], ...)` (see
+[Propagating attributes](tracing.md#propagating-attributes)).
+
 To score an item, use the item trace's ids:
 
 ```php

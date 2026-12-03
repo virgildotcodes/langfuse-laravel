@@ -18,7 +18,11 @@ The trace name is set to the route name, or `METHOD /path` as fallback. The auth
 
 The trace's root is the active OpenTelemetry span while the request is handled, so whatever starts a span inside it - `Langfuse::observe()`, an instrumented library, a job you queue, a request sent with [`Http::withLangfuseTracing()`](tracing.md#outgoing-http-requests) - nests under it in the same trace.
 
-The middleware ends the trace's root observation once the response is ready, with the response status as the trace output. When the route throws, the root ends as an `ERROR` with the exception message and the exception is rethrown. Work that happens after the response is sent - `terminate()` middleware, deferred callbacks - is covered by the application shutdown hook, which ends whatever is still open before the final flush.
+The middleware ends the trace's root observation once the response is ready, with the response status as the trace output (`{"status": 200}`). When an exception reaches the middleware, the root ends as an `ERROR` with the exception message and the exception is rethrown.
+
+Through the full HTTP kernel, though, Laravel's router renders an exception thrown by the route - or by middleware inside this one - into a response before it gets back here, so the middleware sees a response, not an exception: a request that fails with a `500` ends its root normally, with `{"status": 500}` as the output and no `ERROR` level. Find failed requests by that status.
+
+Work that happens after the response is sent - `terminate()` middleware, deferred callbacks - is covered by the application shutdown hook, which ends whatever is still open before the final flush.
 
 ## Incoming trace context
 

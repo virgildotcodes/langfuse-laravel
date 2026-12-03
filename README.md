@@ -39,17 +39,18 @@ Observations are batched and flushed automatically. Zero-code auto-instrumentati
 ## Features
 
 - **Full observability** - traces, spans, generations, events, and scores with automatic parent-child nesting
+- **OpenTelemetry native** - every observation is an OpenTelemetry span: instrumented libraries nest under `Langfuse::observe()`, W3C trace context follows queued jobs and HTTP requests, and one tracer provider can feed both your APM and Langfuse, with content masked on the Langfuse copy only
 - **Read & evaluate** - query scores, observations, and metrics, and manage datasets, dataset items and experiments to build evaluation workflows ([read API](docs/querying.md))
 - **Prompt management** - fetch, cache, compile, create, and list prompts with stale-while-revalidate caching
 - **Auto-instrumentation** - zero-code tracing for Prism, Laravel AI, and Neuron AI
-- **Automatic batching** - completed observations queued and sent in batches over OTLP, with optional async dispatch via Laravel queues
+- **Automatic batching** - ended spans and scores sent in batches, with optional async dispatch via Laravel queues and trace sampling
 - **Production-ready** - Octane compatible, graceful degradation, auto-end and auto-flush on shutdown, testing fakes
 
 ## Installation
 
 Requires PHP 8.3+ and Laravel 12 or 13. Tracing runs on the [OpenTelemetry PHP SDK](https://opentelemetry.io/docs/languages/php/), installed with the package. No PHP extensions beyond the core `hash`, `random_bytes` and `json`; `zlib` is only needed when you turn on `LANGFUSE_COMPRESSION`. The `protobuf` extension is optional, but if it is installed it must be 4.31 or newer (older versions conflict with the OpenTelemetry protobuf package).
 
-**Compatibility (0.5.0).** Traces go over OpenTelemetry (OTLP), scores to `POST /api/public/scores`, and reads use the v2/v3 APIs:
+**Compatibility (0.6.0).** Traces go over OpenTelemetry (OTLP/JSON), scores to `POST /api/public/scores`, and reads use the v2/v3 APIs:
 
 | Dependency | Supported |
 |---|---|
@@ -59,6 +60,7 @@ Requires PHP 8.3+ and Laravel 12 or 13. Tracing runs on the [OpenTelemetry PHP S
 | laravel/ai (optional) | ^1.0 |
 | neuron-core/neuron-ai (optional) | ^4.0 |
 | prism-php/prism (optional) | 0.100 - 0.103 |
+| OpenTelemetry (installed with the package) | `open-telemetry/api` ^1.13, `open-telemetry/context` ^1.4, `open-telemetry/sdk` ^1.18, `open-telemetry/exporter-otlp` ^1.6 |
 
 Installing needs no extra Composer plugins to be allowed. Composer may ask whether to allow `php-http/discovery` and `tbachert/spi`, plugins the OpenTelemetry packages depend on; both are optional, and declining them changes nothing for this package.
 
@@ -74,6 +76,8 @@ LANGFUSE_SECRET_KEY=sk-lf-...
 ```
 
 Already running OpenTelemetry? Add `Langfuse::spanProcessor()` to your own tracer provider and hand it over with `Langfuse::useTracerProvider($provider)` - see [Using your own OpenTelemetry provider](docs/tracing.md#using-your-own-opentelemetry-provider).
+
+Upgrading from 0.5? See [Upgrading to 0.6](docs/upgrade-to-0.6.md).
 
 Optionally publish the configuration file:
 
@@ -94,7 +98,7 @@ Working example projects for each integration, maintained upstream for axyr/lara
 Full documentation in the [`docs/`](docs/README.md) directory:
 
 - [Configuration](docs/configuration.md) - env vars, config publishing
-- [Tracing](docs/tracing.md) - traces, updating, nesting observations
+- [Tracing](docs/tracing.md) - traces, active observations, propagated attributes, your own OpenTelemetry provider, masking
 - [Generations](docs/generations.md) - LLM generation tracking, usage and cost
 - [Spans and Events](docs/spans-and-events.md) - non-LLM work, event logging
 - [Scores](docs/scores.md) - numeric, boolean, categorical, text and correction scores
@@ -107,6 +111,7 @@ Full documentation in the [`docs/`](docs/README.md) directory:
 - [Architecture](docs/architecture.md) - system diagram, Octane compatibility
 - [Troubleshooting](docs/troubleshooting.md) - Langfuse v4 tracing, common issues
 - [Upgrading to 0.4](docs/upgrade-to-0.4.md) - what changed for Langfuse v4 and what you need to do
+- [Upgrading to 0.6](docs/upgrade-to-0.6.md) - the OpenTelemetry SDK tracing engine and what you need to do
 
 See the [Changelog](CHANGELOG.md) for release history.
 
@@ -115,8 +120,9 @@ See the [Changelog](CHANGELOG.md) for release history.
 Contributions welcome. Open an issue first to discuss what you'd like to change.
 
 ```bash
-composer test        # Run tests
-composer pint        # Fix code style
+composer test         # Run tests
+composer format       # Fix code style
+composer quality      # Style check, PHPStan, PHPMD and tests
 ```
 
 ## License

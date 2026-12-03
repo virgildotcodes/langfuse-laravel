@@ -10,13 +10,13 @@ All configuration lives in `config/langfuse.php`. Override anything via environm
 | `LANGFUSE_SECRET_KEY` | `""` | Your Langfuse project secret key |
 | `LANGFUSE_BASE_URL` | `https://cloud.langfuse.com` | API base URL (change for self-hosted) |
 | `LANGFUSE_ENABLED` | `true` | Set to `false` to disable all tracing |
-| `LANGFUSE_FLUSH_AT` | `10` | Completed observations and scores queued before auto-flushing |
+| `LANGFUSE_FLUSH_AT` | `10` | Spans per export, and scores buffered before they are sent, counted separately. See [auto-flush](batching-and-flushing.md#auto-flush) |
 | `LANGFUSE_REQUEST_TIMEOUT` | `15` | HTTP timeout in seconds |
 | `LANGFUSE_PROMPT_CACHE_TTL` | `60` | Prompt cache TTL in seconds |
 | `LANGFUSE_QUEUE` | `null` | Queue name for async batching (e.g. `langfuse`). Dispatches `SendOtelBatchJob` for observations and `SendScoresBatchJob` for scores |
 | `LANGFUSE_SERVICE_NAME` | `APP_NAME` | Reported as the OpenTelemetry `service.name` resource attribute |
 | `LANGFUSE_COMPRESSION` | `false` | Gzip the OTLP request body |
-| `LANGFUSE_RELEASE` | `null` | Default release stamped on traces that do not set one |
+| `LANGFUSE_RELEASE` | `null` | Default release stamped on traces that do not set one, and on spans sent to Langfuse without one |
 | `LANGFUSE_TRACING_ENVIRONMENT` | `null` | Langfuse [environment](https://langfuse.com/docs/observability/features/environments) stamped on every event (e.g. `production`, `staging`) |
 | `LANGFUSE_USER_TRACING` | `true` | Fill the trace `userId` from the authenticated user, or from the agent's conversation participant for Laravel AI |
 | `LANGFUSE_SESSION_TRACING` | `true` | Fill the trace `sessionId` from the Laravel AI conversation, or from a custom resolver |
@@ -95,7 +95,9 @@ A config file published before this array existed keeps working: a missing `trac
 
 ## Disabling tracing
 
-Set `LANGFUSE_ENABLED=false`. The SDK swaps in a no-op batcher - observations are still built in memory but nothing is queued and nothing is sent, no code changes needed. Useful for local dev or test environments.
+Set `LANGFUSE_ENABLED=false`. Nothing is built: the package traces through OpenTelemetry's no-op tracer, so handles still work but record nothing, scores are dropped, and `Langfuse::spanProcessor()` returns OpenTelemetry's no-op processor, so a provider of your own that includes it keeps working. No code changes needed. Useful for local dev or test environments.
+
+OpenTelemetry's own `OTEL_SDK_DISABLED=true` turns tracing off the same way, but leaves scores, prompts and the read API working.
 
 ---
 

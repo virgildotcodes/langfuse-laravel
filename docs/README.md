@@ -7,7 +7,7 @@ For installation and quick start, see the [main README](../README.md).
 ## Contents
 
 - [Configuration](configuration.md) - environment variables, config publishing, disabling tracing
-- [Tracing](tracing.md) - creating and updating traces, nesting observations
+- [Tracing](tracing.md) - traces, IDs, active observations, propagated attributes, W3C context, your own OpenTelemetry provider, masking
 - [Generations](generations.md) - LLM generation tracking, usage and cost, error tracking
 - [Spans and Events](spans-and-events.md) - spans for non-LLM work, lightweight event logging
 - [Scores](scores.md) - numeric, boolean, categorical, text and correction quality scores
@@ -23,3 +23,4 @@ For installation and quick start, see the [main README](../README.md).
 - [Architecture](architecture.md) - system diagram, Octane compatibility
 - [Troubleshooting](troubleshooting.md) - Langfuse v4 tracing, common issues, debugging
 - [Upgrading to 0.4](upgrade-to-0.4.md) - what changed for Langfuse v4 and what you need to do
+- [Upgrading to 0.6](upgrade-to-0.6.md) - the OpenTelemetry SDK tracing engine: dependencies, IDs, batching, sampling and the fake

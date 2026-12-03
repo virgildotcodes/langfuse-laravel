@@ -5,6 +5,132 @@ All notable changes to `virgildotcodes/langfuse-laravel` are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - Unreleased
+
+Tracing runs on the OpenTelemetry PHP SDK. Every trace, span, generation and event
+is an OpenTelemetry span: other instrumentation nests under it, one tracer provider
+can feed both an APM and Langfuse, and W3C trace context follows queued jobs and HTTP
+requests. See [docs/upgrade-to-0.6.md](docs/upgrade-to-0.6.md) for the migration
+guide.
+
+Compatibility: Langfuse Cloud and self-hosted **v4.59.0+**; PHP 8.3-8.5;
+Laravel 12.x and 13.x; laravel/ai ^1.0; neuron-core/neuron-ai ^4.0;
+prism-php/prism 0.100-0.103; `open-telemetry/api` ^1.13, `open-telemetry/context`
+^1.4, `open-telemetry/sdk` ^1.18, `open-telemetry/exporter-otlp` ^1.6.
+
+### Changed
+
+- **OpenTelemetry SDK engine** - spans are built by the SDK's tracer provider and
+  exported by its batch span processor, encoded with the SDK's own OTLP/JSON encoding
+  (integers as strings, hex ids). Requires the four `open-telemetry/*` packages; the
+  Composer plugins `php-http/discovery` and `tbachert/spi` are optional, `ext-protobuf`
+  must be absent or 4.31+, and `ext-bcmath` is not needed. By default the package
+  traces through a tracer provider of its own, held in the container and never
+  registered globally.
+- **Observation ids** are assigned by OpenTelemetry. `SpanBody`, `GenerationBody` and
+  `EventBody` lost `id`, `traceId` and `parentObservationId` (positional construction
+  shifts: `name` comes first), `withContext()` and `withTraceId()`.
+  `TraceBody::$id` is `?string`: null or empty asks for no id, and an all-zero id is
+  now hashed as a seed rather than kept. A trace with an id starts that trace even
+  inside an active span. `ScoreBody::$observationId` is sent exactly as given.
+- **Trace attributes** go on the root and on each child as it starts, under
+  `user.id` and `session.id` instead of `langfuse.user.id` and `langfuse.session.id`.
+  A trace update reaches the root and the children started after it, no longer
+  children that already ended. Each metadata map is capped at 64 keys, with a warning.
+- **Batching** - spans and scores are batched apart. `LANGFUSE_FLUSH_AT` is the number
+  of spans per export (below 1 counts as 1, above 2048 as 2048) and, separately, of
+  scores per send; a partial span batch is also exported once five seconds have
+  passed since its first span ended. Span jobs carry the encoded JSON body; jobs
+  queued by 0.5.0 still drain.
+- **Score-only batchers** - `EventBatcherInterface`, `AbstractEventBatcher`,
+  `EventBatcher`, `QueuedEventBatcher` and `NullEventBatcher` are renamed
+  `ScoreBatcherInterface`, `AbstractScoreBatcher`, `ScoreBatcher`,
+  `QueuedScoreBatcher` and `NullScoreBatcher`, and `enqueue()` is gone.
+- **Shutdown** - `shutdown(bool $failed = false)` on the client, the fake and
+  `EndsOnShutdownInterface::endOnShutdown()`. After a failed job attempt what is left
+  open ends as `ERROR` with `ended by shutdown after a failure`. Each end, flush and
+  context restore runs in its own try, and a shutdown started from inside one returns
+  at once. Only a unit of work that used Langfuse is shut down; one that did not
+  builds nothing.
+- **Fake** - `Langfuse::fake()` traces through its own in-memory OpenTelemetry setup.
+  `observations()` returns `RecordedObservation[]`, `RecordingEventBatcher` is
+  `RecordingScoreBatcher` (scores only), and what was recorded survives `shutdown()`.
+- **Integrations open their generations when the call starts** - Prism (the active
+  span while the call runs, and while each stream chunk is produced), Laravel AI (at
+  `PromptingAgent`/`StreamingAgent`, closed on every outcome including failover) and
+  Neuron AI (at `InferenceStart`; a retried inference ends the earlier one as
+  `WARNING`).
+- **Disabled tracing** builds nothing: with `LANGFUSE_ENABLED=false` the package uses
+  OpenTelemetry's no-op tracer and drops scores; `OTEL_SDK_DISABLED=true` turns
+  tracing off but keeps sending scores.
+
+### Added
+
+- **Your own tracer provider** - `Langfuse::spanProcessor()` and
+  `Langfuse::useTracerProvider()`. Langfuse receives the package's spans, spans with
+  `gen_ai.*` attributes and the scopes listed in `LANGFUSE_EXPORT_SCOPE_PREFIXES`;
+  a span sent without its parent is marked `langfuse.internal.is_app_root`.
+- **Masking** - `Langfuse::mask()` masks observation and trace input and output,
+  metadata and GenAI content on the copy sent to Langfuse; a span whose mask throws is
+  dropped from the export, never sent unmasked.
+- **Active observations** - `Langfuse::observe()`, `startActiveObservation()` and
+  `currentObservation()`, including generators that stay observed across `yield`.
+- `Langfuse::propagateAttributes()` puts user, session, tags, metadata and the
+  experiment on every span started inside its callback.
+- `Langfuse::createTraceId(?string $seed = null)`.
+- **W3C trace context** - queued jobs carry `traceparent`, `tracestate` and `baggage`
+  and run under them; `LangfuseMiddleware` continues an incoming trace; the
+  `Http::withLangfuseTracing()` macro sends the context with outgoing requests.
+- **Sampling** - `LANGFUSE_SAMPLE_RATE` keeps or drops each trace by its trace id; an
+  upstream sampled flag never overrides it.
+- `$span->score()`, `$generation->score()`, `$span->update()`,
+  `$generation->update()`, child spans and generations on a generation, and `level`
+  and `statusMessage` on `LangfuseTrace::end()`.
+- Config: `LANGFUSE_SAMPLE_RATE`, `LANGFUSE_EXPORT_SCOPE_PREFIXES`,
+  `LANGFUSE_OTLP_MAX_REQUEST_BYTES` (4 MiB) and `LANGFUSE_QUEUE_MAX_PAYLOAD_BYTES`
+  (900 KiB, shared by span and score jobs, with a warning when a queued payload ends
+  up over it).
+- `LANGFUSE_TRACING_ENVIRONMENT` and `LANGFUSE_RELEASE` are added to spans sent to
+  Langfuse without their own, other libraries' spans included.
+- Neuron AI tool outputs: a `ToolOutput` without text is recorded as the types of its
+  content blocks, and `ToolOutput::error()` ends the span as `ERROR`; token usage is
+  split into Langfuse's exclusive buckets per provider.
+
+### Fixed
+
+- A trace's root observation carries its level and status, so `shutdown()` marks a
+  root it ends `WARNING`.
+- Experiment item attributes are on every span of the item's trace, not only the root.
+- An OTLP partial-success `rejectedSpans` sent as a string is read correctly.
+- A `Retry-After` header is clamped to 1-300 seconds, logged response bodies are
+  capped at 2 KiB, and a retryable failure on a `sync` queue connection - which
+  cannot retry - is logged once as dropped, for span and score jobs alike.
+- A prompt fetch that throws no longer leaves the previous managed prompt pending.
+- A Prism stream records on the client of the scope `stream()` was called in, and a
+  failure to resolve Langfuse lets the call run untraced.
+- `shutdown()` stays safe when ending an observation or a flush throws, and the
+  terminate hook no longer builds a client for a request that never used Langfuse.
+- An empty score `timestamp` counts as unset.
+- Laravel AI: tool spans left open when the agent fails mid-tool end as `ERROR`, a
+  failover failure is attributed to the attempt that failed, and only the agent's
+  public conversation methods are read.
+- Laravel AI and Neuron AI record on the Langfuse client of the current request or
+  job, not the one they were first built with.
+- Neuron AI: the listener forgets an adopted trace when its workflow ends, a
+  `WorkflowError` raised by another observer no longer marks the run failed, an
+  inference that never stopped ends with the input it started with, and runs sharing
+  a run id keep their own observations.
+
+### Removed
+
+- The hand-rolled OTLP engine: `Otlp\*`, `Dto\Otlp\*`, `Tracing\TraceContext`,
+  `Tracing\CompletedObservation`, `LangfuseTrace::getContext()` and
+  `OtelTraceApiClientInterface::export()`/`exportRaw()` (replaced by `send()`).
+- `IdGenerator::spanId()`, `spanIdFromSeed()` and `normalizeObservationId()`.
+- `LangfuseFake::recorder()`.
+- Swoole coroutines are not supported: OpenTelemetry keeps one active context per
+  process.
+
 ## [0.5.0] - 2026-12-03
 
 Forked from axyr/laravel-langfuse 0.4.0 as `virgildotcodes/langfuse-laravel`; the
@@ -71,6 +197,8 @@ prism-php/prism 0.100-0.103.
 - The legacy ingestion client: `IngestionApiClient`, `IngestionApiClientInterface`,
   `SendIngestionBatchJob`, the `Ingestion*` DTOs, `ScoreBatchFactory`, `EventType`,
   `LangfuseConfig::ingestionUrl()` and `ScoreApiClientInterface::ingest()`.
+- `LangfuseConfig::shouldEnablePrism()`: Prism tracing follows `LANGFUSE_PRISM_ENABLED`
+  only.
 
 ### Known issues (fixed in 0.6.0)
 

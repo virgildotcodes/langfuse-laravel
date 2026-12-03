@@ -4,18 +4,21 @@
 
 ## What gets batched
 
-The batcher holds two kinds of item, which go to two different endpoints:
+Spans and scores are batched apart and go to two different endpoints:
 
-| Item | Endpoint |
-|---|---|
-| Completed observations (root spans, spans, generations, events) | `POST /api/public/otel/v1/traces` (OTLP/JSON) |
-| Scores | `POST /api/public/scores` as JSON arrays of up to 100 scores |
+| Item | Batched by | Endpoint |
+|---|---|---|
+| Ended observations (root spans, spans, generations, events) | OpenTelemetry's batch span processor | `POST /api/public/otel/v1/traces` (OTLP/JSON) |
+| Scores | the score batcher | `POST /api/public/scores` as JSON arrays of up to 100 scores |
 
-An observation only reaches the batcher when it ends, so nothing is queued for work that is still in flight.
+An observation only reaches the span processor when it ends, so nothing is queued for work that is still in flight.
 
 ## Auto-flush
 
-The queue flushes when it hits the `LANGFUSE_FLUSH_AT` threshold (default 10). The threshold counts **completed observations and scores**, not raw events: a trace with one generation is two items, not the three create/update events v3 used to send.
+`LANGFUSE_FLUSH_AT` (default 10) sets both batch sizes, counted separately:
+
+- **Spans** are exported `LANGFUSE_FLUSH_AT` at a time, as the batch fills. A value below 1 counts as 1, and one above 2048 - the most spans the processor holds - as 2048. A partial batch is exported too, at the next span end once five seconds have passed since its first span ended, so a long-running worker does not hold spans indefinitely. The export runs where that span ends: without `LANGFUSE_QUEUE` the code ending it waits for the HTTP request.
+- **Scores** are sent once `LANGFUSE_FLUSH_AT` scores are buffered.
 
 ## Units of work
 
@@ -47,9 +50,9 @@ Langfuse::shutdown();
 
 ## Request size
 
-Langfuse caps an OTLP request at 5 MB. The batcher splits a flush into as many requests as it needs to stay below 4 MB of serialised spans. A single observation larger than that is sent on its own and logged as a warning; the server decides what to do with it. Base64 blobs in `input`/`output` count against that budget.
+Langfuse Cloud caps an OTLP request at 5 MB. A synchronous export is split into as many requests as it needs to stay within `LANGFUSE_OTLP_MAX_REQUEST_BYTES` (4 MiB by default) of encoded spans. A single span larger than that is sent on its own; the server decides what to do with it. Base64 blobs in `input`/`output` count against that budget.
 
-Scores go in arrays of at most 100. A synchronous flush keeps each request within `LANGFUSE_OTLP_MAX_REQUEST_BYTES` (4 MiB by default) and sends an oversized score on its own. Spans exported through `Langfuse::spanProcessor()` use the same budget. Each OTLP request and each score array is sent separately, so one failure does not discard the others.
+Scores go in arrays of at most 100, within the same budget, and an oversized score is sent on its own. Each OTLP request and each score array is sent separately, so one failure does not discard the others.
 
 ## Compression
 
@@ -67,7 +70,7 @@ By default, batches are sent synchronously during the request. To dispatch them 
 LANGFUSE_QUEUE=langfuse
 ```
 
-The SDK then dispatches `SendOtelBatchJob` for the observations and `SendScoresBatchJob` for the scores, onto that queue. You get persistence, retries, and non-blocking flushes from your existing queue infrastructure. Splitting happens before dispatch, so a queued payload stays bounded: OTLP requests below 4 MB, and score arrays - like spans exported through `Langfuse::spanProcessor()` - sized so each job fits `LANGFUSE_QUEUE_MAX_PAYLOAD_BYTES` (900 KiB by default, under the 1 MB some queues such as SQS accept). A job is sized as its serialized form inside the queue's JSON payload plus a 2 KiB allowance for the rest of the envelope. A score or span too large to fit in a job on its own is logged and dropped; the rest of its batch is still queued.
+The SDK then dispatches `SendOtelBatchJob` for the observations and `SendScoresBatchJob` for the scores, onto that queue. You get persistence, retries, and non-blocking flushes from your existing queue infrastructure. Splitting happens before dispatch, so a queued payload stays bounded: spans and score arrays are split so each job fits `LANGFUSE_QUEUE_MAX_PAYLOAD_BYTES` (900 KiB by default, under the 1 MB some queues such as SQS accept). A job is sized as its serialized form inside the queue's JSON payload plus a 2 KiB allowance for the rest of the envelope. A score or span too large to fit in a job on its own is logged and dropped; the rest of its batch is still queued.
 
 What other payload hooks add to every job - a large [Laravel Context](https://laravel.com/docs/context), say - is not known before dispatch and can still push a payload past the budget. Where the queue exposes the final payload when the job is queued (the database, Redis and SQS drivers do), the package logs a warning for a Langfuse job whose payload is over the budget; it is queued all the same.
 
@@ -93,7 +96,7 @@ if (Langfuse::isEnabled()) {
 }
 ```
 
-When tracing is disabled the batcher is a no-op, so observations are built but never sent.
+With `LANGFUSE_ENABLED=false` nothing is built: the package traces through OpenTelemetry's no-op tracer, so handles still work but record nothing, and scores are dropped. `OTEL_SDK_DISABLED=true` turns tracing off the same way, but scores are still sent.
 
 ---
 

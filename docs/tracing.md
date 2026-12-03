@@ -34,7 +34,9 @@ Langfuse v4 speaks OpenTelemetry, which identifies observations by hex IDs:
 - a **trace ID** is 32 lowercase hex characters,
 - an **observation ID** (span, generation, event, and the trace's root observation) is 16.
 
-The package generates those for you. If you pass your own `id`, it is normalised into the right shape once, when the body is constructed: a value that is already the right length is kept, a UUID trace ID loses its dashes, and anything else is hashed deterministically. The same input always produces the same ID, so passing `'order-42'` twice links to the same trace.
+Every observation is an OpenTelemetry span, and OpenTelemetry assigns its ID: an observation's ID cannot be chosen. Use `getId()` and `getTraceId()` on the handle.
+
+A trace's ID can be. Without one, a trace nests under the active OpenTelemetry span - an incoming request's, say - and joins its trace, or starts a new one. With an `id`, the trace starts with that ID even inside an active span. The ID is normalised into the right shape when the body is constructed: 32 hex characters are kept (lowercased), a UUID loses its dashes, and anything else - an all-zero ID included, which OpenTelemetry treats as invalid - is hashed deterministically (the first 16 bytes of its SHA-256). The same input always produces the same ID, so passing `'order-42'` twice links to the same trace.
 
 That means `getId()` can return something different from what you passed in. **Always use the returned value** when you write scores or dataset items:
 
@@ -45,13 +47,15 @@ $trace->getId();                  // 32 hex characters, not 'order-42'
 $trace->getRootObservationId();   // 16 hex characters: the trace's root span
 ```
 
+`Langfuse::createTraceId()` returns a new random trace ID, and `Langfuse::createTraceId('order-42')` the one that seed produces, so you can know a trace's ID before it starts - to hand to another service, say.
+
 Timestamps stay ISO 8601 strings on the PHP side; the nanosecond format OpenTelemetry wants is an implementation detail of the wire payload.
 
 > Auto-generated IDs and timestamps apply to all observation types - traces, spans, generations, events. Mentioned once here, applies everywhere.
 
 ## Ending a trace
 
-v4 is append-only: nothing is sent when an observation is created, and an observation cannot be edited after it arrives. Each one is assembled in memory and exported exactly once, when it ends.
+v4 is append-only: an observation cannot be edited after it arrives. Each one is an OpenTelemetry span that is exported once, after it ends.
 
 ```php
 $trace = Langfuse::trace(new TraceBody(name: 'chat-request', input: $question));
@@ -61,14 +65,14 @@ $trace = Langfuse::trace(new TraceBody(name: 'chat-request', input: $question));
 $trace->end(output: $answer);
 ```
 
-- `end()` exports the trace's root observation. A second `end()` is ignored and logs a warning.
-- Anything still open when the application terminates is ended for you by the shutdown hook, so middleware and the integrations keep working without extra code. Children ended that way are marked `WARNING` with the status message `ended by shutdown`.
-- Queue jobs get the same treatment after every attempt, and Octane after every request, without extra code. A long-running CLI command that loops over units of work should call `Langfuse::shutdown()` at the end of each one: it ends every open observation, flushes, and resets the current trace.
+- `end()` ends the trace's root observation. It also takes `level` and `statusMessage`. A second `end()` is ignored and logs a warning.
+- Anything still open when the application terminates is ended for you by the shutdown hook, so middleware and the integrations keep working without extra code. Observations ended that way - the root included - are marked `WARNING` with the status message `ended by shutdown`.
+- Queue jobs get the same treatment after every attempt, and Octane after every request, without extra code; after a failed job attempt what is left open ends as an `ERROR` with `ended by shutdown after a failure`. A long-running CLI command that loops over units of work should call `Langfuse::shutdown()` at the end of each one: it ends every open observation, flushes, and resets the current trace.
 - A crash between creating and ending an observation loses that observation.
 
 ## Updating a trace
 
-`update()` folds fields into the in-memory trace. Nothing is sent by the call itself; the values travel with the trace when it is exported. Fields the update leaves `null` keep their current value, and metadata is merged key by key:
+`update()` sets fields on the trace while it is open. Fields the update leaves `null` keep their current value, and metadata is merged key by key:
 
 ```php
 $trace->update(new TraceBody(
@@ -82,13 +86,13 @@ Updates after `end()` are ignored and log a warning.
 
 ## Trace-level attributes
 
-In v4, trace-level values live on every observation row, and the observations and metrics APIs filter on them. The package copies them onto every span of the trace when the batch is serialised:
+In v4, trace-level values live on every observation row, and the observations and metrics APIs filter on them. The package puts them on every span of the trace:
 
-`name`, `userId`, `sessionId`, `tags`, `metadata`, `release`, `version`, `environment`, `public`.
+`name`, `userId`, `sessionId`, `tags`, `metadata`, `release`, `version`, `environment`, `public`, and the experiment and dataset item the trace runs.
 
-Because the copy happens at flush time, anything set on the trace before the batch leaves the process is picked up - including values set after a child already ended. A flush triggered by `LANGFUSE_FLUSH_AT` in the middle of a request can still ship early spans before a late update, so set the values you filter on as early as you can, ideally when the trace is created.
+They go on the root, and on each child **when the child starts**: an OpenTelemetry span cannot change once it has ended. So `$trace->update()` reaches the root and the children started after it; a child already started keeps what it started with, except that `update()` on an open span or generation also refreshes its user and session from the trace. Set the values you filter on when the trace is created. To put them on spans of other instrumentation too, use [`Langfuse::propagateAttributes()`](#propagating-attributes).
 
-Per-observation `version` and `environment` win over the trace value for that span. Only top-level metadata keys are filterable in Langfuse; nested values are stored as JSON strings.
+Per-observation `version` and `environment` win over the trace value for that span. Each metadata map keeps at most 64 keys; more are dropped with a `Langfuse metadata keys dropped` warning. Only top-level metadata keys are filterable in Langfuse; nested values are stored as JSON strings.
 
 ## Nesting observations
 
@@ -240,9 +244,11 @@ $provider = (new TracerProviderBuilder())
 Langfuse::useTracerProvider($provider);
 ```
 
-Spans that provider ends and that are [meant for Langfuse](#which-spans-reach-langfuse) are exported to Langfuse as OTLP/JSON, through `LANGFUSE_QUEUE` when it is set. Your provider decides sampling and span limits, and registering its shutdown stays your application's job. The package never registers a global OpenTelemetry provider. See [Architecture](architecture.md#tracing-engine) for how the pieces fit together.
+From then on the package traces through that provider: `Langfuse::trace()`, `observe()`, the middleware and the integrations all start their spans with it, so a Langfuse generation nests under your HTTP server span and an instrumented library's spans nest under the generation. Spans that provider ends and that are [meant for Langfuse](#which-spans-reach-langfuse) are exported to Langfuse as OTLP/JSON, through `LANGFUSE_QUEUE` when it is set; your other processors receive every span, unmasked.
 
-> In this development build traces made through `Langfuse::trace()` do not go through this provider yet; that lands with the rest of the 0.6.0 tracing engine.
+Your provider decides sampling (`LANGFUSE_SAMPLE_RATE` does not apply) and span limits, and registering its shutdown stays your application's job. The package-owned provider allows 1024 attributes per span; OpenTelemetry's default is 128, and a span at its limit drops new attributes, so raise your provider's limit if your spans carry many attributes of their own. The package sets identity first and metadata last, so a limit drops metadata before it drops what makes a span findable.
+
+Without this setup the package traces through a tracer provider of its own, held in the container. Neither mode registers a global OpenTelemetry provider, so spans that other libraries create through OpenTelemetry's `Globals` reach Langfuse only when your application registers the provider it handed over as the global one. See [Architecture](architecture.md#tracing-engine) for how the pieces fit together.
 
 ### Which spans reach Langfuse
 
@@ -288,8 +294,6 @@ The mask is read on every export, so it applies to spans that end after it is re
 Only the copy sent to Langfuse is masked. When you [use your own provider](#using-your-own-opentelemetry-provider), your other processors and exporters - an APM, say - still receive every span unchanged.
 
 The configured `LANGFUSE_TRACING_ENVIRONMENT` and `LANGFUSE_RELEASE` are added to that Langfuse copy too, only to spans that do not already carry `langfuse.environment` or `langfuse.release`: a value set on the trace or observation, or by another library, wins. Your other exporters never see them.
-
-> In this development build the mask applies to spans exported through `Langfuse::spanProcessor()`; traces made through `Langfuse::trace()` reach it with the rest of the 0.6.0 tracing engine.
 
 ---
 

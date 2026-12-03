@@ -2,7 +2,7 @@
 
 # Upgrading to 0.4
 
-> Since 0.5.0, scores are sent to `POST /api/public/scores` and the score `timestamp` is a `ScoreBody` field instead of a second `score()` argument; see [Scores](scores.md).
+> This guide describes 0.4.0. Since 0.5.0, scores are sent to `POST /api/public/scores`, the score `timestamp` is a `ScoreBody` field instead of a second `score()` argument, and `EventType` is gone; see [Scores](scores.md). 0.6.0 traces through the OpenTelemetry SDK, renames the batchers and replaces `CompletedObservation`; see [Upgrading to 0.6](upgrade-to-0.6.md).
 
 0.4.0 moves the package to Langfuse v4. It is a breaking release, and it is not
 optional: **Langfuse Cloud removes every deprecated endpoint on 2026-11-16**,
@@ -101,14 +101,15 @@ the trace is created.
 | `DatasetRunResponse`, `DatasetRunListResponse`, `DatasetRunWithItemsResponse`, `DatasetRunItemResponse`, `DatasetRunItemListResponse`, `CreateDatasetRunItemBody` | `ExperimentResponse`, `ExperimentListResponse`, `ExperimentItemResponse`, `ExperimentItemListResponse`, `ExperimentContext`, `ExperimentItemContext` |
 | `ScoreTraceData`, `ScoreResponse::$traceId/$sessionId/$observationId/$datasetRunId/$trace/$stringValue` | `ScoreResponse::$subject` plus the `traceId()`, `observationId()`, `sessionId()` and `experimentId()` accessors; `value` is polymorphic |
 | `Usage::$unit` | gone - v4 has no usage unit |
-| `EventType::TraceCreate` and the other observation cases | only `EventType::ScoreCreate` remains |
+| `EventType::TraceCreate` and the other observation cases | only `EventType::ScoreCreate` remains (removed with `EventType` in 0.5.0) |
 | `LangfuseConfig::batchMetadata()`, `observationsUrl()`, `metricsUrl()`, `scoresV2Url()`, `datasetRunsUrl()`, `datasetRunItemsUrl()` | `Version::SDK_*`, `otelTracesUrl()`, `metricsV2Url()`, `scoresV3Url()`, `experimentsUrl()`, `experimentItemsUrl()` |
-| `EventBatcherInterface::enqueue(IngestionEvent)` | `enqueue(CompletedObservation)` and `enqueueScore(ScoreBody, ?string $timestamp)` |
+| `EventBatcherInterface::enqueue(IngestionEvent)` | `enqueue(CompletedObservation)` and `enqueueScore(ScoreBody, ?string $timestamp)` (0.5.0: `enqueueScore(ScoreBody)`; 0.6.0: `ScoreBatcherInterface::enqueueScore(ScoreBody)`) |
 
 Changed signatures:
 
 - `Langfuse::score(ScoreBody $body, ?string $timestamp = null)` - the second argument
-  is the ingestion envelope timestamp, which is how a score is overwritten.
+  is the ingestion envelope timestamp, which is how a score is overwritten. (0.5.0
+  removed it again: pass `new ScoreBody(..., timestamp: '...')`.)
 - `Langfuse::getObservation(string $id, ?string $fromStartTime = null, ?string $toStartTime = null, ?string $fields = null)` -
   v2 has no get-by-id route, so this is an `id` filter on the list and wants a time
   window. Without one it looks back 30 days.
@@ -210,4 +211,4 @@ If traces show up 10-15 minutes late, something is stripping the
 
 ---
 
-Previous: [Troubleshooting](troubleshooting.md)
+Previous: [Troubleshooting](troubleshooting.md) | Next: [Upgrading to 0.6](upgrade-to-0.6.md)
