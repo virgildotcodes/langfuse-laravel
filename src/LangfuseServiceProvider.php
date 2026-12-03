@@ -335,7 +335,9 @@ class LangfuseServiceProvider extends ServiceProvider
             return;
         }
 
-        $this->app->scoped(NeuronAi\NeuronAiListener::class);
+        // Built without a prompt registry, so an agent that outlives its unit of
+        // work links the prompts of the current one.
+        $this->app->scoped(NeuronAi\NeuronAiListener::class, fn(): NeuronAi\NeuronAiListener => new NeuronAi\NeuronAiListener());
     }
 
     private function registerPrismIntegration(): void

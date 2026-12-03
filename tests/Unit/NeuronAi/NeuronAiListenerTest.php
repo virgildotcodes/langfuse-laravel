@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 use Illuminate\Container\Container;
 use NeuronAI\Agent\Agent;
+use NeuronAI\Agent\AgentState;
+use NeuronAI\Agent\Events\AgentStartEvent;
+use NeuronAI\Agent\Observability\InferenceStart;
 use NeuronAI\Agent\Observability\InferenceStop;
 use NeuronAI\Chat\Messages\AssistantMessage;
 use NeuronAI\Chat\Messages\Message;
@@ -12,14 +15,22 @@ use NeuronAI\Chat\Messages\Usage;
 use NeuronAI\Chat\Messages\UserMessage;
 use NeuronAI\Exceptions\AgentException;
 use NeuronAI\Observability\ObservabilityEvent;
+use NeuronAI\Providers\ProviderResponse;
 use NeuronAI\RAG\Document;
 use NeuronAI\Testing\FakeAIProvider;
 use NeuronAI\Testing\FakeEmbeddingsProvider;
 use NeuronAI\Testing\FakeVectorStore;
 use NeuronAI\Tools\ToolCall;
+use NeuronAI\Workflow\Executor\ExecutionRequest;
+use NeuronAI\Workflow\Observability\WorkflowEnd;
+use NeuronAI\Workflow\Observability\WorkflowNodeStart;
+use NeuronAI\Workflow\Observability\WorkflowStart;
+use OpenTelemetry\Context\Context;
 use Tests\Fixtures\NeuronAi\DelegatingTool;
 use Tests\Fixtures\NeuronAi\FailingAIProvider;
 use Tests\Fixtures\NeuronAi\FailingTool;
+use Tests\Fixtures\NeuronAi\FlakyStructuredAIProvider;
+use Tests\Fixtures\NeuronAi\ProbingAIProvider;
 use Tests\Fixtures\NeuronAi\SearchTool;
 use Tests\Fixtures\NeuronAi\TestAgent;
 use Tests\Fixtures\NeuronAi\TestRag;
@@ -109,13 +120,15 @@ function makeFailingNeuronAgent(NeuronAiListener $listener): Agent
 }
 
 /**
+ * The ERROR observations below the root, which a failed run also ends at ERROR.
+ *
  * @return list<RecordedObservation>
  */
 function neuronErrorObservations(LangfuseFake $fake): array
 {
     return array_values(array_filter(
         $fake->observations(),
-        fn(RecordedObservation $o): bool => $o->level() === ObservationLevel::ERROR,
+        fn(RecordedObservation $o): bool => ! $o->isRoot() && $o->level() === ObservationLevel::ERROR,
     ));
 }
 
@@ -157,8 +170,10 @@ it('records the model of the provider that answered', function () {
 
     makeObservedNeuronAgent(makeNeuronListener($fake), new AssistantMessage('Hi'))->chat(new UserMessage('Hello'));
 
-    // Neuron's fake provider reports the model "fake".
-    expect(neuronGenerationBodies($fake)[0]['model'])->toBe('fake');
+    // Neuron's fake provider reports the model "fake". The generation opened
+    // before the provider answered, so the model arrives as an update.
+    expect(RecordedObservations::ofType($fake, ObservationType::Generation)[0]->attribute('langfuse.observation.model.name'))
+        ->toBe('fake');
 })->skip(
     ! property_exists(InferenceStop::class, 'provider'),
     'Neuron passes the answering provider with InferenceStop since 4.1',
@@ -473,4 +488,210 @@ it('keeps the tool span of an agent whose tool runs a nested agent', function ()
         ->and($generationInputs)->toContain('Inner question')
         ->and($fake->traces())->toHaveCount(1)
         ->and($fake->traces()[0]->hasEnded())->toBeTrue();
+});
+
+/**
+ * Another observer on the same agent that throws whenever a node starts. Neuron
+ * reports what the run reports about itself through a guard: the observer's
+ * failure becomes a WorkflowError and the run goes on.
+ */
+function subscribeThrowingNeuronObserver(Agent $agent): Agent
+{
+    return $agent->subscribe(WorkflowNodeStart::class, function (): void {
+        throw new RuntimeException('observer failed');
+    });
+}
+
+it('opens the generation when the inference starts', function () {
+    $fake = makeNeuronLangfuseClient();
+    $open = null;
+
+    TestAgent::make()
+        ->setThreadId('neuron-test')
+        ->setAiProvider(new ProbingAIProvider(function () use ($fake, &$open): void {
+            $open = array_map(fn(LangfuseGeneration $g): bool => ! $g->hasEnded(), $fake->generations());
+        }, new AssistantMessage('Hi')))
+        ->subscribe(ObservabilityEvent::class, makeNeuronListener($fake))
+        ->chat(new UserMessage('Hello'));
+
+    expect($open)->toBe([true])
+        ->and($fake->generations()[0]->hasEnded())->toBeTrue();
+});
+
+it('ends a generation whose inference is retried as superseded and records the retry normally', function () {
+    $fake = makeNeuronLangfuseClient();
+
+    TestAgent::make()
+        ->setThreadId('neuron-test')
+        ->setAiProvider(new FlakyStructuredAIProvider(new AssistantMessage('{"verdict": "fine"}')))
+        ->subscribe(ObservabilityEvent::class, makeNeuronListener($fake))
+        ->structured(new UserMessage('Judge this'), Verdict::class, maxRetries: 1);
+
+    $generations = RecordedObservations::ofType($fake, ObservationType::Generation);
+
+    expect($generations)->toHaveCount(2)
+        ->and($generations[0]->level())->toBe(ObservationLevel::WARNING)
+        ->and($generations[0]->statusMessage())->toBe('superseded by a retried inference')
+        ->and($generations[1]->level())->toBeNull()
+        ->and($generations[1]->output())->toBe('{"verdict": "fine"}');
+});
+
+it('leaves the OpenTelemetry context unchanged between the chunks of a streamed answer', function () {
+    $fake = makeNeuronLangfuseClient();
+    $before = Context::getCurrent();
+    $unchanged = [];
+
+    $stream = makeObservedNeuronAgent(makeNeuronListener($fake), new AssistantMessage('A streamed answer'))
+        ->stream(new UserMessage('Hello'));
+
+    foreach ($stream as $chunk) {
+        $unchanged[] = Context::getCurrent() === $before;
+    }
+
+    expect($unchanged)->not->toBeEmpty()->not->toContain(false)
+        ->and(RecordedObservations::ofType($fake, ObservationType::Generation)[0]->output())->toBe('A streamed answer');
+});
+
+it('ends the spans of a healthy run normally when another observer throws', function () {
+    $fake = makeNeuronLangfuseClient();
+
+    subscribeThrowingNeuronObserver(makeObservedNeuronAgent(makeNeuronListener($fake), new AssistantMessage('Hi')))
+        ->chat(new UserMessage('Hello'));
+
+    $generations = RecordedObservations::ofType($fake, ObservationType::Generation);
+
+    $levels = array_map(fn(RecordedObservation $o): ?ObservationLevel => $o->level(), $fake->observations());
+
+    expect($levels)->toBe([null, null])
+        ->and($generations)->toHaveCount(1)
+        ->and($generations[0]->output())->toBe('Hi')
+        ->and(neuronTraceBodies($fake)[0]['metadata'])->not->toHaveKey('error');
+});
+
+it('ends the run at ERROR with the genuine failure when an observer error came first', function () {
+    $fake = makeNeuronLangfuseClient();
+
+    expect(fn() => subscribeThrowingNeuronObserver(makeFailingNeuronAgent(makeNeuronListener($fake)))
+        ->chat(new UserMessage('Hello')))->toThrow(RuntimeException::class, 'Provider overloaded');
+
+    $generations = RecordedObservations::ofType($fake, ObservationType::Generation);
+
+    expect($generations)->toHaveCount(1)
+        ->and($generations[0]->level())->toBe(ObservationLevel::ERROR)
+        ->and($generations[0]->statusMessage())->toBe('Provider overloaded')
+        ->and(neuronTraceBodies($fake)[0]['metadata']['error'])->toBe('Provider overloaded');
+});
+
+it('ends the owned trace of a failed run at ERROR', function () {
+    $fake = makeNeuronLangfuseClient();
+
+    expect(fn() => makeFailingNeuronAgent(makeNeuronListener($fake))->chat(new UserMessage('Hello')))
+        ->toThrow(RuntimeException::class);
+
+    $root = array_values(array_filter($fake->observations(), fn(RecordedObservation $o): bool => $o->isRoot()))[0];
+
+    expect($root->level())->toBe(ObservationLevel::ERROR)
+        ->and($root->statusMessage())->toBe('Provider overloaded');
+});
+
+it('keeps the captured input of an inference that stops without a message', function () {
+    $fake = makeNeuronLangfuseClient();
+    $listener = makeNeuronListener($fake);
+
+    $listener(new InferenceStart(new UserMessage('Hello')));
+    $listener(new InferenceStop(false, new ProviderResponse(new AssistantMessage('Hi')), new FakeAIProvider()));
+
+    $generations = RecordedObservations::ofType($fake, ObservationType::Generation);
+
+    expect($generations)->toHaveCount(1)
+        ->and($generations[0]->input())->toBe('Hello')
+        ->and($generations[0]->output())->toBe('Hi');
+});
+
+it('ends the captured inference of a run that ends before the inference stops', function () {
+    $fake = makeNeuronLangfuseClient();
+    $listener = makeNeuronListener($fake);
+
+    $listener(new WorkflowStart([]));
+    $listener(new InferenceStart(new UserMessage('Hello')));
+    $listener(new WorkflowEnd(new AgentState()));
+
+    $generations = RecordedObservations::ofType($fake, ObservationType::Generation);
+
+    expect($generations)->toHaveCount(1)
+        ->and($generations[0]->level())->toBeNull()
+        ->and($generations[0]->input())->toBe('Hello')
+        ->and($fake->traces()[0]->hasEnded())->toBeTrue();
+});
+
+it('keeps the output of an adopted trace and adds no error to it', function () {
+    $fake = makeNeuronLangfuseClient();
+    $trace = $fake->trace(new TraceBody(name: 'workflow', output: 'owner output'));
+    $fake->setCurrentTrace($trace);
+
+    makeObservedNeuronAgent(makeNeuronListener($fake), new AssistantMessage('Hi'))->chat(new UserMessage('Hello'));
+
+    expect(fn() => makeFailingNeuronAgent(makeNeuronListener($fake))->chat(new UserMessage('Hello')))
+        ->toThrow(RuntimeException::class);
+
+    expect($trace->getBody()->output)->toBe('owner output')
+        ->and($trace->getBody()->metadata ?? [])->not->toHaveKey('error');
+});
+
+it('forgets an adopted trace once its workflow ends', function () {
+    $fake = makeNeuronLangfuseClient();
+    $listener = makeNeuronListener($fake);
+    $first = $fake->trace(new TraceBody(name: 'first'));
+    $second = $fake->trace(new TraceBody(name: 'second'));
+
+    $fake->setCurrentTrace($first);
+    makeObservedNeuronAgent($listener, new AssistantMessage('One'))->chat(new UserMessage('Hello'));
+
+    $fake->setCurrentTrace($second);
+    makeObservedNeuronAgent($listener, new AssistantMessage('Two'))->chat(new UserMessage('Hello'));
+
+    $traceIds = array_map(
+        fn(RecordedObservation $g): string => $g->traceId(),
+        RecordedObservations::ofType($fake, ObservationType::Generation),
+    );
+
+    expect($traceIds)->toBe([$first->getId(), $second->getId()]);
+});
+
+it('keeps the bookkeeping of two nested workflows that share a run id apart', function () {
+    $fake = makeNeuronLangfuseClient();
+    $listener = makeNeuronListener($fake);
+    $inner = TestAgent::make()
+        ->setThreadId('neuron-inner')
+        ->setAiProvider(new FakeAIProvider(new AssistantMessage('Inner answer')))
+        ->subscribe(ObservabilityEvent::class, $listener);
+
+    makeObservedNeuronAgent(
+        $listener,
+        neuronToolCallMessage(new ToolCall('delegate', 'call_1')),
+        new AssistantMessage('Done'),
+    )->addTool(new DelegatingTool($inner, 'order-42'))
+        ->run(ExecutionRequest::start(new AgentStartEvent([new UserMessage('Delegate')]), 'order-42'));
+
+    $tools = RecordedObservations::ofType($fake, ObservationType::Tool);
+
+    expect($tools)->toHaveCount(1)
+        ->and($tools[0]->output())->toBe('completed tool')
+        ->and(RecordedObservations::ofType($fake, ObservationType::Generation))->toHaveCount(3)
+        ->and($fake->traces()[0]->hasEnded())->toBeTrue();
+});
+
+it('links a prompt registered in the current scope after the listener was built', function () {
+    $fake = makeNeuronLangfuseClient();
+    makeNeuronListener($fake);
+    // Built without a registry, the listener uses the one of the current scope.
+    $listener = new NeuronAiListener();
+    $registry = new CurrentPromptRegistry();
+    $registry->set(new TextPrompt(name: 'movie-critic', version: 7, prompt: 'text'));
+    Container::getInstance()->instance(CurrentPromptRegistry::class, $registry);
+
+    makeObservedNeuronAgent($listener, new AssistantMessage('Hi'))->chat(new UserMessage('Hello'));
+
+    expect(neuronGenerationBodies($fake)[0]['promptName'] ?? null)->toBe('movie-critic')
+        ->and($registry->current())->toBeNull();
 });

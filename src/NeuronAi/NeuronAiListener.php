@@ -21,6 +21,7 @@ use NeuronAI\Tools\ToolCall;
 use NeuronAI\Workflow\Observability\WorkflowEnd;
 use NeuronAI\Workflow\Observability\WorkflowError;
 use NeuronAI\Workflow\Observability\WorkflowStart;
+use Throwable;
 use VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface;
 use VirgilDotCodes\Langfuse\Dto\EventBody;
 use VirgilDotCodes\Langfuse\Dto\GenerationBody;
@@ -39,6 +40,8 @@ use VirgilDotCodes\Langfuse\Prompt\CurrentPromptRegistry;
  * Traces Neuron AI 4 workflows and agents from their PSR-14 observability events:
  *
  *     $agent->subscribe(ObservabilityEvent::class, NeuronAiListener::make());
+ *
+ * Generations and spans are parented on the trace explicitly and never activated.
  */
 class NeuronAiListener
 {
@@ -50,20 +53,15 @@ class NeuronAiListener
     /** Whether this listener created the trace itself, and may therefore end it. */
     private bool $ownsTrace = false;
 
-    /**
-     * The runs that started and have not ended, outermost first. A tool can run
-     * another traced agent, whose workflow then runs inside the calling one.
-     *
-     * @var list<string>
-     */
-    private array $runs = [];
+    private NeuronRuns $runs;
 
     /**
-     * Inferences that started and have not stopped, by run and workflow branch.
+     * The generations of inferences that started and have not stopped, by run
+     * and workflow branch.
      *
-     * @var array<string, array{run: string, startTime: float, input: ?string}>
+     * @var array<string, array{run: string, generation: LangfuseGeneration}>
      */
-    private array $inferences = [];
+    private array $generations = [];
 
     /** @var array<int, array{run: string, call: ToolCall, span: LangfuseSpan}> */
     private array $toolSpans = [];
@@ -71,9 +69,14 @@ class NeuronAiListener
     /** @var array<string, array{run: string, span: LangfuseSpan}> */
     private array $retrievals = [];
 
+    /**
+     * @param ?CurrentPromptRegistry $prompts When null, the registry of the current
+     *                                        request or job, resolved for each inference.
+     */
     public function __construct(
-        private readonly CurrentPromptRegistry $prompts = new CurrentPromptRegistry(),
+        private readonly ?CurrentPromptRegistry $prompts = null,
     ) {
+        $this->runs = new NeuronRuns();
         $this->handlers = [
             WorkflowStart::class => $this->workflowStart(...),
             WorkflowEnd::class => $this->workflowEnd(...),
@@ -105,7 +108,7 @@ class NeuronAiListener
     {
         $this->getOrCreateTrace($event);
 
-        $this->runs[] = $this->runOf($event);
+        $this->runs->start(NeuronRuns::runOf($event));
     }
 
     /**
@@ -113,55 +116,100 @@ class NeuronAiListener
      */
     private function workflowEnd(WorkflowEnd $event): void
     {
-        $run = $this->runOf($event);
+        $run = NeuronRuns::runOf($event);
+        $failure = $this->runs->failureOf($run, $event->state);
 
-        $this->endOpenSpans($run);
+        $this->endRun($event, $run, $failure);
 
-        if (! $this->leaveRun($run)) {
+        if (! $this->runs->leave($run)) {
             return;
         }
 
-        $trace = $this->getOrCreateTrace($event);
-
-        $trace->update(new TraceBody(output: $event->state->all()));
-
-        $this->endOwnedTrace($trace);
+        $this->endTrace($event, $failure);
 
         $this->langfuse()->flush();
     }
 
+    /**
+     * Whether the error failed the run is only known when the run ends.
+     */
+    private function workflowError(WorkflowError $event): void
+    {
+        $this->runs->recordError(NeuronRuns::runOf($event), $event->exception);
+    }
+
+    /**
+     * Ends what the run left open: at ERROR when it failed, otherwise normally.
+     * A failure that interrupted nothing, such as structured output failing
+     * validation after its inference ended, is recorded as an ERROR event.
+     */
+    private function endRun(WorkflowEnd $event, string $run, ?Throwable $failure): void
+    {
+        $message = $failure?->getMessage();
+        $level = $failure === null ? null : ObservationLevel::ERROR;
+        $interrupted = $this->endOpenGenerations($run, $message, $level) + $this->endOpenSpans($run, $message, $level);
+
+        if ($failure === null || $interrupted > 0) {
+            return;
+        }
+
+        $this->getOrCreateTrace($event)->event(new EventBody(
+            name: 'workflow-error',
+            startTime: $this->formatTime(microtime(true)),
+            level: ObservationLevel::ERROR,
+            statusMessage: $message,
+        ));
+    }
+
+    /**
+     * Opens the inference's generation as it starts, so its timing covers the
+     * whole provider call. A retried structured inference starts again before
+     * the failed attempt stopped: that attempt ends as superseded.
+     */
     private function inferenceStart(InferenceStart $event): void
     {
-        $this->inferences[$this->keyOf($event)] = [
-            'run' => $this->runOf($event),
-            'startTime' => microtime(true),
-            'input' => $event->message->getContent(),
+        $key = NeuronRuns::branchOf($event);
+
+        ($this->generations[$key]['generation'] ?? null)?->end(
+            statusMessage: 'superseded by a retried inference',
+            level: ObservationLevel::WARNING,
+        );
+
+        $this->generations[$key] = [
+            'run' => NeuronRuns::runOf($event),
+            'generation' => $this->startGeneration($event, $event->message->getContent()),
         ];
     }
 
+    /**
+     * Finishes the inference's generation with what only the answer tells: the
+     * model, the output and the usage. Its input was captured at the start.
+     */
     private function inferenceStop(InferenceStop $event): void
     {
-        $key = $this->keyOf($event);
+        $key = NeuronRuns::branchOf($event);
         $response = $event->response->message();
+        $model = $this->modelOf($event);
 
-        $this->startGeneration(
-            $event,
-            $this->inferences[$key]['startTime'] ?? microtime(true),
-            $event->message === false ? null : $event->message->getContent(),
-            $this->modelOf($event),
-        )->end(
-            endTime: $this->formatTime(microtime(true)),
+        $generation = $this->generations[$key]['generation']
+            ?? $this->startGeneration($event, $event->message === false ? null : $event->message->getContent());
+
+        unset($this->generations[$key]);
+
+        if ($model !== null) {
+            $generation->update(new GenerationBody(model: $model));
+        }
+
+        $generation->end(
             output: $response->getContent(),
             usage: $this->mapUsage($response->getUsage()),
         );
-
-        unset($this->inferences[$key]);
     }
 
     private function toolCalling(ToolCalling $event): void
     {
         $this->toolSpans[] = [
-            'run' => $this->runOf($event),
+            'run' => NeuronRuns::runOf($event),
             'call' => $event->tool,
             'span' => $this->getOrCreateTrace($event)->span(new SpanBody(
                 name: "tool-{$event->tool->getName()}",
@@ -176,8 +224,8 @@ class NeuronAiListener
     {
         $index = $this->openToolSpanIndex($event->tool);
 
-        // A call that threw has no result: its span stays open for the
-        // WorkflowError that follows to end it at ERROR.
+        // A call that threw has no result: its span stays open until the run
+        // ends, at ERROR when the error failed the run.
         if ($index === null || ! $event->tool->hasResult()) {
             return;
         }
@@ -219,8 +267,8 @@ class NeuronAiListener
 
     private function retrieving(Retrieving $event): void
     {
-        $this->retrievals[$this->keyOf($event)] = [
-            'run' => $this->runOf($event),
+        $this->retrievals[NeuronRuns::branchOf($event)] = [
+            'run' => NeuronRuns::runOf($event),
             'span' => $this->getOrCreateTrace($event)->span(new SpanBody(
                 name: 'rag-retrieval',
                 startTime: $this->formatTime(microtime(true)),
@@ -232,7 +280,7 @@ class NeuronAiListener
 
     private function retrieved(Retrieved $event): void
     {
-        $key = $this->keyOf($event);
+        $key = NeuronRuns::branchOf($event);
 
         ($this->retrievals[$key]['span'] ?? null)?->end(
             endTime: $this->formatTime(microtime(true)),
@@ -246,57 +294,36 @@ class NeuronAiListener
     }
 
     /**
-     * Whatever the error interrupted in its run ends at ERROR. An error that
-     * interrupted nothing, such as structured output failing validation after
-     * its inference ended, is recorded as an ERROR event of its own. The root
-     * observation cannot carry a level yet, so the trace also records the error
-     * as metadata; the WorkflowEnd that follows ends it.
+     * Ends the generations a run left open: their inference never stopped.
+     *
+     * @return int How many it ended.
      */
-    private function workflowError(WorkflowError $event): void
+    private function endOpenGenerations(string $run, ?string $statusMessage, ?ObservationLevel $level): int
     {
-        $run = $this->runOf($event);
-        $message = $event->exception->getMessage();
-        $endTime = $this->formatTime(microtime(true));
-        $inferences = $this->takeOpen($this->inferences, $run);
+        $open = NeuronRuns::takeOpen($this->generations, $run);
 
-        foreach ($inferences as $inference) {
-            $this->startGeneration($event, $inference['startTime'], $inference['input'], null)
-                ->end(endTime: $endTime, statusMessage: $message, level: ObservationLevel::ERROR);
+        foreach ($open as $entry) {
+            $entry['generation']->end(statusMessage: $statusMessage, level: $level);
         }
 
-        $interrupted = count($inferences) + $this->endOpenSpans($run, $message, ObservationLevel::ERROR);
-        $trace = $this->getOrCreateTrace($event);
-
-        if ($interrupted === 0) {
-            $trace->event(new EventBody(
-                name: 'workflow-error',
-                startTime: $endTime,
-                level: ObservationLevel::ERROR,
-                statusMessage: $message,
-            ));
-        }
-
-        $trace->update(new TraceBody(metadata: [
-            'error' => $message,
-            'error_trace' => $event->exception->getTraceAsString(),
-        ]));
+        return count($open);
     }
 
     /**
-     * Ends the tool and retrieval spans a run left open: at ERROR when a
-     * workflow error interrupted them, otherwise when the run ends. A tool call
-     * that already has its result ends with it either way.
+     * Ends the tool and retrieval spans a run left open: at ERROR when the run
+     * failed, otherwise normally. A tool call that already has its result ends
+     * with it either way.
      *
      * @return int How many spans it ended without a result.
      */
-    private function endOpenSpans(string $run, ?string $statusMessage = null, ?ObservationLevel $level = null): int
+    private function endOpenSpans(string $run, ?string $statusMessage, ?ObservationLevel $level): int
     {
         $endTime = $this->formatTime(microtime(true));
         $interrupted = 0;
 
         // A parallel call can finish before a sibling's failure stops the batch:
         // it keeps its own result rather than the sibling's error.
-        foreach ($this->takeOpen($this->toolSpans, $run) as $open) {
+        foreach (NeuronRuns::takeOpen($this->toolSpans, $run) as $open) {
             if ($open['call']->hasResult()) {
                 $open['span']->end(endTime: $endTime, output: (string) $open['call']->getResult());
 
@@ -307,7 +334,7 @@ class NeuronAiListener
             $interrupted++;
         }
 
-        foreach ($this->takeOpen($this->retrievals, $run) as $open) {
+        foreach (NeuronRuns::takeOpen($this->retrievals, $run) as $open) {
             $open['span']->end(endTime: $endTime, statusMessage: $statusMessage, level: $level);
             $interrupted++;
         }
@@ -315,52 +342,11 @@ class NeuronAiListener
         return $interrupted;
     }
 
-    /**
-     * Removes the entries a run opened from the given list and returns them.
-     *
-     * @template T of array{run: string}
-     *
-     * @param  array<array-key, T>  $open
-     * @return array<array-key, T>
-     */
-    private function takeOpen(array &$open, string $run): array
+    private function startGeneration(ObservabilityEvent $event, ?string $input): LangfuseGeneration
     {
-        $taken = array_filter($open, fn(array $entry): bool => $entry['run'] === $run);
+        $body = new GenerationBody(name: 'inference', input: $input);
 
-        $open = array_diff_key($open, $taken);
-
-        return $taken;
-    }
-
-    /**
-     * Whether the run that ended was the outermost one. A run that failed before
-     * it started is not on the stack, and is outermost only when nothing else runs.
-     */
-    private function leaveRun(string $run): bool
-    {
-        $index = array_search($run, $this->runs, true);
-
-        if ($index !== false) {
-            array_splice($this->runs, $index, 1);
-        }
-
-        return $this->runs === [];
-    }
-
-    private function startGeneration(
-        ObservabilityEvent $event,
-        float $startTime,
-        ?string $input,
-        ?string $model,
-    ): LangfuseGeneration {
-        $body = new GenerationBody(
-            name: 'inference',
-            input: $input,
-            startTime: $this->formatTime($startTime),
-            model: $model,
-        );
-
-        return $this->getOrCreateTrace($event)->generation($body->withPrompt($this->prompts->consume()));
+        return $this->getOrCreateTrace($event)->generation($body->withPrompt($this->prompts()->consume()));
     }
 
     /**
@@ -373,33 +359,39 @@ class NeuronAiListener
         return $provider instanceof AIProviderInterface ? $provider->getModel() : null;
     }
 
-    private function runOf(ObservabilityEvent $event): string
-    {
-        return $event->execution->runId ?? '';
-    }
-
-    /** Inferences and retrievals run one at a time within a branch of a run. */
-    private function keyOf(ObservabilityEvent $event): string
-    {
-        return $this->runOf($event) . '/' . ($event->branchId ?? '');
-    }
-
     /**
-     * The root observation is exported by `end()`. A trace adopted from the
-     * middleware or from manual tracing belongs to its own owner and is left open.
+     * Forgets the trace when the outermost run ends. A trace this listener
+     * created gets the run's state as output, the failure as metadata and level,
+     * and is ended: the root observation is exported by `end()`. A trace adopted
+     * from the middleware or from manual tracing belongs to its own owner, who
+     * keeps its output and decides how it ends.
      */
-    private function endOwnedTrace(LangfuseTrace $trace): void
+    private function endTrace(WorkflowEnd $event, ?Throwable $failure): void
     {
-        if (! $this->ownsTrace) {
-            return;
-        }
-
-        $trace->end();
-
-        $this->langfuse()->setCurrentTrace(new NullLangfuseTrace());
+        $trace = $this->getOrCreateTrace($event);
+        $owned = $this->ownsTrace;
 
         $this->trace = null;
         $this->ownsTrace = false;
+
+        if (! $owned) {
+            return;
+        }
+
+        $trace->update(new TraceBody(
+            output: $event->state->all(),
+            metadata: $failure === null ? null : [
+                'error' => $failure->getMessage(),
+                'error_trace' => $failure->getTraceAsString(),
+            ],
+        ));
+
+        $trace->end(
+            statusMessage: $failure?->getMessage(),
+            level: $failure === null ? null : ObservationLevel::ERROR,
+        );
+
+        $this->langfuse()->setCurrentTrace(new NullLangfuseTrace());
     }
 
     private function mapUsage(?NeuronUsage $usage): ?Usage
@@ -452,6 +444,11 @@ class NeuronAiListener
         }
 
         return $dt->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d\TH:i:s.u\Z');
+    }
+
+    private function prompts(): CurrentPromptRegistry
+    {
+        return $this->prompts ?? Container::getInstance()->make(CurrentPromptRegistry::class);
     }
 
     /**
