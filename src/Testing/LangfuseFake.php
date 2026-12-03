@@ -63,6 +63,8 @@ class LangfuseFake implements LangfuseClientInterface
 
     private LangfuseTrace $currentTrace;
 
+    private bool $shuttingDown = false;
+
     /** @var array<PromptInterface> */
     private array $promptResponses = [];
 
@@ -72,12 +74,16 @@ class LangfuseFake implements LangfuseClientInterface
     /**
      * @param (Closure(): ((callable(mixed): mixed)|null))|null $mask reads a mask to apply to exported()
      *     when none was set on the fake itself, such as the application's Langfuse::mask()
+     * @param (Closure(): void)|null $markInUse marks the application as using Langfuse whenever the fake traces or scores
+     * @param (Closure(): void)|null $clearInUse clears that mark when the fake shuts down
      */
     public function __construct(
         private readonly CurrentPromptRegistry $promptRegistry = new CurrentPromptRegistry(),
         private readonly ?LangfuseConfig $config = null,
         private readonly TraceContextResolverInterface $contextResolver = new NullTraceContextResolver(),
         private readonly ?Closure $mask = null,
+        private readonly ?Closure $markInUse = null,
+        private readonly ?Closure $clearInUse = null,
     ) {
         $this->batcher = new RecordingScoreBatcher();
         $this->observationRegistry = new OpenObservationRegistry();
@@ -104,6 +110,8 @@ class LangfuseFake implements LangfuseClientInterface
 
     public function trace(TraceBody $body): LangfuseTrace
     {
+        $this->markInUse();
+
         return new LangfuseTrace(
             body: $this->applyTraceContext(
                 $body->withEnvironment($this->config?->environment)->withRelease($this->config?->release),
@@ -145,6 +153,8 @@ class LangfuseFake implements LangfuseClientInterface
 
     public function score(ScoreBody $body): void
     {
+        $this->markInUse();
+
         $this->batcher->enqueueScore($body->withEnvironment($this->config?->environment));
     }
 
@@ -214,12 +224,34 @@ class LangfuseFake implements LangfuseClientInterface
      * Mirrors LangfuseClient, except that what was recorded is kept so
      * assertions can still see it.
      */
-    public function shutdown(): void
+    public function shutdown(bool $failed = false): void
     {
-        $this->observationRegistry->endAll();
-        $this->batcher->flush();
-        $this->currentTrace = new NullLangfuseTrace();
-        $this->promptRegistry->clear();
+        if ($this->shuttingDown) {
+            return;
+        }
+
+        $this->shuttingDown = true;
+
+        try {
+            $this->observationRegistry->endAll($failed);
+            $this->batcher->flush();
+        } finally {
+            $this->currentTrace = new NullLangfuseTrace();
+            $this->promptRegistry->clear();
+
+            if ($this->clearInUse !== null) {
+                ($this->clearInUse)();
+            }
+
+            $this->shuttingDown = false;
+        }
+    }
+
+    private function markInUse(): void
+    {
+        if ($this->markInUse !== null) {
+            ($this->markInUse)();
+        }
     }
 
     public function isEnabled(): bool

@@ -17,7 +17,21 @@ An observation only reaches the batcher when it ends, so nothing is queued for w
 
 The queue flushes when it hits the `LANGFUSE_FLUSH_AT` threshold (default 10). The threshold counts **completed observations and scores**, not raw events: a trace with one generation is two items, not the three create/update events v3 used to send.
 
-The queue also flushes when Laravel terminates and after every queue job attempt - completed, failed or released for retry. Both hooks first end every observation that is still open, so a request or job that forgot to call `end()` still produces complete data, and then reset the current trace and any prompt not yet linked to a generation, so the next unit of work starts clean. A job run inline with `dispatchSync()` or on a `sync`-driver connection is part of its caller's unit of work and leaves the caller's trace open; a job that never used Langfuse costs nothing.
+## Units of work
+
+Each request, and each queue job attempt - completed, failed or released for retry - is a unit of work. When one ends (Laravel terminates, or the worker finishes the attempt), Langfuse:
+
+1. ends every observation that is still open, so a request or job that forgot to call `end()` still produces complete data. They end as `WARNING` with the status message `ended by shutdown`; after a failed job attempt, as `ERROR` with `ended by shutdown after a failure`;
+2. exports the ended spans and sends the buffered scores;
+3. resets the current trace and any prompt not yet linked to a generation, so the next unit of work starts clean.
+
+An observation that throws while being ended is logged as a warning and the others still end; a failed span or score flush is logged and does not stop the other. A shutdown started again from inside one - by an export job that runs inline, say - returns at once.
+
+Only a unit of work that used Langfuse is shut down this way. Creating a trace, opening an observation or sending a score marks the application (under Octane, the request's own sandbox) as using it, the fake marks it the same way and when `Langfuse::fake()` installs it, and the shutdown clears the mark; work after a manual `Langfuse::shutdown()` marks it again. A unit of work that never used Langfuse constructs nothing - no client and no span processor. If other libraries traced spans through a span processor that already exists, those spans are flushed, and that is all.
+
+The span processor and tracer provider live as long as the worker: every unit of work flushes them, none shuts them down, so the next request or job exports through the same ones.
+
+A job run inline with `dispatchSync()` or on a `sync`-driver connection is part of its caller's unit of work: it neither ends nor flushes the caller's trace.
 
 To flush manually:
 

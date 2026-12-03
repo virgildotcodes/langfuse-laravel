@@ -7,6 +7,7 @@ namespace VirgilDotCodes\Langfuse\NeuronAi;
 use Closure;
 use DateTimeImmutable;
 use DateTimeZone;
+use Illuminate\Container\Container;
 use NeuronAI\Agent\Observability\InferenceStart;
 use NeuronAI\Agent\Observability\InferenceStop;
 use NeuronAI\Agent\Observability\ToolCalled;
@@ -71,7 +72,6 @@ class NeuronAiListener
     private array $retrievals = [];
 
     public function __construct(
-        private readonly LangfuseClientInterface $langfuse,
         private readonly CurrentPromptRegistry $prompts = new CurrentPromptRegistry(),
     ) {
         $this->handlers = [
@@ -127,7 +127,7 @@ class NeuronAiListener
 
         $this->endOwnedTrace($trace);
 
-        $this->langfuse->flush();
+        $this->langfuse()->flush();
     }
 
     private function inferenceStart(InferenceStart $event): void
@@ -396,7 +396,7 @@ class NeuronAiListener
 
         $trace->end();
 
-        $this->langfuse->setCurrentTrace(new NullLangfuseTrace());
+        $this->langfuse()->setCurrentTrace(new NullLangfuseTrace());
 
         $this->trace = null;
         $this->ownsTrace = false;
@@ -421,7 +421,7 @@ class NeuronAiListener
             return $this->trace;
         }
 
-        $existing = $this->langfuse->currentTrace();
+        $existing = $this->langfuse()->currentTrace();
 
         if (! $existing instanceof NullLangfuseTrace) {
             $this->trace = $existing;
@@ -429,14 +429,14 @@ class NeuronAiListener
             return $existing;
         }
 
-        $trace = $this->langfuse->trace(new TraceBody(
+        $trace = $this->langfuse()->trace(new TraceBody(
             name: 'neuron-ai-' . class_basename($event->source ?? $event),
             metadata: [
                 'source' => 'neuron-ai-auto-instrumentation',
             ],
         ));
 
-        $this->langfuse->setCurrentTrace($trace);
+        $this->langfuse()->setCurrentTrace($trace);
         $this->trace = $trace;
         $this->ownsTrace = true;
 
@@ -452,5 +452,18 @@ class NeuronAiListener
         }
 
         return $dt->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d\TH:i:s.u\Z');
+    }
+
+    /**
+     * The client of the current request or job, resolved for each operation,
+     * so building the listener constructs no client and an agent that outlives
+     * its unit of work reports to the current one.
+     */
+    private function langfuse(): LangfuseClientInterface
+    {
+        /** @var LangfuseClientInterface $langfuse */
+        $langfuse = Container::getInstance()->make(LangfuseClientInterface::class);
+
+        return $langfuse;
     }
 }

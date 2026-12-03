@@ -221,3 +221,42 @@ it('a terminated sandbox application flushes its own Langfuse client', function 
     expect($exported)->toContain('sandbox-request')
         ->and($exported)->not->toContain('boot-request');
 });
+
+it('a sandbox that inherits the client resolved at worker boot ends and exports its open trace', function () {
+    config([
+        'langfuse.public_key' => 'pk-test',
+        'langfuse.secret_key' => 'sk-test',
+        'langfuse.base_url' => 'https://sandbox.langfuse.com',
+        'langfuse.flush_at' => 100,
+    ]);
+
+    LangfuseTestState::freshConfig($this->app);
+
+    Http::fake(['sandbox.langfuse.com/*' => Http::response([])]);
+
+    // A service provider asking `Langfuse::isEnabled()` while the worker boots.
+    $this->app->make(LangfuseClientInterface::class)->isEnabled();
+
+    // Octane's first request: a clone of the booted application, which still
+    // holds the scoped instances resolved at boot.
+    $sandbox = clone $this->app;
+    $sandbox->instance('app', $sandbox);
+    $sandbox->instance(Container::class, $sandbox);
+    Container::setInstance($sandbox);
+
+    try {
+        $trace = $sandbox->make(LangfuseClientInterface::class)->trace(new TraceBody(name: 'first-request'));
+
+        $sandbox->terminate();
+    } finally {
+        Container::setInstance($this->app);
+    }
+
+    $exported = Http::recorded()
+        ->flatMap(fn(array $pair) => OtlpWire::spansOf(json_decode($pair[0]->body(), true)))
+        ->pluck('name')
+        ->all();
+
+    expect($trace->hasEnded())->toBeTrue()
+        ->and($exported)->toBe(['first-request']);
+});

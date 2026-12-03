@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace VirgilDotCodes\Langfuse;
 
+use Illuminate\Container\Container as IlluminateContainer;
 use Illuminate\Contracts\Config\Repository;
+use Illuminate\Contracts\Container\Container;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Queue\Events\JobAttempted;
 use Illuminate\Queue\Events\JobQueueing;
@@ -49,8 +51,6 @@ use VirgilDotCodes\Langfuse\Tracing\OtlpJsonEncoder;
 
 class LangfuseServiceProvider extends ServiceProvider
 {
-    private bool $shuttingDown = false;
-
     public function register(): void
     {
         $this->mergeConfigFrom(__DIR__ . '/../config/langfuse.php', 'langfuse');
@@ -76,10 +76,10 @@ class LangfuseServiceProvider extends ServiceProvider
 
         // A span is exported only when it ends, so the terminate hook ends
         // whatever is still open before the final flush.
-        // Resolved from the application being terminated, which under Octane is
-        // the request's sandbox rather than the application that booted.
+        // The application being terminated is, under Octane, the request's
+        // sandbox rather than the application that booted.
         $this->app->terminating(function (Application $app) {
-            $this->shutdown($app);
+            $this->endUnitOfWork($app);
         });
 
         $this->registerQueueLifecycle();
@@ -94,16 +94,16 @@ class LangfuseServiceProvider extends ServiceProvider
      * Every attempt of a queued job - completed, failed or released - is a unit
      * of work, and a worker never terminates between them. A SyncJob runs inside
      * its caller (dispatchSync, a sync-driver connection of any name), whose
-     * trace must stay open; a job that never resolved the client has nothing to end.
+     * trace must stay open. What a failed attempt left open ends as an ERROR.
      */
     private function registerQueueLifecycle(): void
     {
         Event::listen(JobAttempted::class, function (JobAttempted $event) {
-            if ($event->job instanceof SyncJob || ! $this->app->resolved(LangfuseClientInterface::class)) {
+            if ($event->job instanceof SyncJob) {
                 return;
             }
 
-            $this->shutdown($this->app);
+            $this->endUnitOfWork(IlluminateContainer::getInstance(), failed: ! $event->successful());
         });
     }
 
@@ -134,23 +134,24 @@ class LangfuseServiceProvider extends ServiceProvider
     }
 
     /**
-     * Guarded against re-entry: a shutdown's own export can run a job inline.
+     * Shuts down the container's client when its unit of work used Langfuse.
+     * Otherwise nothing is constructed: spans other libraries traced through
+     * an already built span processor are flushed, and that is all.
      */
-    private function shutdown(Application $app): void
+    private function endUnitOfWork(Container $container, bool $failed = false): void
     {
-        if ($this->shuttingDown) {
+        /** @var LangfuseTracing $tracing */
+        $tracing = $container->make(LangfuseTracing::class);
+
+        if (! $tracing->isInUse($container)) {
+            $tracing->forceFlush();
+
             return;
         }
 
-        $this->shuttingDown = true;
-
-        try {
-            /** @var LangfuseClientInterface $langfuse */
-            $langfuse = $app->make(LangfuseClientInterface::class);
-            $langfuse->shutdown();
-        } finally {
-            $this->shuttingDown = false;
-        }
+        /** @var LangfuseClientInterface $langfuse */
+        $langfuse = $container->make(LangfuseClientInterface::class);
+        $langfuse->shutdown($failed);
     }
 
     private function registerConfig(): void

@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Illuminate\Container\Container;
 use NeuronAI\Agent\Agent;
 use NeuronAI\Agent\Observability\InferenceStop;
 use NeuronAI\Chat\Messages\AssistantMessage;
@@ -25,6 +26,7 @@ use Tests\Fixtures\NeuronAi\TestRag;
 use Tests\Fixtures\NeuronAi\Verdict;
 use Tests\Support\RecordedObservations;
 use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
+use VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface;
 use VirgilDotCodes\Langfuse\Dto\TextPrompt;
 use VirgilDotCodes\Langfuse\Dto\TraceBody;
 use VirgilDotCodes\Langfuse\Enums\ObservationLevel;
@@ -37,6 +39,23 @@ use VirgilDotCodes\Langfuse\Objects\NullLangfuseTrace;
 use VirgilDotCodes\Langfuse\Prompt\CurrentPromptRegistry;
 use VirgilDotCodes\Langfuse\Testing\LangfuseFake;
 use VirgilDotCodes\Langfuse\Testing\RecordedObservation;
+
+afterEach(function () {
+    Container::setInstance(null);
+});
+
+/**
+ * The listener resolves its client from the current container on every event,
+ * so the client is bound there rather than handed to it.
+ */
+function makeNeuronListener(LangfuseClientInterface $client, ?CurrentPromptRegistry $registry = null): NeuronAiListener
+{
+    $container = new Container();
+    $container->instance(LangfuseClientInterface::class, $client);
+    Container::setInstance($container);
+
+    return new NeuronAiListener($registry ?? new CurrentPromptRegistry());
+}
 
 function makeNeuronLangfuseClient(): LangfuseFake
 {
@@ -108,7 +127,7 @@ function neuronToolCallMessage(ToolCall ...$calls): ToolCallMessage
 it('creates a trace named after the agent when the workflow starts', function () {
     $fake = makeNeuronLangfuseClient();
 
-    makeObservedNeuronAgent(new NeuronAiListener($fake), new AssistantMessage('Hi'))
+    makeObservedNeuronAgent(makeNeuronListener($fake), new AssistantMessage('Hi'))
         ->chat(new UserMessage('Hello'));
 
     $body = neuronTraceBodies($fake)[0];
@@ -121,7 +140,7 @@ it('creates a trace named after the agent when the workflow starts', function ()
 it('creates and ends a generation for each inference', function () {
     $fake = makeNeuronLangfuseClient();
 
-    makeObservedNeuronAgent(new NeuronAiListener($fake), new AssistantMessage('PHP is a programming language'))
+    makeObservedNeuronAgent(makeNeuronListener($fake), new AssistantMessage('PHP is a programming language'))
         ->chat(new UserMessage('What is PHP?'));
 
     $body = neuronGenerationBodies($fake)[0];
@@ -136,7 +155,7 @@ it('creates and ends a generation for each inference', function () {
 it('records the model of the provider that answered', function () {
     $fake = makeNeuronLangfuseClient();
 
-    makeObservedNeuronAgent(new NeuronAiListener($fake), new AssistantMessage('Hi'))->chat(new UserMessage('Hello'));
+    makeObservedNeuronAgent(makeNeuronListener($fake), new AssistantMessage('Hi'))->chat(new UserMessage('Hello'));
 
     // Neuron's fake provider reports the model "fake".
     expect(neuronGenerationBodies($fake)[0]['model'])->toBe('fake');
@@ -150,7 +169,7 @@ it('captures token usage in generation', function () {
     $response = new AssistantMessage('Hi there');
     $response->setUsage(new Usage(inputTokens: 10, outputTokens: 20));
 
-    makeObservedNeuronAgent(new NeuronAiListener($fake), $response)->chat(new UserMessage('Hello'));
+    makeObservedNeuronAgent(makeNeuronListener($fake), $response)->chat(new UserMessage('Hello'));
 
     $body = neuronGenerationBodies($fake)[0];
 
@@ -164,7 +183,7 @@ it('creates and ends a span for each tool call', function () {
     $fake = makeNeuronLangfuseClient();
 
     makeObservedNeuronAgent(
-        new NeuronAiListener($fake),
+        makeNeuronListener($fake),
         neuronToolCallMessage(new ToolCall('search', 'call_1', ['query' => 'PHP'])),
         new AssistantMessage('Done'),
     )->addTool(SearchTool::make())->chat(new UserMessage('Search for PHP'));
@@ -186,7 +205,7 @@ it('creates and ends a span for RAG retrieval', function () {
         ->setAiProvider(new FakeAIProvider(new AssistantMessage('Laravel is a framework')))
         ->setEmbeddingsProvider(new FakeEmbeddingsProvider())
         ->setVectorStore(new FakeVectorStore([new Document('doc1'), new Document('doc2')]))
-        ->subscribe(ObservabilityEvent::class, new NeuronAiListener($fake))
+        ->subscribe(ObservabilityEvent::class, makeNeuronListener($fake))
         ->chat(new UserMessage('What is Laravel?'));
 
     $body = neuronSpanBodies($fake)[0];
@@ -204,7 +223,7 @@ it('creates and ends a span for RAG retrieval', function () {
 it('records the error on the trace and ends it', function () {
     $fake = makeNeuronLangfuseClient();
 
-    expect(fn() => makeFailingNeuronAgent(new NeuronAiListener($fake))->chat(new UserMessage('Hello')))
+    expect(fn() => makeFailingNeuronAgent(makeNeuronListener($fake))->chat(new UserMessage('Hello')))
         ->toThrow(RuntimeException::class, 'Provider overloaded');
 
     $body = neuronTraceBodies($fake)[0];
@@ -219,7 +238,7 @@ it('records the error on the trace and ends it', function () {
 it('marks an unhandled workflow error as an error', function () {
     $fake = makeNeuronLangfuseClient();
 
-    expect(fn() => makeFailingNeuronAgent(new NeuronAiListener($fake))->chat(new UserMessage('Hello')))
+    expect(fn() => makeFailingNeuronAgent(makeNeuronListener($fake))->chat(new UserMessage('Hello')))
         ->toThrow(RuntimeException::class);
 
     $generations = RecordedObservations::ofType($fake, ObservationType::Generation);
@@ -233,7 +252,7 @@ it('marks an unhandled workflow error as an error', function () {
 it('records an ERROR observation when structured output fails validation after its inference ended', function () {
     $fake = makeNeuronLangfuseClient();
 
-    expect(fn() => makeObservedNeuronAgent(new NeuronAiListener($fake), new AssistantMessage('not JSON'))
+    expect(fn() => makeObservedNeuronAgent(makeNeuronListener($fake), new AssistantMessage('not JSON'))
         ->structured(new UserMessage('Judge this'), Verdict::class, maxRetries: 0))
         ->toThrow(AgentException::class, 'The response does not contains a valid JSON Object.');
 
@@ -246,7 +265,7 @@ it('records an ERROR observation when structured output fails validation after i
 it('records an interrupted inference as the only ERROR observation', function () {
     $fake = makeNeuronLangfuseClient();
 
-    expect(fn() => makeFailingNeuronAgent(new NeuronAiListener($fake))->chat(new UserMessage('Hello')))
+    expect(fn() => makeFailingNeuronAgent(makeNeuronListener($fake))->chat(new UserMessage('Hello')))
         ->toThrow(RuntimeException::class);
 
     $errors = neuronErrorObservations($fake);
@@ -259,7 +278,7 @@ it('records a failed tool call as the only ERROR observation', function () {
     $fake = makeNeuronLangfuseClient();
 
     expect(fn() => makeObservedNeuronAgent(
-        new NeuronAiListener($fake),
+        makeNeuronListener($fake),
         neuronToolCallMessage(new ToolCall('failing', 'call_1')),
         new AssistantMessage('Done'),
     )->addTool(FailingTool::make())->chat(new UserMessage('Fail')))->toThrow(RuntimeException::class);
@@ -275,8 +294,8 @@ it('reuses the current trace across workflow runs', function () {
     $trace = $fake->trace(new TraceBody(name: 'request'));
     $fake->setCurrentTrace($trace);
 
-    makeObservedNeuronAgent(new NeuronAiListener($fake), new AssistantMessage('One'))->chat(new UserMessage('Hello'));
-    makeObservedNeuronAgent(new NeuronAiListener($fake), new AssistantMessage('Two'))->chat(new UserMessage('Hello'));
+    makeObservedNeuronAgent(makeNeuronListener($fake), new AssistantMessage('One'))->chat(new UserMessage('Hello'));
+    makeObservedNeuronAgent(makeNeuronListener($fake), new AssistantMessage('Two'))->chat(new UserMessage('Hello'));
 
     expect($fake->traces())->toHaveCount(1)
         ->and($fake->generations())->toHaveCount(2);
@@ -287,7 +306,7 @@ it('leaves an adopted trace open for its owner', function () {
     $trace = $fake->trace(new TraceBody(name: 'workflow'));
     $fake->setCurrentTrace($trace);
 
-    makeObservedNeuronAgent(new NeuronAiListener($fake), new AssistantMessage('Hi'))->chat(new UserMessage('Hello'));
+    makeObservedNeuronAgent(makeNeuronListener($fake), new AssistantMessage('Hi'))->chat(new UserMessage('Hello'));
 
     expect($trace->hasEnded())->toBeFalse()
         ->and($fake->currentTrace())->toBe($trace);
@@ -296,7 +315,7 @@ it('leaves an adopted trace open for its owner', function () {
 it('sets the trace output and ends the owned trace when the workflow ends', function () {
     $fake = makeNeuronLangfuseClient();
 
-    makeObservedNeuronAgent(new NeuronAiListener($fake), new AssistantMessage('Hi'))->chat(new UserMessage('Hello'));
+    makeObservedNeuronAgent(makeNeuronListener($fake), new AssistantMessage('Hi'))->chat(new UserMessage('Hello'));
 
     $body = neuronTraceBodies($fake)[0];
 
@@ -307,7 +326,7 @@ it('sets the trace output and ends the owned trace when the workflow ends', func
 
 it('starts a fresh trace for each owned workflow run', function () {
     $fake = makeNeuronLangfuseClient();
-    $listener = new NeuronAiListener($fake);
+    $listener = makeNeuronListener($fake);
 
     makeObservedNeuronAgent($listener, new AssistantMessage('One'))->chat(new UserMessage('Hello'));
     makeObservedNeuronAgent($listener, new AssistantMessage('Two'))->chat(new UserMessage('Hello'));
@@ -323,7 +342,7 @@ it('traces a full workflow with inference and tools', function () {
     $response->setUsage(new Usage(inputTokens: 50, outputTokens: 100));
 
     makeObservedNeuronAgent(
-        new NeuronAiListener($fake),
+        makeNeuronListener($fake),
         neuronToolCallMessage(new ToolCall('search', 'call_1', ['query' => 'PHP'])),
         $response,
     )->addTool(SearchTool::make())->chat(new UserMessage('Search for PHP info'));
@@ -338,7 +357,7 @@ it('traces a full workflow with inference and tools', function () {
 it('nests the inference generation under the root observation', function () {
     $fake = makeNeuronLangfuseClient();
 
-    makeObservedNeuronAgent(new NeuronAiListener($fake), new AssistantMessage('Hi'))->chat(new UserMessage('Hello'));
+    makeObservedNeuronAgent(makeNeuronListener($fake), new AssistantMessage('Hi'))->chat(new UserMessage('Hello'));
 
     expect(RecordedObservations::ofType($fake, ObservationType::Generation)[0]->parentSpanId())
         ->toBe($fake->traces()[0]->getRootObservationId());
@@ -350,7 +369,7 @@ it('links the registered managed prompt to the first inference generation only',
     $registry->set(new TextPrompt(name: 'movie-critic', version: 7, prompt: 'text'));
 
     makeObservedNeuronAgent(
-        new NeuronAiListener($fake, $registry),
+        makeNeuronListener($fake, $registry),
         neuronToolCallMessage(new ToolCall('search', 'call_1', ['query' => 'PHP'])),
         new AssistantMessage('Done'),
     )->addTool(SearchTool::make())->chat(new UserMessage('Search for PHP'));
@@ -368,7 +387,7 @@ it('records two parallel calls to the same tool with the same call id as two com
     $fake = makeNeuronLangfuseClient();
 
     makeObservedNeuronAgent(
-        new NeuronAiListener($fake),
+        makeNeuronListener($fake),
         neuronToolCallMessage(
             new ToolCall('search', 'call_1', ['query' => 'PHP']),
             new ToolCall('search', 'call_1', ['query' => 'Laravel']),
@@ -392,7 +411,7 @@ it('marks the tool span of a tool that throws as an error', function () {
     $fake = makeNeuronLangfuseClient();
 
     expect(fn() => makeObservedNeuronAgent(
-        new NeuronAiListener($fake),
+        makeNeuronListener($fake),
         neuronToolCallMessage(new ToolCall('failing', 'call_1')),
         new AssistantMessage('Done'),
     )->addTool(FailingTool::make())->chat(new UserMessage('Fail')))->toThrow(RuntimeException::class, 'tool failed');
@@ -410,7 +429,7 @@ it('keeps the result of a parallel sibling when another call in the batch throws
     // The forked batch sets the first call's result, then rethrows the second
     // call's failure before either ToolCalled is dispatched.
     expect(fn() => makeObservedNeuronAgent(
-        new NeuronAiListener($fake),
+        makeNeuronListener($fake),
         neuronToolCallMessage(
             new ToolCall('search', 'call_1', ['query' => 'PHP']),
             new ToolCall('failing', 'call_2'),
@@ -434,7 +453,7 @@ it('keeps the result of a parallel sibling when another call in the batch throws
 
 it('keeps the tool span of an agent whose tool runs a nested agent', function () {
     $fake = makeNeuronLangfuseClient();
-    $listener = new NeuronAiListener($fake);
+    $listener = makeNeuronListener($fake);
     $inner = TestAgent::make()
         ->setThreadId('neuron-inner')
         ->setAiProvider(new FakeAIProvider(new AssistantMessage('Inner answer')))

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace VirgilDotCodes\Langfuse\Objects;
 
+use Illuminate\Support\Facades\Log;
+use Throwable;
 use VirgilDotCodes\Langfuse\Contracts\EndsOnShutdownInterface;
 
 /**
@@ -34,12 +36,20 @@ class OpenObservationRegistry
 
     /**
      * Ends children before their traces, so a root observation still covers the
-     * work nested inside it.
+     * work nested inside it. One that fails to end is logged and the rest are
+     * still ended.
      */
-    public function endAll(): void
+    public function endAll(bool $failed = false): void
     {
         foreach (array_reverse($this->open, true) as $observation) {
-            $observation->endOnShutdown();
+            try {
+                $observation->endOnShutdown($failed);
+            } catch (Throwable $throwable) {
+                Log::warning('Langfuse observation could not be ended by shutdown', [
+                    'observation' => $observation::class,
+                    'message' => $throwable->getMessage(),
+                ]);
+            }
         }
 
         $this->open = [];

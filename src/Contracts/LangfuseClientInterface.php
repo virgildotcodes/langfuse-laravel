@@ -90,11 +90,13 @@ interface LangfuseClientInterface
     public function flush(): void;
 
     /**
-     * Ends every observation that is still open and flushes. This is what the
-     * application terminate hook calls; call it yourself in long-running
-     * processes such as queue workers and CLI commands.
+     * Ends every observation that is still open - as an ERROR when $failed -
+     * flushes, and resets the current trace and pending prompt for the next
+     * unit of work. The terminate hook and the end of every queue job attempt
+     * call it; call it yourself at the end of each unit of work of a
+     * long-running CLI command.
      */
-    public function shutdown(): void;
+    public function shutdown(bool $failed = false): void;
 
     public function isEnabled(): bool;
 

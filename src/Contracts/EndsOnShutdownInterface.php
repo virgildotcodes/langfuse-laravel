@@ -10,7 +10,11 @@ namespace VirgilDotCodes\Langfuse\Contracts;
  */
 interface EndsOnShutdownInterface
 {
-    public function endOnShutdown(): void;
+    /**
+     * Ends the observation as a WARNING, or as an ERROR when the unit of work
+     * it belongs to failed.
+     */
+    public function endOnShutdown(bool $failed = false): void;
 
     public function hasEnded(): bool;
 }

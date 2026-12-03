@@ -28,11 +28,13 @@ use OpenTelemetry\SDK\Trace\TracerProvider;
 use UnexpectedValueException;
 use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
 use VirgilDotCodes\Langfuse\Version;
+use WeakMap;
 
 /**
  * Owns the OpenTelemetry pieces that carry spans to Langfuse for the lifetime of
  * the worker: resolved once when the application boots, so Octane's per-request
- * clones share it, and holding no request state.
+ * clones share it. The only request state it holds is which containers - the
+ * application, or each Octane clone - have used Langfuse in their unit of work.
  *
  * Nothing is built until first used. The span processor exports through the
  * exporter bound as `langfuse.span_exporter`. Spans are traced with a provider
@@ -66,6 +68,9 @@ final class LangfuseTracing
     /** @var (callable(mixed): mixed)|null */
     private $mask = null;
 
+    /** @var WeakMap<Container, true> */
+    private WeakMap $inUse;
+
     /**
      * @param ClockInterface|null $clock drives the batch processor's scheduled export, the system clock by default
      * @param (Closure(callable): void)|null $registerShutdown registers the owned provider's shutdown for the end of the process
@@ -86,6 +91,7 @@ final class LangfuseTracing
             ShutdownHandler::register($shutdown);
         };
         $this->exportProcessor = $exportProcessor ?? $this->batchProcessor(...);
+        $this->inUse = new WeakMap();
     }
 
     /**
@@ -163,7 +169,27 @@ final class LangfuseTracing
     }
 
     /**
-     * Exports the spans that have ended so far. The processor stays usable.
+     * Records that Langfuse was used in the container's current unit of work,
+     * so the end of that unit shuts its client down.
+     */
+    public function markInUse(Container $container): void
+    {
+        $this->inUse[$container] = true;
+    }
+
+    public function isInUse(Container $container): bool
+    {
+        return isset($this->inUse[$container]);
+    }
+
+    public function clearInUse(Container $container): void
+    {
+        unset($this->inUse[$container]);
+    }
+
+    /**
+     * Exports the spans that have ended so far. The processor stays usable,
+     * and one that was never built stays unbuilt.
      */
     public function forceFlush(): bool
     {

@@ -37,7 +37,7 @@ use VirgilDotCodes\Langfuse\Tracing\LangfuseTracing;
  * @method static \VirgilDotCodes\Langfuse\Dto\ExperimentItemListResponse|null listExperimentItems(\VirgilDotCodes\Langfuse\Dto\ExperimentItemQuery $query)
  * @method static \VirgilDotCodes\Langfuse\Dto\ExperimentResponse|null getExperiment(string $experimentId, string $fromStartTime, ?string $toStartTime = null)
  * @method static void flush()
- * @method static void shutdown()
+ * @method static void shutdown(bool $failed = false)
  * @method static bool isEnabled()
  * @method static \VirgilDotCodes\Langfuse\Contracts\PromptInterface prompt(string $name, ?int $version = null, ?string $label = null, string|array<int, array<string, mixed>>|null $fallback = null)
  * @method static \VirgilDotCodes\Langfuse\Contracts\PromptInterface|null createPrompt(\VirgilDotCodes\Langfuse\Dto\CreatePromptBody $body)
@@ -50,20 +50,28 @@ class LangfuseFacade extends Facade
     /**
      * Swaps the client for a fake that records instead of sending. The fake
      * traces through its own in-memory setup; the application's mask still
-     * applies to what it exports.
+     * applies to what it exports. As the real client does, the fake marks the
+     * application as using Langfuse - when it is installed and whenever it
+     * traces or scores - and its shutdown clears the mark, so the end of a
+     * request or job attempt shuts the fake down only when that unit of work
+     * used it.
      */
     public static function fake(): LangfuseFake
     {
         $tracing = self::tracing();
+        $app = app();
 
         $fake = new LangfuseFake(
             app(CurrentPromptRegistry::class),
             app(LangfuseConfig::class),
             app(TraceContextResolverInterface::class),
             mask: static fn(): ?callable => $tracing->currentMask(),
+            markInUse: static fn() => $tracing->markInUse($app),
+            clearInUse: static fn() => $tracing->clearInUse($app),
         );
 
         static::swap($fake);
+        $tracing->markInUse($app);
 
         return $fake;
     }

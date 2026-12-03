@@ -7,6 +7,7 @@ namespace VirgilDotCodes\Langfuse\LaravelAi;
 use Closure;
 use DateTimeImmutable;
 use DateTimeZone;
+use Illuminate\Container\Container;
 use Laravel\Ai\Events\AgentFailed;
 use Laravel\Ai\Events\AgentPrompted;
 use Laravel\Ai\Events\AgentStreamed;
@@ -60,7 +61,6 @@ class LaravelAiSubscriber
     private array $managedPrompts = [];
 
     public function __construct(
-        private readonly LangfuseClientInterface $langfuse,
         private readonly LangfuseConfig $config,
         private readonly CurrentPromptRegistry $prompts = new CurrentPromptRegistry(),
     ) {}
@@ -281,7 +281,7 @@ class LaravelAiSubscriber
 
         $trace->end();
 
-        $this->langfuse->setCurrentTrace(new NullLangfuseTrace());
+        $this->langfuse()->setCurrentTrace(new NullLangfuseTrace());
     }
 
     private function updateTrace(LangfuseTrace $trace, AgentPrompted $event, bool $owned): void
@@ -320,7 +320,7 @@ class LaravelAiSubscriber
             return $this->traces[$invocationId];
         }
 
-        $existing = $this->langfuse->currentTrace();
+        $existing = $this->langfuse()->currentTrace();
 
         if (! $existing instanceof NullLangfuseTrace) {
             $this->traces[$invocationId] = $existing;
@@ -328,8 +328,8 @@ class LaravelAiSubscriber
             return $existing;
         }
 
-        $trace = $this->langfuse->trace($body());
-        $this->langfuse->setCurrentTrace($trace);
+        $trace = $this->langfuse()->trace($body());
+        $this->langfuse()->setCurrentTrace($trace);
         $this->traces[$invocationId] = $trace;
         $this->ownedInvocations[$invocationId] = true;
 
@@ -412,5 +412,18 @@ class LaravelAiSubscriber
         }
 
         return $dt->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d\TH:i:s.u\Z');
+    }
+
+    /**
+     * The client of the current request or job, resolved for each operation:
+     * this listener lives as long as its scope, but is built when the
+     * application boots, before any unit of work has used Langfuse.
+     */
+    private function langfuse(): LangfuseClientInterface
+    {
+        /** @var LangfuseClientInterface $langfuse */
+        $langfuse = Container::getInstance()->make(LangfuseClientInterface::class);
+
+        return $langfuse;
     }
 }

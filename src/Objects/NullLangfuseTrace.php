@@ -62,5 +62,5 @@ class NullLangfuseTrace extends LangfuseTrace
         ?ObservationLevel $level = null,
     ): void {}
 
-    public function endOnShutdown(): void {}
+    public function endOnShutdown(bool $failed = false): void {}
 }

@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace VirgilDotCodes\Langfuse;
 
+use Closure;
+use Illuminate\Container\Container;
 use Illuminate\Support\Facades\Log;
+use Throwable;
 use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
 use VirgilDotCodes\Langfuse\Contracts\DatasetApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\DatasetItemApiClientInterface;
@@ -57,6 +60,8 @@ class LangfuseClient implements LangfuseClientInterface
 {
     private LangfuseTrace $currentTrace;
 
+    private bool $shuttingDown = false;
+
     public function __construct(
         private readonly ScoreBatcherInterface $batcher,
         private readonly LangfuseTracing $tracing,
@@ -78,6 +83,8 @@ class LangfuseClient implements LangfuseClientInterface
 
     public function trace(TraceBody $body): LangfuseTrace
     {
+        $this->tracing->markInUse(Container::getInstance());
+
         return new LangfuseTrace(
             body: $this->applyTraceContext(
                 $body->withEnvironment($this->config->environment)->withRelease($this->config->release),
@@ -140,6 +147,8 @@ class LangfuseClient implements LangfuseClientInterface
 
     public function score(ScoreBody $body): void
     {
+        $this->tracing->markInUse(Container::getInstance());
+
         $this->batcher->enqueueScore($body->withEnvironment($this->config->environment));
     }
 
@@ -236,18 +245,43 @@ class LangfuseClient implements LangfuseClientInterface
         $this->batcher->flush();
     }
 
-    public function shutdown(): void
+    /**
+     * Ends every open observation - as an ERROR when the unit of work failed -
+     * and flushes spans and scores. One step failing does not stop the next,
+     * and a shutdown started from inside one (an export job run inline, say)
+     * returns at once.
+     */
+    public function shutdown(bool $failed = false): void
     {
-        $this->registry->endAll();
-        $this->tracing->forceFlush();
-        $this->batcher->flush();
+        if ($this->shuttingDown) {
+            return;
+        }
 
-        // The unit of work is over: drop the references so a long-running process
-        // that shuts down repeatedly does not accumulate them, and so the next
-        // unit of work starts without the ended trace or an unconsumed prompt.
-        $this->registry->reset();
-        $this->currentTrace = new NullLangfuseTrace();
-        $this->promptRegistry->clear();
+        $this->shuttingDown = true;
+
+        try {
+            $this->registry->endAll($failed);
+            $this->attempt('spans', fn(): bool => $this->tracing->forceFlush());
+            $this->attempt('scores', fn() => $this->batcher->flush());
+        } finally {
+            // The unit of work is over: drop the references so a long-running process
+            // that shuts down repeatedly does not accumulate them, and so the next
+            // unit of work starts without the ended trace or an unconsumed prompt.
+            $this->registry->reset();
+            $this->currentTrace = new NullLangfuseTrace();
+            $this->promptRegistry->clear();
+            $this->tracing->clearInUse(Container::getInstance());
+            $this->shuttingDown = false;
+        }
+    }
+
+    private function attempt(string $what, Closure $flush): void
+    {
+        try {
+            $flush();
+        } catch (Throwable $throwable) {
+            Log::warning("Langfuse shutdown could not flush the {$what}", ['message' => $throwable->getMessage()]);
+        }
     }
 
     public function isEnabled(): bool

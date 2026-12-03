@@ -51,13 +51,24 @@ function makeLangfuseClient(): LangfuseFake
     );
 }
 
+afterEach(function () {
+    Container::setInstance(null);
+});
+
+/**
+ * The subscriber resolves its client from the current container on every
+ * event, so the client is bound there rather than handed to it.
+ */
 function makeSubscriber(
     LangfuseClientInterface $client,
     ?LangfuseConfig $config = null,
     ?CurrentPromptRegistry $registry = null,
 ): LaravelAiSubscriber {
+    $container = new Container();
+    $container->instance(LangfuseClientInterface::class, $client);
+    Container::setInstance($container);
+
     return new LaravelAiSubscriber(
-        $client,
         $config ?? new LangfuseConfig(publicKey: 'pk', secretKey: 'sk'),
         $registry ?? new CurrentPromptRegistry(),
     );

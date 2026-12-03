@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace VirgilDotCodes\Langfuse\Objects;
 
+use Illuminate\Container\Container;
 use Illuminate\Support\Facades\Log;
 use VirgilDotCodes\Langfuse\Contracts\EndsOnShutdownInterface;
 use VirgilDotCodes\Langfuse\Contracts\ScoreBatcherInterface;
@@ -135,6 +136,9 @@ class LangfuseTrace implements EndsOnShutdownInterface
     {
         $body = $event->withEnvironment($this->body->environment);
 
+        // Recorded through a handle kept past a manual shutdown, it is still work the unit's end flushes.
+        $this->tracing->markInUse(Container::getInstance());
+
         ObservationSpan::event(
             $this->tracing->tracer(),
             $this->root,
@@ -145,6 +149,8 @@ class LangfuseTrace implements EndsOnShutdownInterface
 
     public function score(ScoreBody $score): void
     {
+        // Scoring after a manual shutdown is still work the unit's end flushes.
+        $this->tracing->markInUse(Container::getInstance());
         $this->batcher->enqueueScore(
             $score->withTraceId($this->getId())->withEnvironment($this->body->environment),
         );
@@ -177,8 +183,11 @@ class LangfuseTrace implements EndsOnShutdownInterface
         $this->root->end($endTime ?? IdGenerator::timestamp(), $level, $statusMessage);
     }
 
-    public function endOnShutdown(): void
+    public function endOnShutdown(bool $failed = false): void
     {
-        $this->end(statusMessage: 'ended by shutdown', level: ObservationLevel::WARNING);
+        $this->end(
+            statusMessage: $failed ? 'ended by shutdown after a failure' : 'ended by shutdown',
+            level: $failed ? ObservationLevel::ERROR : ObservationLevel::WARNING,
+        );
     }
 }
