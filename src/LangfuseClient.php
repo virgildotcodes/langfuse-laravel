@@ -348,10 +348,11 @@ class LangfuseClient implements LangfuseClientInterface
         ?string $label = null,
         string|array|null $fallback = null,
     ): PromptInterface {
-        $prompt = $this->promptManager->get($name, $version, $label, $fallback);
-
-        // set() ignores fallbacks, so a fallback leaves no earlier prompt pending.
+        // Cleared before fetching, so a lookup that throws leaves no earlier prompt
+        // pending; set() ignores fallbacks, so a fallback leaves none either.
         $this->promptRegistry->clear();
+
+        $prompt = $this->promptManager->get($name, $version, $label, $fallback);
         $this->promptRegistry->set($prompt);
 
         return $prompt;

@@ -21,6 +21,7 @@ use VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface;
 use VirgilDotCodes\Langfuse\Dto\PromptFactory;
 use VirgilDotCodes\Langfuse\Dto\TextPrompt;
 use VirgilDotCodes\Langfuse\Dto\TraceBody;
+use VirgilDotCodes\Langfuse\Exceptions\PromptNotFoundException;
 use VirgilDotCodes\Langfuse\LangfuseFacade;
 use VirgilDotCodes\Langfuse\Objects\LangfuseGeneration;
 use VirgilDotCodes\Langfuse\Objects\NullLangfuseTrace;
@@ -234,6 +235,47 @@ it('a seeded fallback prompt clears the pending prompt link on the fake', functi
 
     expect($generations)->toHaveCount(1)
         ->and($generations[0]->getBody()->promptName)->toBeNull();
+});
+
+it('a prompt that cannot be found clears the pending prompt link', function () {
+    LangfuseFacade::prompt('first-prompt');
+    Prism::text()->using('scoped', 'linked-model')->withPrompt('Hello')->asText();
+
+    LangfuseFacade::prompt('first-prompt');
+    expect(fn() => LangfuseFacade::prompt('missing-prompt'))->toThrow(PromptNotFoundException::class);
+    Prism::text()->using('scoped', 'unlinked-model')->withPrompt('Hello')->asText();
+
+    LangfuseFacade::flush();
+    $export = prismScopeExportsSince(0);
+
+    expect($export)->toHaveKeys(['linked-model', 'unlinked-model'])
+        ->and($export['linked-model']['langfuse.observation.prompt.name'])->toBe('first-prompt')
+        ->and($export['linked-model']['langfuse.observation.prompt.version'])->toBe(1)
+        ->and($export['unlinked-model'])->not->toHaveKey('langfuse.observation.prompt.name')
+        ->and($export['unlinked-model'])->not->toHaveKey('langfuse.observation.prompt.version');
+});
+
+it('a prompt that cannot be found clears the pending prompt link on the fake', function () {
+    $fake = LangfuseFacade::fake();
+    $fake->withPrompt(new TextPrompt(name: 'first-prompt', version: 1, prompt: 'First'));
+
+    LangfuseFacade::prompt('first-prompt');
+    Prism::text()->using('scoped', 'linked-model')->withPrompt('Hello')->asText();
+
+    LangfuseFacade::prompt('first-prompt');
+    expect(fn() => LangfuseFacade::prompt('missing-prompt'))->toThrow(PromptNotFoundException::class);
+    Prism::text()->using('scoped', 'unlinked-model')->withPrompt('Hello')->asText();
+
+    $byName = [];
+    foreach ($fake->observations() as $observation) {
+        $byName[$observation->name()] = $observation;
+    }
+
+    expect($byName)->toHaveKeys(['linked-model', 'unlinked-model'])
+        ->and($byName['linked-model']->attribute('langfuse.observation.prompt.name'))->toBe('first-prompt')
+        ->and($byName['linked-model']->attribute('langfuse.observation.prompt.version'))->toBe(1)
+        ->and($byName['unlinked-model']->attributes())->not->toHaveKey('langfuse.observation.prompt.name')
+        ->and($byName['unlinked-model']->attributes())->not->toHaveKey('langfuse.observation.prompt.version');
 });
 
 it('shutdown resets the current trace and pending prompt', function () {

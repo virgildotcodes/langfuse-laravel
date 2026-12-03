@@ -305,9 +305,11 @@ class LangfuseFake implements LangfuseClientInterface
         ?string $label = null,
         string|array|null $fallback = null,
     ): PromptInterface {
+        // Mirrors LangfuseClient: cleared before the lookup, so a missing prompt leaves no
+        // earlier prompt pending; set() ignores fallbacks, so a seeded fallback leaves none either.
+        $this->promptRegistry->clear();
+
         if (isset($this->promptResponses[$name])) {
-            // Mirrors LangfuseClient: set() ignores fallbacks, so a seeded fallback leaves no earlier prompt pending.
-            $this->promptRegistry->clear();
             $this->promptRegistry->set($this->promptResponses[$name]);
 
             return $this->promptResponses[$name];
@@ -316,8 +318,6 @@ class LangfuseFake implements LangfuseClientInterface
         if ($fallback === null) {
             throw PromptNotFoundException::forName($name);
         }
-
-        $this->promptRegistry->clear();
 
         return is_string($fallback)
             ? PromptFactory::fallbackText($name, $fallback)
