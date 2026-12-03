@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Tests\Support\LangfuseTestState;
 use VirgilDotCodes\Langfuse\Http\Middleware\LangfuseMiddleware;
 use VirgilDotCodes\Langfuse\LangfuseFacade as Langfuse;
 use VirgilDotCodes\Langfuse\Objects\NullLangfuseTrace;
@@ -49,7 +50,7 @@ it('skips trace creation when disabled', function () {
     config(['langfuse.enabled' => false]);
 
     $this->app->forgetScopedInstances();
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Config\LangfuseConfig::class);
+    LangfuseTestState::freshConfig($this->app);
 
     $middleware = app(LangfuseMiddleware::class);
     $request = Request::create('/test', 'GET');
@@ -79,12 +80,12 @@ it('includes metadata in trace', function () {
 
     $middleware->handle($request, fn() => new Response('OK'));
 
-    $body = $fake->traces()[0]->getBody()->toArray();
+    $metadata = $fake->observations()[0]->metadata();
 
-    expect($body['metadata'])->toHaveKey('method')
-        ->and($body['metadata']['method'])->toBe('POST')
-        ->and($body['metadata'])->toHaveKey('source')
-        ->and($body['metadata']['source'])->toBe('langfuse-middleware');
+    expect($metadata)->toHaveKey('method')
+        ->and($metadata['method'])->toBe('POST')
+        ->and($metadata)->toHaveKey('source')
+        ->and($metadata['source'])->toBe('langfuse-middleware');
 });
 
 it('ends the root observation once the response is ready', function () {
@@ -97,6 +98,7 @@ it('ends the root observation once the response is ready', function () {
 
     $fake->assertTraceEnded('POST api/chat');
 
-    expect($fake->traces()[0]->getBody()->output)->toBe(['status' => 201])
-        ->and($fake->observations())->toHaveCount(1);
+    expect($fake->observations())->toHaveCount(1)
+        ->and($fake->observations()[0]->isRoot())->toBeTrue()
+        ->and($fake->observations()[0]->output())->toBe('{"status":201}');
 });

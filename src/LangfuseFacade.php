@@ -16,6 +16,7 @@ use VirgilDotCodes\Langfuse\Tracing\LangfuseTracing;
 
 /**
  * @method static \VirgilDotCodes\Langfuse\Objects\LangfuseTrace trace(\VirgilDotCodes\Langfuse\Dto\TraceBody $body)
+ * @method static string createTraceId(?string $seed = null)
  * @method static \VirgilDotCodes\Langfuse\Objects\LangfuseTrace currentTrace()
  * @method static void setCurrentTrace(\VirgilDotCodes\Langfuse\Objects\LangfuseTrace $trace)
  * @method static void score(\VirgilDotCodes\Langfuse\Dto\ScoreBody $body)
@@ -46,12 +47,20 @@ use VirgilDotCodes\Langfuse\Tracing\LangfuseTracing;
  */
 class LangfuseFacade extends Facade
 {
+    /**
+     * Swaps the client for a fake that records instead of sending. The fake
+     * traces through its own in-memory setup; the application's mask still
+     * applies to what it exports.
+     */
     public static function fake(): LangfuseFake
     {
+        $tracing = self::tracing();
+
         $fake = new LangfuseFake(
             app(CurrentPromptRegistry::class),
             app(LangfuseConfig::class),
             app(TraceContextResolverInterface::class),
+            mask: static fn(): ?callable => $tracing->currentMask(),
         );
 
         static::swap($fake);

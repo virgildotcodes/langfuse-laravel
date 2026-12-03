@@ -6,53 +6,71 @@ namespace VirgilDotCodes\Langfuse\Objects;
 
 use Illuminate\Support\Facades\Log;
 use VirgilDotCodes\Langfuse\Contracts\EndsOnShutdownInterface;
-use VirgilDotCodes\Langfuse\Contracts\EventBatcherInterface;
 use VirgilDotCodes\Langfuse\Dto\EventBody;
 use VirgilDotCodes\Langfuse\Dto\GenerationBody;
 use VirgilDotCodes\Langfuse\Dto\IdGenerator;
 use VirgilDotCodes\Langfuse\Dto\SpanBody;
 use VirgilDotCodes\Langfuse\Enums\ObservationLevel;
-use VirgilDotCodes\Langfuse\Tracing\CompletedObservation;
-use VirgilDotCodes\Langfuse\Tracing\TraceContext;
+use VirgilDotCodes\Langfuse\Tracing\Attributes\ObservationAttributes;
+use VirgilDotCodes\Langfuse\Tracing\LangfuseTracing;
+use VirgilDotCodes\Langfuse\Tracing\ObservationSpan;
 
 /**
- * A span is built in memory and exported once, by `end()`. It does not appear in
- * Langfuse before that.
+ * A span observation: an OpenTelemetry span started under its parent when the
+ * handle is created, carrying the trace's fields as they are at that moment,
+ * and exported once `end()` runs.
  */
 class LangfuseSpan implements EndsOnShutdownInterface
 {
     protected SpanBody $body;
 
-    protected EventBatcherInterface $batcher;
+    protected LangfuseTracing $tracing;
 
-    protected TraceContext $context;
+    protected LangfuseTrace $trace;
 
     protected ?OpenObservationRegistry $registry;
+
+    protected ObservationSpan $span;
+
+    protected ObservationAttributes $attributes;
 
     protected bool $ended = false;
 
     public function __construct(
         SpanBody $body,
-        EventBatcherInterface $batcher,
-        TraceContext $context,
+        LangfuseTracing $tracing,
+        LangfuseTrace $trace,
+        ObservationSpan $parent,
         ?OpenObservationRegistry $registry = null,
     ) {
         $this->body = $body->startedAt(IdGenerator::timestamp());
-        $this->batcher = $batcher;
-        $this->context = $context;
+        $this->tracing = $tracing;
+        $this->trace = $trace;
         $this->registry = $registry;
+        $this->attributes = new ObservationAttributes();
+
+        $this->span = ObservationSpan::child(
+            $tracing->tracer(),
+            $parent,
+            $this->body->name ?? $this->body->type->value ?? 'span',
+            $this->attributes->forObservation($this->body, $trace->getBody(), $trace->getRootObservationId()),
+            (string) $this->body->startTime,
+        );
 
         $this->registry?->register($this);
     }
 
+    /**
+     * The 16 hex span id OpenTelemetry gave this observation.
+     */
     public function getId(): string
     {
-        return $this->body->id;
+        return $this->span->spanId();
     }
 
-    public function getTraceId(): ?string
+    public function getTraceId(): string
     {
-        return $this->body->traceId;
+        return $this->span->traceId();
     }
 
     public function getBody(): SpanBody
@@ -65,14 +83,30 @@ class LangfuseSpan implements EndsOnShutdownInterface
         return $this->ended;
     }
 
+    /**
+     * Folds the fields the body gives into the observation: onto the open
+     * span, and into what end() and the children started from now on use.
+     */
+    public function update(SpanBody $body): void
+    {
+        if ($this->ended) {
+            Log::warning('Langfuse span updated after it ended', ['observationId' => $this->getId()]);
+
+            return;
+        }
+
+        $this->body = $this->body->mergedWith($body);
+        $this->span->rename($body->name);
+        $this->span->setAttributes($this->attributes->forUpdate($body));
+    }
+
     public function span(SpanBody $span): self
     {
         return new self(
-            body: $span
-                ->withContext($this->context->traceId(), $this->body->id)
-                ->withEnvironment($this->body->environment),
-            batcher: $this->batcher,
-            context: $this->context,
+            body: $span->withEnvironment($this->body->environment),
+            tracing: $this->tracing,
+            trace: $this->trace,
+            parent: $this->span,
             registry: $this->registry,
         );
     }
@@ -80,22 +114,24 @@ class LangfuseSpan implements EndsOnShutdownInterface
     public function generation(GenerationBody $generation): LangfuseGeneration
     {
         return new LangfuseGeneration(
-            body: $generation
-                ->withContext($this->context->traceId(), $this->body->id)
-                ->withEnvironment($this->body->environment),
-            batcher: $this->batcher,
-            context: $this->context,
+            body: $generation->withEnvironment($this->body->environment),
+            tracing: $this->tracing,
+            trace: $this->trace,
+            parent: $this->span,
             registry: $this->registry,
         );
     }
 
     public function event(EventBody $event): void
     {
-        $body = $event
-            ->withContext($this->context->traceId(), $this->body->id)
-            ->withEnvironment($this->body->environment);
+        $body = $event->withEnvironment($this->body->environment);
 
-        $this->batcher->enqueue(CompletedObservation::event($body, $this->context));
+        ObservationSpan::event(
+            $this->tracing->tracer(),
+            $this->span,
+            $body,
+            (new ObservationAttributes())->forObservation($body, $this->trace->getBody(), $this->trace->getRootObservationId()),
+        );
     }
 
     public function end(
@@ -120,7 +156,8 @@ class LangfuseSpan implements EndsOnShutdownInterface
             level: $level,
         );
 
-        $this->batcher->enqueue(CompletedObservation::span($this->body, $this->context));
+        $this->span->setAttributes($this->attributes->forEnd($output, $level, $statusMessage));
+        $this->span->end((string) $this->body->endTime, $this->body->level, $this->body->statusMessage);
     }
 
     public function endOnShutdown(): void

@@ -58,12 +58,15 @@ readonly class IdGenerator
     }
 
     /**
-     * A 32 hex id is kept, a UUID loses its dashes, anything else is hashed.
+     * The trace id a caller asked for: null or empty means none was asked for.
+     * A 32 hex id is kept lowercased and a UUID loses its dashes; an all-zero
+     * id, which OpenTelemetry treats as invalid, and anything else are hashed
+     * as a seed.
      */
-    public static function normalizeTraceId(?string $id): string
+    public static function normalizeTraceId(?string $id): ?string
     {
         if ($id === null || $id === '') {
-            return self::traceId();
+            return null;
         }
 
         return self::asTraceId($id) ?? self::traceIdFromSeed($id);
@@ -71,13 +74,13 @@ readonly class IdGenerator
 
     private static function asTraceId(string $id): ?string
     {
-        if (self::isHex($id, self::TRACE_ID_LENGTH)) {
-            return strtolower($id);
+        $candidate = self::isUuid($id) ? str_replace('-', '', $id) : $id;
+
+        if (! self::isHex($candidate, self::TRACE_ID_LENGTH) || trim($candidate, '0') === '') {
+            return null;
         }
 
-        $undashed = str_replace('-', '', $id);
-
-        return self::isHex($undashed, self::TRACE_ID_LENGTH) ? strtolower($undashed) : null;
+        return strtolower($candidate);
     }
 
     /**
@@ -95,6 +98,15 @@ readonly class IdGenerator
         }
 
         return self::spanIdFromSeed($id);
+    }
+
+    /**
+     * Five dash-separated groups of 8, 4, 4, 4 and 12 hex characters; any
+     * other dashed string is a seed, not a UUID.
+     */
+    private static function isUuid(string $id): bool
+    {
+        return preg_match('/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i', $id) === 1;
     }
 
     private static function isHex(string $value, int $length): bool

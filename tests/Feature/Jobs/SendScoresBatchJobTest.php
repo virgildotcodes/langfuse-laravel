@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
+use Tests\Support\LangfuseTestState;
 use VirgilDotCodes\Langfuse\Contracts\ScoreApiClientInterface;
 use VirgilDotCodes\Langfuse\Exceptions\LangfuseExportRetryException;
 use VirgilDotCodes\Langfuse\Jobs\SendScoresBatchJob;
@@ -25,8 +26,7 @@ beforeEach(function () {
         'queue.connections.inline' => ['driver' => 'sync'],
     ]);
 
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Config\LangfuseConfig::class);
-    $this->app->forgetInstance(ScoreApiClientInterface::class);
+    LangfuseTestState::freshConfig($this->app);
 });
 
 /**

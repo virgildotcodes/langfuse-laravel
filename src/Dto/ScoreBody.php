@@ -57,7 +57,7 @@ readonly class ScoreBody implements SerializableInterface
     ) {
         $this->id = (string) $id !== '' ? (string) $id : IdGenerator::uuid();
         $this->timestamp = $timestamp ?? IdGenerator::timestamp();
-        $this->traceId = $traceId === null ? null : IdGenerator::normalizeTraceId($traceId);
+        $this->traceId = IdGenerator::normalizeTraceId($traceId);
         $this->observationId = $observationId === null
             ? null
             : IdGenerator::normalizeObservationId($observationId);

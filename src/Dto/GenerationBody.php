@@ -9,26 +9,18 @@ use VirgilDotCodes\Langfuse\Contracts\SerializableInterface;
 use VirgilDotCodes\Langfuse\Enums\ObservationLevel;
 
 /**
- * A custom `id` is normalised into a 16 hex character OTLP span id and a custom
- * `traceId` into a 32 hex character trace id.
+ * A generation's fields. Its ids are the ones OpenTelemetry assigns when the
+ * span starts: read them from the handle.
  *
  * @SuppressWarnings("PHPMD.ExcessiveParameterList")
  */
 readonly class GenerationBody implements SerializableInterface
 {
-    public string $id;
-
-    public ?string $traceId;
-
-    public ?string $parentObservationId;
-
     /**
      * @param array<string, mixed>|null $metadata
      * @param array<string, mixed>|null $modelParameters
      */
     public function __construct(
-        ?string $id = null,
-        ?string $traceId = null,
         public ?string $name = null,
         public ?string $startTime = null,
         public ?string $endTime = null,
@@ -38,7 +30,6 @@ readonly class GenerationBody implements SerializableInterface
         public ?array $metadata = null,
         public ?ObservationLevel $level = null,
         public ?string $statusMessage = null,
-        ?string $parentObservationId = null,
         public ?string $version = null,
         public ?string $model = null,
         public ?array $modelParameters = null,
@@ -46,23 +37,7 @@ readonly class GenerationBody implements SerializableInterface
         public ?string $promptName = null,
         public ?int $promptVersion = null,
         public ?string $environment = null,
-    ) {
-        $this->id = IdGenerator::normalizeObservationId($id);
-        $this->traceId = $traceId === null ? null : IdGenerator::normalizeTraceId($traceId);
-        $this->parentObservationId = $parentObservationId === null
-            ? null
-            : IdGenerator::normalizeObservationId($parentObservationId);
-    }
-
-    public function withTraceId(string $traceId): self
-    {
-        return $this->withContext($traceId, $this->parentObservationId);
-    }
-
-    public function withContext(string $traceId, ?string $parentObservationId): self
-    {
-        return $this->copy(traceId: $traceId, parentObservationId: $parentObservationId);
-    }
+    ) {}
 
     /**
      * Returns a copy stamped with the given environment when this body has none.
@@ -124,13 +99,42 @@ readonly class GenerationBody implements SerializableInterface
     }
 
     /**
+     * Returns this body with the fields an update gives folded in: a field the
+     * update leaves out keeps its value, and metadata keys are merged. Start
+     * and end times stay as the handle set them.
+     *
+     * @SuppressWarnings("PHPMD.ExcessiveMethodLength")
+     */
+    public function mergedWith(self $update): self
+    {
+        return new self(
+            name: $update->name ?? $this->name,
+            startTime: $this->startTime,
+            endTime: $this->endTime,
+            completionStartTime: $update->completionStartTime ?? $this->completionStartTime,
+            input: $update->input ?? $this->input,
+            output: $update->output ?? $this->output,
+            metadata: $this->metadata === null || $update->metadata === null
+                ? $update->metadata ?? $this->metadata
+                : array_merge($this->metadata, $update->metadata),
+            level: $update->level ?? $this->level,
+            statusMessage: $update->statusMessage ?? $this->statusMessage,
+            version: $update->version ?? $this->version,
+            model: $update->model ?? $this->model,
+            modelParameters: $update->modelParameters ?? $this->modelParameters,
+            usage: $update->usage ?? $this->usage,
+            promptName: $update->promptName ?? $this->promptName,
+            promptVersion: $update->promptVersion ?? $this->promptVersion,
+            environment: $update->environment ?? $this->environment,
+        );
+    }
+
+    /**
      * One-to-one field copy; every field has to be named.
      *
      * @SuppressWarnings("PHPMD.ExcessiveMethodLength")
      */
     private function copy(
-        ?string $traceId = null,
-        ?string $parentObservationId = null,
         ?string $environment = null,
         ?string $startTime = null,
         ?string $endTime = null,
@@ -142,8 +146,6 @@ readonly class GenerationBody implements SerializableInterface
         ?int $promptVersion = null,
     ): self {
         return new self(
-            id: $this->id,
-            traceId: $traceId ?? $this->traceId,
             name: $this->name,
             startTime: $startTime ?? $this->startTime,
             endTime: $endTime ?? $this->endTime,
@@ -153,7 +155,6 @@ readonly class GenerationBody implements SerializableInterface
             metadata: $this->metadata,
             level: $level ?? $this->level,
             statusMessage: $statusMessage ?? $this->statusMessage,
-            parentObservationId: $parentObservationId ?? $this->parentObservationId,
             version: $this->version,
             model: $this->model,
             modelParameters: $this->modelParameters,
@@ -170,8 +171,6 @@ readonly class GenerationBody implements SerializableInterface
     public function toArray(): array
     {
         return array_filter([
-            'id' => $this->id,
-            'traceId' => $this->traceId,
             'name' => $this->name,
             'startTime' => $this->startTime,
             'endTime' => $this->endTime,
@@ -181,7 +180,6 @@ readonly class GenerationBody implements SerializableInterface
             'metadata' => $this->metadata,
             'level' => $this->level?->value,
             'statusMessage' => $this->statusMessage,
-            'parentObservationId' => $this->parentObservationId,
             'version' => $this->version,
             'model' => $this->model,
             'modelParameters' => $this->modelParameters,

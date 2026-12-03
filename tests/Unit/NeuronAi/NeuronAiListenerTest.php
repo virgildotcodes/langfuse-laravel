@@ -23,6 +23,7 @@ use Tests\Fixtures\NeuronAi\SearchTool;
 use Tests\Fixtures\NeuronAi\TestAgent;
 use Tests\Fixtures\NeuronAi\TestRag;
 use Tests\Fixtures\NeuronAi\Verdict;
+use Tests\Support\RecordedObservations;
 use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
 use VirgilDotCodes\Langfuse\Dto\TextPrompt;
 use VirgilDotCodes\Langfuse\Dto\TraceBody;
@@ -35,7 +36,7 @@ use VirgilDotCodes\Langfuse\Objects\LangfuseTrace;
 use VirgilDotCodes\Langfuse\Objects\NullLangfuseTrace;
 use VirgilDotCodes\Langfuse\Prompt\CurrentPromptRegistry;
 use VirgilDotCodes\Langfuse\Testing\LangfuseFake;
-use VirgilDotCodes\Langfuse\Tracing\CompletedObservation;
+use VirgilDotCodes\Langfuse\Testing\RecordedObservation;
 
 function makeNeuronLangfuseClient(): LangfuseFake
 {
@@ -89,13 +90,13 @@ function makeFailingNeuronAgent(NeuronAiListener $listener): Agent
 }
 
 /**
- * @return list<CompletedObservation>
+ * @return list<RecordedObservation>
  */
 function neuronErrorObservations(LangfuseFake $fake): array
 {
     return array_values(array_filter(
-        $fake->recorder()->observations(),
-        fn(CompletedObservation $o): bool => $o->level() === ObservationLevel::ERROR,
+        $fake->observations(),
+        fn(RecordedObservation $o): bool => $o->level() === ObservationLevel::ERROR,
     ));
 }
 
@@ -221,12 +222,12 @@ it('marks an unhandled workflow error as an error', function () {
     expect(fn() => makeFailingNeuronAgent(new NeuronAiListener($fake))->chat(new UserMessage('Hello')))
         ->toThrow(RuntimeException::class);
 
-    $generations = $fake->recorder()->observationsOfType(ObservationType::Generation);
+    $generations = RecordedObservations::ofType($fake, ObservationType::Generation);
 
     expect($generations)->toHaveCount(1)
         ->and($generations[0]->level())->toBe(ObservationLevel::ERROR)
         ->and($generations[0]->statusMessage())->toBe('Provider overloaded')
-        ->and($generations[0]->body->input)->toBe('Hello');
+        ->and($generations[0]->input())->toBe('Hello');
 });
 
 it('records an ERROR observation when structured output fails validation after its inference ended', function () {
@@ -339,7 +340,7 @@ it('nests the inference generation under the root observation', function () {
 
     makeObservedNeuronAgent(new NeuronAiListener($fake), new AssistantMessage('Hi'))->chat(new UserMessage('Hello'));
 
-    expect($fake->generations()[0]->getBody()->parentObservationId)
+    expect(RecordedObservations::ofType($fake, ObservationType::Generation)[0]->parentSpanId())
         ->toBe($fake->traces()[0]->getRootObservationId());
 });
 
@@ -396,7 +397,7 @@ it('marks the tool span of a tool that throws as an error', function () {
         new AssistantMessage('Done'),
     )->addTool(FailingTool::make())->chat(new UserMessage('Fail')))->toThrow(RuntimeException::class, 'tool failed');
 
-    $tools = $fake->recorder()->observationsOfType(ObservationType::Tool);
+    $tools = RecordedObservations::ofType($fake, ObservationType::Tool);
 
     expect($tools)->toHaveCount(1)
         ->and($tools[0]->level())->toBe(ObservationLevel::ERROR)
@@ -420,12 +421,12 @@ it('keeps the result of a parallel sibling when another call in the batch throws
 
     $spans = [];
 
-    foreach ($fake->recorder()->observationsOfType(ObservationType::Tool) as $span) {
+    foreach (RecordedObservations::ofType($fake, ObservationType::Tool) as $span) {
         $spans[$span->name()] = $span;
     }
 
     expect($spans)->toHaveKeys(['tool-search', 'tool-failing'])
-        ->and($spans['tool-search']->body->output)->toBe('Results for PHP')
+        ->and($spans['tool-search']->output())->toBe('Results for PHP')
         ->and($spans['tool-search']->level())->toBeNull()
         ->and($spans['tool-failing']->level())->toBe(ObservationLevel::ERROR)
         ->and($spans['tool-failing']->statusMessage())->toBe('Tool failing failed with RuntimeException: tool failed');
@@ -445,11 +446,11 @@ it('keeps the tool span of an agent whose tool runs a nested agent', function ()
         new AssistantMessage('Done'),
     )->addTool(new DelegatingTool($inner))->chat(new UserMessage('Delegate'));
 
-    $tools = $fake->recorder()->observationsOfType(ObservationType::Tool);
+    $tools = RecordedObservations::ofType($fake, ObservationType::Tool);
     $generationInputs = array_column(neuronGenerationBodies($fake), 'input');
 
     expect($tools)->toHaveCount(1)
-        ->and($tools[0]->body->output)->toBe('completed tool')
+        ->and($tools[0]->output())->toBe('completed tool')
         ->and($generationInputs)->toContain('Inner question')
         ->and($fake->traces())->toHaveCount(1)
         ->and($fake->traces()[0]->hasEnded())->toBeTrue();

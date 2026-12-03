@@ -78,9 +78,9 @@ arch('fake implements client interface')
     ->expect('VirgilDotCodes\\Langfuse\\Testing\LangfuseFake')
     ->toImplement('VirgilDotCodes\\Langfuse\\Contracts\LangfuseClientInterface');
 
-arch('recording batcher implements batcher interface')
-    ->expect('VirgilDotCodes\\Langfuse\\Testing\RecordingEventBatcher')
-    ->toImplement('VirgilDotCodes\\Langfuse\\Contracts\EventBatcherInterface');
+arch('recording batcher implements the score batcher interface')
+    ->expect('VirgilDotCodes\\Langfuse\\Testing\RecordingScoreBatcher')
+    ->toImplement('VirgilDotCodes\\Langfuse\\Contracts\ScoreBatcherInterface');
 
 arch('tracing provider extends prism provider')
     ->expect('VirgilDotCodes\\Langfuse\\Prism\TracingProvider')
@@ -90,9 +90,9 @@ arch('tracing manager extends prism manager')
     ->expect('VirgilDotCodes\\Langfuse\\Prism\TracingPrismManager')
     ->toExtend('Prism\Prism\PrismManager');
 
-arch('queued event batcher implements batcher interface')
-    ->expect('VirgilDotCodes\\Langfuse\\Batch\QueuedEventBatcher')
-    ->toImplement('VirgilDotCodes\\Langfuse\\Contracts\EventBatcherInterface');
+arch('queued score batcher implements the score batcher interface')
+    ->expect('VirgilDotCodes\\Langfuse\\Batch\QueuedScoreBatcher')
+    ->toImplement('VirgilDotCodes\\Langfuse\\Contracts\ScoreBatcherInterface');
 
 arch('send scores batch job implements should queue')
     ->expect('VirgilDotCodes\\Langfuse\\Jobs\SendScoresBatchJob')
@@ -102,13 +102,13 @@ arch('send otel batch job implements should queue')
     ->expect('VirgilDotCodes\\Langfuse\\Jobs\SendOtelBatchJob')
     ->toImplement('Illuminate\\Contracts\\Queue\\ShouldQueue');
 
-arch('event batcher implements batcher interface')
-    ->expect('VirgilDotCodes\\Langfuse\\Batch\EventBatcher')
-    ->toImplement('VirgilDotCodes\\Langfuse\\Contracts\EventBatcherInterface');
+arch('score batcher implements the score batcher interface')
+    ->expect('VirgilDotCodes\\Langfuse\\Batch\ScoreBatcher')
+    ->toImplement('VirgilDotCodes\\Langfuse\\Contracts\ScoreBatcherInterface');
 
-arch('null event batcher implements batcher interface')
-    ->expect('VirgilDotCodes\\Langfuse\\Batch\NullEventBatcher')
-    ->toImplement('VirgilDotCodes\\Langfuse\\Contracts\EventBatcherInterface');
+arch('null score batcher implements the score batcher interface')
+    ->expect('VirgilDotCodes\\Langfuse\\Batch\NullScoreBatcher')
+    ->toImplement('VirgilDotCodes\\Langfuse\\Contracts\ScoreBatcherInterface');
 
 arch('otel trace api client implements its interface')
     ->expect('VirgilDotCodes\\Langfuse\\Api\OtelTraceApiClient')
@@ -137,3 +137,35 @@ arch('null span extends span')
 arch('null generation extends generation')
     ->expect('VirgilDotCodes\\Langfuse\\Objects\NullLangfuseGeneration')
     ->toExtend('VirgilDotCodes\\Langfuse\\Objects\LangfuseGeneration');
+
+it('has no hand-rolled OTLP engine left', function () {
+    $src = dirname(__DIR__, 2) . '/src';
+
+    expect(is_dir($src . '/Otlp'))->toBeFalse()
+        ->and(is_dir($src . '/Dto/Otlp'))->toBeFalse()
+        ->and(file_exists($src . '/Tracing/TraceContext.php'))->toBeFalse()
+        ->and(file_exists($src . '/Tracing/CompletedObservation.php'))->toBeFalse();
+});
+
+it('references none of the removed OTLP engine and observation batchers in the source', function () {
+    $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator(dirname(__DIR__, 2) . '/src'));
+    $offenders = [];
+
+    foreach ($files as $file) {
+        if ($file->isFile() && preg_match(
+            '/Langfuse\\\\(Dto\\\\)?Otlp\\\\|Tracing\\\\(TraceContext|CompletedObservation)\\b|EventBatcher/',
+            (string) file_get_contents($file->getPathname()),
+        ) === 1) {
+            $offenders[] = $file->getPathname();
+        }
+    }
+
+    expect($offenders)->toBe([]);
+});
+
+arch('only the tracing owner builds tracer providers and batch span processors')
+    ->expect([
+        'OpenTelemetry\\SDK\\Trace\\TracerProvider',
+        'OpenTelemetry\\SDK\\Trace\\SpanProcessor\\BatchSpanProcessor',
+    ])
+    ->toOnlyBeUsedIn('VirgilDotCodes\\Langfuse\\Tracing');

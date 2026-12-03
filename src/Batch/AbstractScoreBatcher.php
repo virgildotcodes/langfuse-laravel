@@ -6,42 +6,28 @@ namespace VirgilDotCodes\Langfuse\Batch;
 
 use Illuminate\Support\Facades\Log;
 use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
-use VirgilDotCodes\Langfuse\Contracts\EventBatcherInterface;
-use VirgilDotCodes\Langfuse\Dto\Otlp\OtlpExportRequest;
+use VirgilDotCodes\Langfuse\Contracts\ScoreBatcherInterface;
 use VirgilDotCodes\Langfuse\Dto\ScoreBody;
-use VirgilDotCodes\Langfuse\Otlp\OtlpRequestFactory;
-use VirgilDotCodes\Langfuse\Tracing\CompletedObservation;
 
 /**
- * Queue handling shared by the synchronous and the queued batcher. Observations
- * go to the OTLP endpoint, scores to the scores endpoint, and `flushAt` counts
- * both. Each OTLP request and each score chunk is sent in its own try, so one
- * failure does not discard its siblings or the other signal.
+ * Score buffering shared by the synchronous and the queued batcher. `flushAt`
+ * scores make a flush; spans are batched separately by the span processor.
+ * Each score chunk is sent in its own try, so one failure does not discard
+ * its siblings.
  */
-abstract class AbstractEventBatcher implements EventBatcherInterface
+abstract class AbstractScoreBatcher implements ScoreBatcherInterface
 {
     private const SCORE_JSON_FLAGS = JSON_THROW_ON_ERROR
         | JSON_PRESERVE_ZERO_FRACTION
         | JSON_UNESCAPED_UNICODE
         | JSON_UNESCAPED_SLASHES;
 
-    /** @var array<int, CompletedObservation> */
-    private array $observations = [];
-
     /** @var list<EncodedScore> */
     private array $scores = [];
 
     public function __construct(
         protected readonly LangfuseConfig $config,
-        protected readonly OtlpRequestFactory $requestFactory,
     ) {}
-
-    public function enqueue(CompletedObservation $observation): void
-    {
-        $this->observations[] = $observation;
-
-        $this->flushWhenFull();
-    }
 
     /**
      * Encoded once, here, into the JSON string every send of this score carries
@@ -69,7 +55,7 @@ abstract class AbstractEventBatcher implements EventBatcherInterface
 
     public function count(): int
     {
-        return count($this->observations) + count($this->scores);
+        return count($this->scores);
     }
 
     public function flush(): void
@@ -78,15 +64,9 @@ abstract class AbstractEventBatcher implements EventBatcherInterface
             return;
         }
 
-        $observations = $this->observations;
         $scores = $this->scores;
 
-        $this->observations = [];
         $this->scores = [];
-
-        foreach ($this->attempt(fn(): array => $this->requestFactory->build($observations), []) as $request) {
-            $this->attempt(fn() => $this->sendObservations($request));
-        }
 
         foreach ($this->attempt(fn(): array => $this->scoreChunks($scores), []) as $chunk) {
             $this->attempt(fn() => $this->sendScores($chunk));
@@ -116,8 +96,6 @@ abstract class AbstractEventBatcher implements EventBatcherInterface
             $this->flush();
         }
     }
-
-    abstract protected function sendObservations(OtlpExportRequest $request): void;
 
     /**
      * @param list<EncodedScore> $scores

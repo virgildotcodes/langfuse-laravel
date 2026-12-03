@@ -9,6 +9,8 @@ use VirgilDotCodes\Langfuse\Dto\EventBody;
 use VirgilDotCodes\Langfuse\Dto\GenerationBody;
 use VirgilDotCodes\Langfuse\Dto\SpanBody;
 use VirgilDotCodes\Langfuse\Dto\TraceBody;
+use VirgilDotCodes\Langfuse\Dto\Usage;
+use VirgilDotCodes\Langfuse\Enums\ObservationLevel;
 use VirgilDotCodes\Langfuse\Enums\ObservationType;
 
 /**
@@ -17,6 +19,11 @@ use VirgilDotCodes\Langfuse\Enums\ObservationType;
  * first - trace name, user, session, observation type - and metadata last, so a
  * host's attribute limit drops metadata before it drops what makes the span
  * findable.
+ *
+ * One instance maps the span of one handle: the observation metadata keys of
+ * its start and of all its updates together stay within the cap, and a span
+ * reports dropped metadata once. An event a handle records is a span of its
+ * own, mapped by an instance of its own.
  *
  * @phpstan-import-type AttributeMap from AttributeEncoder
  */
@@ -28,6 +35,13 @@ final class ObservationAttributes
     private const IDENTITY_KEYS = ['langfuse.trace.name', 'user.id', 'session.id', 'langfuse.observation.type'];
 
     private const METADATA_MARKER = '.metadata.';
+
+    private const OBSERVATION_METADATA = 'langfuse.observation.metadata.';
+
+    /** @var array<string, true> the observation metadata attributes the span carries */
+    private array $metadataKeys = [];
+
+    private bool $reportedDroppedMetadata = false;
 
     public function __construct(
         private readonly AttributeEncoder $encoder = new AttributeEncoder(),
@@ -71,14 +85,61 @@ final class ObservationAttributes
         TraceBody $trace,
         string $rootObservationId,
     ): array {
-        $this->warnAboutDroppedMetadata($trace->metadata, $trace->experiment?->metadata, $body->metadata);
+        $this->warnAboutDroppedMetadata($trace->metadata, $trace->experiment?->metadata);
 
         return $this->ordered(array_merge(
             $this->traceAttributes->forTrace($trace, $rootObservationId),
             $this->common($body),
             $body instanceof GenerationBody ? $this->forGeneration($body) : [],
-            $this->encoder->metadata('langfuse.observation.metadata.', $body->metadata),
+            $this->observationMetadata($body->metadata),
         ));
+    }
+
+    /**
+     * What an update sets on an open observation: the fields the body gives.
+     * A span body without a type leaves the observation's type alone; a usage
+     * replaces the observation's earlier usage and cost whole.
+     *
+     * @return AttributeMap
+     */
+    public function forUpdate(SpanBody|GenerationBody $body): array
+    {
+        $attributes = array_merge(
+            $this->common($body),
+            $body instanceof GenerationBody
+                ? [...$this->forGeneration($body), ...$this->replacingUsage($body->usage)]
+                : [],
+            $this->observationMetadata($body->metadata),
+        );
+
+        if ($body instanceof SpanBody && $body->type === null) {
+            unset($attributes['langfuse.observation.type']);
+        }
+
+        return $attributes;
+    }
+
+    /**
+     * What ending an observation adds: only the values given when it ends, so
+     * the attributes set at its start are neither repeated nor overwritten. A
+     * usage replaces the observation's earlier usage and cost whole.
+     *
+     * @return AttributeMap
+     */
+    public function forEnd(
+        mixed $output,
+        ?ObservationLevel $level,
+        ?string $statusMessage,
+        ?Usage $usage = null,
+    ): array {
+        return [
+            ...$this->encoder->withoutNulls([
+                'langfuse.observation.output' => $this->encoder->text($output),
+                'langfuse.observation.level' => $level?->value,
+                'langfuse.observation.status_message' => $statusMessage,
+            ]),
+            ...$this->replacingUsage($usage),
+        ];
     }
 
     /**
@@ -123,6 +184,25 @@ final class ObservationAttributes
         return $details === null || $details === [] ? null : $this->encoder->json($details);
     }
 
+    /**
+     * A usage that replaces the span's earlier one sets both details, an empty
+     * object for what it lacks, so none of the earlier usage's details or
+     * cost stays on the span.
+     *
+     * @return AttributeMap
+     */
+    private function replacingUsage(?Usage $usage): array
+    {
+        if (! $usage instanceof Usage) {
+            return [];
+        }
+
+        return [
+            'langfuse.observation.usage_details' => $this->encoder->json((object) $usage->usageDetails()),
+            'langfuse.observation.cost_details' => $this->encoder->json((object) $usage->costDetails()),
+        ];
+    }
+
     private function type(SpanBody|GenerationBody|EventBody $body): ObservationType
     {
         return match (true) {
@@ -133,18 +213,50 @@ final class ObservationAttributes
     }
 
     /**
+     * The observation's own metadata, capped across the span's start and all
+     * its updates: a key the span already carries is set again, a new one only
+     * while the span carries fewer than the cap.
+     *
+     * @param array<string, mixed>|null $metadata
+     * @return AttributeMap
+     */
+    private function observationMetadata(?array $metadata): array
+    {
+        $given = $this->encoder->metadata(self::OBSERVATION_METADATA, $metadata, null);
+        $kept = [];
+
+        foreach ($given as $key => $value) {
+            if (isset($this->metadataKeys[$key]) || count($this->metadataKeys) < AttributeEncoder::MAX_METADATA_KEYS) {
+                $this->metadataKeys[$key] = true;
+                $kept[$key] = $value;
+            }
+        }
+
+        $this->reportDroppedMetadata(count($given) - count($kept));
+
+        return $kept;
+    }
+
+    /**
      * @param array<string, mixed>|null ...$maps
      */
     private function warnAboutDroppedMetadata(?array ...$maps): void
     {
-        $dropped = $this->encoder->droppedMetadataKeys(...$maps);
+        $this->reportDroppedMetadata($this->encoder->droppedMetadataKeys(...$maps));
+    }
 
-        if ($dropped > 0) {
-            Log::warning('Langfuse metadata keys dropped', [
-                'dropped' => $dropped,
-                'limit' => AttributeEncoder::MAX_METADATA_KEYS,
-            ]);
+    private function reportDroppedMetadata(int $dropped): void
+    {
+        if ($dropped === 0 || $this->reportedDroppedMetadata) {
+            return;
         }
+
+        $this->reportedDroppedMetadata = true;
+
+        Log::warning('Langfuse metadata keys dropped', [
+            'dropped' => $dropped,
+            'limit' => AttributeEncoder::MAX_METADATA_KEYS,
+        ]);
     }
 
     /**

@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use VirgilDotCodes\Langfuse\Dto\GenerationBody;
 use VirgilDotCodes\Langfuse\Objects\NullLangfuseGeneration;
 
 it('does not enqueue events on construction', function () {
@@ -16,10 +17,19 @@ it('returns empty string for getId', function () {
     expect($generation->getId())->toBe('');
 });
 
-it('returns null for getTraceId', function () {
+it('returns an empty trace id', function () {
     $generation = new NullLangfuseGeneration();
 
-    expect($generation->getTraceId())->toBeNull();
+    expect($generation->getTraceId())->toBe('');
+});
+
+it('update is a no-op', function () {
+    $generation = new NullLangfuseGeneration();
+
+    $generation->update(new GenerationBody(name: 'updated'));
+
+    expect($generation->getBody()->name)->toBeNull()
+        ->and($generation->hasEnded())->toBeTrue();
 });
 
 it('end is a no-op', function () {

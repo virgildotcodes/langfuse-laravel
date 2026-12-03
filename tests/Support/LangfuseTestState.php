@@ -8,7 +8,6 @@ use Illuminate\Foundation\Application;
 use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
 use VirgilDotCodes\Langfuse\Contracts\DatasetApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\DatasetItemApiClientInterface;
-use VirgilDotCodes\Langfuse\Contracts\EventBatcherInterface;
 use VirgilDotCodes\Langfuse\Contracts\ExperimentApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\MetricsApiClientInterface;
@@ -17,6 +16,7 @@ use VirgilDotCodes\Langfuse\Contracts\OtelTraceApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\PromptApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\PromptCacheInterface;
 use VirgilDotCodes\Langfuse\Contracts\ScoreApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\ScoreBatcherInterface;
 use VirgilDotCodes\Langfuse\LangfuseFacade;
 use VirgilDotCodes\Langfuse\Objects\OpenObservationRegistry;
 use VirgilDotCodes\Langfuse\Prompt\CurrentPromptRegistry;
@@ -39,7 +39,7 @@ final class LangfuseTestState
             LangfuseConfig::class,
             LangfuseTracing::class,
             LangfuseClientInterface::class,
-            EventBatcherInterface::class,
+            ScoreBatcherInterface::class,
             OtelTraceApiClientInterface::class,
             ScoreApiClientInterface::class,
             ObservationApiClientInterface::class,

@@ -18,9 +18,9 @@ class NullLangfuseSpan extends LangfuseSpan
         return '';
     }
 
-    public function getTraceId(): ?string
+    public function getTraceId(): string
     {
-        return null;
+        return '';
     }
 
     public function getBody(): SpanBody
@@ -32,6 +32,8 @@ class NullLangfuseSpan extends LangfuseSpan
     {
         return true;
     }
+
+    public function update(SpanBody $body): void {}
 
     public function span(SpanBody $span): LangfuseSpan
     {

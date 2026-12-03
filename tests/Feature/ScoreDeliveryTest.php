@@ -6,6 +6,7 @@ use Illuminate\Contracts\Bus\Dispatcher;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
+use Tests\Support\LangfuseTestState;
 use VirgilDotCodes\Langfuse\Contracts\ScoreApiClientInterface;
 use VirgilDotCodes\Langfuse\Dto\ScoreBody;
 use VirgilDotCodes\Langfuse\Dto\SpanBody;
@@ -37,12 +38,7 @@ function useScoreDelivery(?string $queue, int $flushAt = 1000): void
         'langfuse.queue' => $queue,
     ]);
 
-    app()->forgetInstance(\VirgilDotCodes\Langfuse\Config\LangfuseConfig::class);
-    app()->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\EventBatcherInterface::class);
-    app()->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\OtelTraceApiClientInterface::class);
-    app()->forgetInstance(ScoreApiClientInterface::class);
-    app()->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface::class);
-    app()->forgetInstance(\VirgilDotCodes\Langfuse\Objects\OpenObservationRegistry::class);
+    LangfuseTestState::freshConfig(app());
     LangfuseFacade::clearResolvedInstances();
 }
 

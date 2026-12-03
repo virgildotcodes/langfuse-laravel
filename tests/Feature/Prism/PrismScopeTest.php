@@ -15,6 +15,8 @@ use Prism\Prism\Testing\TextResponseFake;
 use Prism\Prism\Text\Request as TextRequest;
 use Prism\Prism\Text\Response as TextResponse;
 use Prism\Prism\ValueObjects\Usage;
+use Tests\Support\LangfuseTestState;
+use Tests\Support\OtlpWire;
 use VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface;
 use VirgilDotCodes\Langfuse\Dto\PromptFactory;
 use VirgilDotCodes\Langfuse\Dto\TextPrompt;
@@ -22,6 +24,7 @@ use VirgilDotCodes\Langfuse\Dto\TraceBody;
 use VirgilDotCodes\Langfuse\LangfuseFacade;
 use VirgilDotCodes\Langfuse\Objects\LangfuseGeneration;
 use VirgilDotCodes\Langfuse\Objects\NullLangfuseTrace;
+use VirgilDotCodes\Langfuse\Objects\OpenObservationRegistry;
 
 const PRISM_SCOPE_OTEL_URL = 'https://prism-scope.langfuse.com/api/public/otel/v1/traces';
 
@@ -37,13 +40,7 @@ beforeEach(function () {
         'langfuse.prism_enabled' => true,
     ]);
 
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Config\LangfuseConfig::class);
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\EventBatcherInterface::class);
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\OtelTraceApiClientInterface::class);
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\PromptApiClientInterface::class);
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Prompt\PromptManager::class);
-    $this->app->forgetInstance(LangfuseClientInterface::class);
-    $this->app->forgetInstance(PrismManager::class);
+    LangfuseTestState::freshConfig($this->app);
 
     $provider = new \VirgilDotCodes\Langfuse\LangfuseServiceProvider($this->app);
     $provider->register();
@@ -114,23 +111,32 @@ function prismScopeExportsSince(int $offset): array
             continue;
         }
 
-        foreach (json_decode($request->body(), true)['resourceSpans'][0]['scopeSpans'][0]['spans'] as $span) {
-            $attributes = [];
-
-            foreach ($span['attributes'] as $attribute) {
-                $attributes[$attribute['key']] = array_values($attribute['value'])[0];
-            }
-
-            $spans[$span['name']] = $attributes;
+        foreach (OtlpWire::spansOf(json_decode($request->body(), true)) as $span) {
+            $spans[$span['name']] = OtlpWire::attributes($span);
         }
     }
 
     return $spans;
 }
 
+/**
+ * The models of the generations a scope's client recorded. Every scope exports
+ * through the worker's one span processor, so which client owns a call shows
+ * in the observation registry of its scope, not on the wire.
+ *
+ * @return list<string|null>
+ */
+function prismScopeModels(OpenObservationRegistry $registry): array
+{
+    return array_values(array_map(
+        fn(LangfuseGeneration $generation): ?string => $generation->getBody()->model,
+        array_filter($registry->all(), fn(object $observation): bool => $observation instanceof LangfuseGeneration),
+    ));
+}
+
 it('records Prism calls on the client of the current scope after a scope reset', function () {
     $provider = $this->app->make(PrismManager::class)->resolve('scoped');
-    $staleClient = $this->app->make(LangfuseClientInterface::class);
+    $staleRegistry = $this->app->make(OpenObservationRegistry::class);
 
     $provider->text(scopedTextRequest('before-reset-model'));
 
@@ -139,14 +145,10 @@ it('records Prism calls on the client of the current scope after a scope reset',
     $provider->text(scopedTextRequest('after-reset-model'));
 
     $this->app->make(LangfuseClientInterface::class)->flush();
-    $currentExport = prismScopeExportsSince(0);
 
-    $sent = count(Http::recorded());
-    $staleClient->flush();
-    $staleExport = prismScopeExportsSince($sent);
-
-    expect($currentExport)->toHaveKey('after-reset-model')
-        ->and($staleExport)->not->toHaveKey('after-reset-model');
+    expect(prismScopeModels($this->app->make(OpenObservationRegistry::class)))->toBe(['after-reset-model'])
+        ->and(prismScopeModels($staleRegistry))->toBe(['before-reset-model'])
+        ->and(prismScopeExportsSince(0))->toHaveKeys(['before-reset-model', 'after-reset-model']);
 });
 
 it('each terminated application exports its own Prism generation', function () {
@@ -172,7 +174,7 @@ it('each terminated application exports its own Prism generation', function () {
 });
 
 it('a stream keeps the client it started with', function () {
-    $startingClient = $this->app->make(LangfuseClientInterface::class);
+    $startingRegistry = $this->app->make(OpenObservationRegistry::class);
 
     foreach (Prism::text()->using('scoped', 'stream-model')->withPrompt('Hello')->asStream() as $event) {
         if ($event instanceof TextDeltaEvent && $event->id === '1') {
@@ -181,14 +183,10 @@ it('a stream keeps the client it started with', function () {
     }
 
     $this->app->make(LangfuseClientInterface::class)->flush();
-    $currentExport = prismScopeExportsSince(0);
 
-    $sent = count(Http::recorded());
-    $startingClient->flush();
-    $startingExport = prismScopeExportsSince($sent);
-
-    expect($startingExport)->toHaveKey('stream-model')
-        ->and($currentExport)->not->toHaveKey('stream-model');
+    expect(prismScopeModels($startingRegistry))->toBe(['stream-model'])
+        ->and(prismScopeModels($this->app->make(OpenObservationRegistry::class)))->toBe([])
+        ->and(prismScopeExportsSince(0))->toHaveKey('stream-model');
 });
 
 it('a fallback prompt clears the pending prompt link', function () {

@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 use Illuminate\Container\Container;
 use Illuminate\Support\Facades\Http;
-use VirgilDotCodes\Langfuse\Batch\NullEventBatcher;
-use VirgilDotCodes\Langfuse\Batch\QueuedEventBatcher;
+use OpenTelemetry\SDK\Trace\SpanDataInterface;
+use OpenTelemetry\SDK\Trace\SpanExporter\InMemoryExporter;
+use Tests\Support\LangfuseTestState;
+use Tests\Support\OtlpWire;
+use VirgilDotCodes\Langfuse\Batch\NullScoreBatcher;
+use VirgilDotCodes\Langfuse\Batch\QueuedScoreBatcher;
 use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
-use VirgilDotCodes\Langfuse\Contracts\EventBatcherInterface;
 use VirgilDotCodes\Langfuse\Contracts\ExperimentApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\MetricsApiClientInterface;
@@ -16,6 +19,7 @@ use VirgilDotCodes\Langfuse\Contracts\OtelTraceApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\PromptApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\PromptCacheInterface;
 use VirgilDotCodes\Langfuse\Contracts\ScoreApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\ScoreBatcherInterface;
 use VirgilDotCodes\Langfuse\Dto\SpanBody;
 use VirgilDotCodes\Langfuse\Dto\TraceBody;
 use VirgilDotCodes\Langfuse\LangfuseClient;
@@ -23,6 +27,7 @@ use VirgilDotCodes\Langfuse\LangfuseServiceProvider;
 use VirgilDotCodes\Langfuse\Objects\OpenObservationRegistry;
 use VirgilDotCodes\Langfuse\Prompt\CurrentPromptRegistry;
 use VirgilDotCodes\Langfuse\Prompt\PromptManager;
+use VirgilDotCodes\Langfuse\Tracing\LangfuseTracing;
 
 it('registers the service provider', function () {
     expect($this->app->getProviders(LangfuseServiceProvider::class))->not->toBeEmpty();
@@ -42,9 +47,9 @@ it('binds LangfuseConfig as singleton', function () {
         ->and($config1)->toBe($config2);
 });
 
-it('binds EventBatcherInterface as scoped', function () {
-    $batcher1 = $this->app->make(EventBatcherInterface::class);
-    $batcher2 = $this->app->make(EventBatcherInterface::class);
+it('binds ScoreBatcherInterface as scoped', function () {
+    $batcher1 = $this->app->make(ScoreBatcherInterface::class);
+    $batcher2 = $this->app->make(ScoreBatcherInterface::class);
 
     expect($batcher1)->toBe($batcher2);
 });
@@ -57,27 +62,24 @@ it('binds LangfuseClientInterface as scoped', function () {
         ->and($client1)->toBe($client2);
 });
 
-it('uses NullEventBatcher when disabled', function () {
+it('uses NullScoreBatcher when disabled', function () {
     config(['langfuse.enabled' => false]);
 
-    // Clear the singleton so it re-resolves with new config
-    $this->app->forgetInstance(LangfuseConfig::class);
-    $this->app->forgetInstance(EventBatcherInterface::class);
+    LangfuseTestState::freshConfig($this->app);
 
-    $batcher = $this->app->make(EventBatcherInterface::class);
+    $batcher = $this->app->make(ScoreBatcherInterface::class);
 
-    expect($batcher)->toBeInstanceOf(NullEventBatcher::class);
+    expect($batcher)->toBeInstanceOf(NullScoreBatcher::class);
 });
 
-it('uses QueuedEventBatcher when queue is configured', function () {
+it('uses QueuedScoreBatcher when queue is configured', function () {
     config(['langfuse.queue' => 'langfuse']);
 
-    $this->app->forgetInstance(LangfuseConfig::class);
-    $this->app->forgetInstance(EventBatcherInterface::class);
+    LangfuseTestState::freshConfig($this->app);
 
-    $batcher = $this->app->make(EventBatcherInterface::class);
+    $batcher = $this->app->make(ScoreBatcherInterface::class);
 
-    expect($batcher)->toBeInstanceOf(QueuedEventBatcher::class);
+    expect($batcher)->toBeInstanceOf(QueuedScoreBatcher::class);
 });
 
 it('binds ScoreApiClientInterface as singleton', function () {
@@ -114,7 +116,7 @@ it('reads config from environment', function () {
         'langfuse.secret_key' => 'sk-test-env',
     ]);
 
-    $this->app->forgetInstance(LangfuseConfig::class);
+    LangfuseTestState::freshConfig($this->app);
     $config = $this->app->make(LangfuseConfig::class);
 
     expect($config->publicKey)->toBe('pk-test-env')
@@ -163,11 +165,9 @@ it('ends the open observations and flushes when the application terminates', fun
         'langfuse.flush_at' => 100,
     ]);
 
-    $this->app->forgetInstance(LangfuseConfig::class);
-    $this->app->forgetScopedInstances();
-
-    $batcher = new \VirgilDotCodes\Langfuse\Testing\RecordingEventBatcher();
-    $this->app->instance(EventBatcherInterface::class, $batcher);
+    $exporter = new InMemoryExporter();
+    LangfuseTestState::freshConfig($this->app);
+    $this->app->instance(LangfuseTracing::SPAN_EXPORTER, $exporter);
 
     /** @var LangfuseClientInterface $langfuse */
     $langfuse = $this->app->make(LangfuseClientInterface::class);
@@ -175,11 +175,11 @@ it('ends the open observations and flushes when the application terminates', fun
     $trace = $langfuse->trace(new TraceBody(name: 'request'));
     $trace->span(new SpanBody(name: 'work'));
 
-    expect($batcher->observations())->toBeEmpty();
+    expect($exporter->getSpans())->toBeEmpty();
 
     $this->app->terminate();
 
-    expect($batcher->observations())->toHaveCount(2)
+    expect(array_map(fn(SpanDataInterface $span): string => $span->getName(), $exporter->getSpans()))->toBe(['work', 'request'])
         ->and($trace->hasEnded())->toBeTrue();
 });
 
@@ -191,9 +191,7 @@ it('a terminated sandbox application flushes its own Langfuse client', function 
         'langfuse.flush_at' => 100,
     ]);
 
-    $this->app->forgetInstance(LangfuseConfig::class);
-    $this->app->forgetInstance(OtelTraceApiClientInterface::class);
-    $this->app->forgetScopedInstances();
+    LangfuseTestState::freshConfig($this->app);
 
     Http::fake(['sandbox.langfuse.com/*' => Http::response([])]);
 
@@ -216,7 +214,7 @@ it('a terminated sandbox application flushes its own Langfuse client', function 
     }
 
     $exported = Http::recorded()
-        ->flatMap(fn(array $pair) => json_decode($pair[0]->body(), true)['resourceSpans'][0]['scopeSpans'][0]['spans'])
+        ->flatMap(fn(array $pair) => OtlpWire::spansOf(json_decode($pair[0]->body(), true)))
         ->pluck('name')
         ->all();
 

@@ -11,8 +11,11 @@ use Tests\Fixtures\Queue\PlainJob;
 use Tests\Fixtures\Queue\SpansCurrentTraceJob;
 use Tests\Fixtures\Queue\ThrowsAfterTracingJob;
 use Tests\Fixtures\Queue\TracesLangfuseJob;
+use Tests\Support\LangfuseTestState;
+use Tests\Support\OtlpWire;
 use VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface;
 use VirgilDotCodes\Langfuse\Dto\TraceBody;
+use VirgilDotCodes\Langfuse\Jobs\SendOtelBatchJob;
 use VirgilDotCodes\Langfuse\LangfuseFacade;
 use VirgilDotCodes\Langfuse\Objects\NullLangfuseTrace;
 
@@ -27,9 +30,7 @@ beforeEach(function () {
         'langfuse.flush_at' => 100,
     ]);
 
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Config\LangfuseConfig::class);
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\EventBatcherInterface::class);
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\OtelTraceApiClientInterface::class);
+    LangfuseTestState::freshConfig($this->app);
 
     $this->loadLaravelMigrations();
 
@@ -60,7 +61,7 @@ function queueLifecycleExportedSpanNames(): array
             continue;
         }
 
-        foreach (json_decode($request->body(), true)['resourceSpans'][0]['scopeSpans'][0]['spans'] as $span) {
+        foreach (OtlpWire::spansOf(json_decode($request->body(), true)) as $span) {
             $names[] = $span['name'];
         }
     }
@@ -148,7 +149,7 @@ it('does nothing for queue jobs that never used Langfuse', function () {
 
 it('does not loop when the package\'s own export job runs on the sync queue', function () {
     config(['langfuse.queue' => 'langfuse', 'queue.default' => 'sync']);
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Config\LangfuseConfig::class);
+    LangfuseTestState::freshConfig($this->app);
 
     Queue::connection('database')->push(new TracesLangfuseJob('sync-export-trace'));
 
@@ -156,4 +157,29 @@ it('does not loop when the package\'s own export job runs on the sync queue', fu
 
     expect(queueLifecycleOtlpRequestCount())->toBe(1)
         ->and(queueLifecycleExportedSpanNames())->toContain('sync-export-trace', 'sync-export-trace-span');
+});
+
+it('drains a span job that 0.5.0 queued, posting its original payload', function () {
+    $command = (string) file_get_contents(__DIR__ . '/../Fixtures/Queue/send-otel-batch-job-0.5.0.txt');
+
+    Queue::connection('database')->pushRaw(json_encode([
+        'uuid' => '7b4c3a2e-0d1f-4e5a-9b8c-6d7e8f9a0b1c',
+        'displayName' => SendOtelBatchJob::class,
+        'job' => 'Illuminate\\Queue\\CallQueuedHandler@call',
+        'maxTries' => 3,
+        'maxExceptions' => null,
+        'failOnTimeout' => false,
+        'backoff' => null,
+        'timeout' => null,
+        'retryUntil' => null,
+        'data' => ['commandName' => SendOtelBatchJob::class, 'command' => $command],
+    ], JSON_THROW_ON_ERROR), 'langfuse-traces');
+
+    app('queue.worker')->runNextJob('database', 'langfuse-traces', new WorkerOptions());
+
+    expect(queueLifecycleExportedSpanNames())->toBe(['queued-work', 'child'])
+        ->and(Queue::connection('database')->size('langfuse-traces'))->toBe(0);
+
+    Http::assertSent(fn($request): bool => $request->url() === QUEUE_LIFECYCLE_OTEL_URL
+        && str_contains($request->body(), '"name":"langfuse-laravel","version":"0.5.0"'));
 });

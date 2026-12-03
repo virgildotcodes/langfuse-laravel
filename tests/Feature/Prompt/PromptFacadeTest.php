@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Illuminate\Support\Facades\Http;
+use Tests\Support\LangfuseTestState;
 use VirgilDotCodes\Langfuse\Contracts\PromptInterface;
 use VirgilDotCodes\Langfuse\LangfuseFacade;
 
@@ -15,13 +16,7 @@ beforeEach(function () {
         'langfuse.flush_at' => 100,
     ]);
 
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Config\LangfuseConfig::class);
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\EventBatcherInterface::class);
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\ScoreApiClientInterface::class);
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface::class);
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\PromptApiClientInterface::class);
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\PromptCacheInterface::class);
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Prompt\PromptManager::class);
+    LangfuseTestState::freshConfig($this->app);
 });
 
 it('fetches prompt via facade', function () {

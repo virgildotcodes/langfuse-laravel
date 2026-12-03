@@ -20,10 +20,19 @@ it('returns empty string for getId', function () {
     expect($span->getId())->toBe('');
 });
 
-it('returns null for getTraceId', function () {
+it('returns an empty trace id', function () {
     $span = new NullLangfuseSpan();
 
-    expect($span->getTraceId())->toBeNull();
+    expect($span->getTraceId())->toBe('');
+});
+
+it('update is a no-op', function () {
+    $span = new NullLangfuseSpan();
+
+    $span->update(new SpanBody(name: 'updated'));
+
+    expect($span->getBody()->name)->toBeNull()
+        ->and($span->hasEnded())->toBeTrue();
 });
 
 it('span returns a NullLangfuseSpan', function () {

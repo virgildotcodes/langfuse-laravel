@@ -20,14 +20,13 @@ use VirgilDotCodes\Langfuse\Api\ObservationApiClient;
 use VirgilDotCodes\Langfuse\Api\OtelTraceApiClient;
 use VirgilDotCodes\Langfuse\Api\PromptApiClient;
 use VirgilDotCodes\Langfuse\Api\ScoreApiClient;
-use VirgilDotCodes\Langfuse\Batch\EventBatcher;
-use VirgilDotCodes\Langfuse\Batch\NullEventBatcher;
-use VirgilDotCodes\Langfuse\Batch\QueuedEventBatcher;
+use VirgilDotCodes\Langfuse\Batch\NullScoreBatcher;
+use VirgilDotCodes\Langfuse\Batch\QueuedScoreBatcher;
+use VirgilDotCodes\Langfuse\Batch\ScoreBatcher;
 use VirgilDotCodes\Langfuse\Cache\PromptCache;
 use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
 use VirgilDotCodes\Langfuse\Contracts\DatasetApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\DatasetItemApiClientInterface;
-use VirgilDotCodes\Langfuse\Contracts\EventBatcherInterface;
 use VirgilDotCodes\Langfuse\Contracts\ExperimentApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\MetricsApiClientInterface;
@@ -36,6 +35,7 @@ use VirgilDotCodes\Langfuse\Contracts\OtelTraceApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\PromptApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\PromptCacheInterface;
 use VirgilDotCodes\Langfuse\Contracts\ScoreApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\ScoreBatcherInterface;
 use VirgilDotCodes\Langfuse\Contracts\TraceContextResolverInterface;
 use VirgilDotCodes\Langfuse\Jobs\SendOtelBatchJob;
 use VirgilDotCodes\Langfuse\Jobs\SendScoresBatchJob;
@@ -74,8 +74,8 @@ class LangfuseServiceProvider extends ServiceProvider
         // share one tracing owner, and with it one span processor.
         $this->app->make(LangfuseTracing::class);
 
-        // v4 exports an observation only when it ends, so the terminate hook
-        // ends whatever is still open before the final flush.
+        // A span is exported only when it ends, so the terminate hook ends
+        // whatever is still open before the final flush.
         // Resolved from the application being terminated, which under Octane is
         // the request's sandbox rather than the application that booted.
         $this->app->terminating(function (Application $app) {
@@ -206,19 +206,19 @@ class LangfuseServiceProvider extends ServiceProvider
 
         $this->app->scoped(OpenObservationRegistry::class);
 
-        $this->app->scoped(EventBatcherInterface::class, function () {
+        $this->app->scoped(ScoreBatcherInterface::class, function () {
             /** @var LangfuseConfig $config */
             $config = $this->app->make(LangfuseConfig::class);
 
             if (! $config->enabled) {
-                return new NullEventBatcher();
+                return new NullScoreBatcher();
             }
 
             if ($config->queue !== null) {
-                return $this->app->make(QueuedEventBatcher::class);
+                return $this->app->make(QueuedScoreBatcher::class);
             }
 
-            return $this->app->make(EventBatcher::class);
+            return $this->app->make(ScoreBatcher::class);
         });
     }
 

@@ -17,9 +17,9 @@ class NullLangfuseGeneration extends LangfuseGeneration
         return '';
     }
 
-    public function getTraceId(): ?string
+    public function getTraceId(): string
     {
-        return null;
+        return '';
     }
 
     public function getBody(): GenerationBody
@@ -31,6 +31,8 @@ class NullLangfuseGeneration extends LangfuseGeneration
     {
         return true;
     }
+
+    public function update(GenerationBody $body): void {}
 
     public function end(
         ?string $endTime = null,

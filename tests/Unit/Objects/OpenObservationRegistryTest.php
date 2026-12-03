@@ -2,12 +2,14 @@
 
 declare(strict_types=1);
 
+use Tests\Support\InMemoryTracing;
 use VirgilDotCodes\Langfuse\Dto\GenerationBody;
 use VirgilDotCodes\Langfuse\Dto\SpanBody;
 use VirgilDotCodes\Langfuse\Dto\TraceBody;
 use VirgilDotCodes\Langfuse\Objects\LangfuseTrace;
 use VirgilDotCodes\Langfuse\Objects\OpenObservationRegistry;
-use VirgilDotCodes\Langfuse\Testing\RecordingEventBatcher;
+use VirgilDotCodes\Langfuse\Testing\RecordedObservation;
+use VirgilDotCodes\Langfuse\Testing\RecordingScoreBatcher;
 
 it('starts empty', function () {
     expect((new OpenObservationRegistry())->count())->toBe(0)
@@ -16,9 +18,9 @@ it('starts empty', function () {
 
 it('tracks open observations and remembers everything registered', function () {
     $registry = new OpenObservationRegistry();
-    $batcher = new RecordingEventBatcher();
+    $tracing = new InMemoryTracing();
 
-    $trace = new LangfuseTrace(new TraceBody(id: 'trace-1'), $batcher, $registry);
+    $trace = new LangfuseTrace(new TraceBody(name: 'root'), $tracing->tracing, new RecordingScoreBatcher(), $registry);
     $span = $trace->span(new SpanBody(name: 'work'));
 
     expect($registry->count())->toBe(2)
@@ -33,15 +35,15 @@ it('tracks open observations and remembers everything registered', function () {
 
 it('ends children before their trace', function () {
     $registry = new OpenObservationRegistry();
-    $batcher = new RecordingEventBatcher();
+    $tracing = new InMemoryTracing();
 
-    $trace = new LangfuseTrace(new TraceBody(id: 'trace-1', name: 'root'), $batcher, $registry);
+    $trace = new LangfuseTrace(new TraceBody(name: 'root'), $tracing->tracing, new RecordingScoreBatcher(), $registry);
     $trace->span(new SpanBody(name: 'work'));
     $trace->generation(new GenerationBody(name: 'gen'));
 
     $registry->endAll();
 
-    $names = array_map(fn($observation): string => $observation->name(), $batcher->observations());
+    $names = array_map(fn(RecordedObservation $observation): string => $observation->name(), $tracing->observations());
 
     expect($names)->toBe(['gen', 'work', 'root'])
         ->and($registry->count())->toBe(0);
@@ -49,21 +51,21 @@ it('ends children before their trace', function () {
 
 it('does not end the same observation twice', function () {
     $registry = new OpenObservationRegistry();
-    $batcher = new RecordingEventBatcher();
+    $tracing = new InMemoryTracing();
 
-    $trace = new LangfuseTrace(new TraceBody(id: 'trace-1'), $batcher, $registry);
+    $trace = new LangfuseTrace(new TraceBody(name: 'root'), $tracing->tracing, new RecordingScoreBatcher(), $registry);
     $trace->end();
 
     $registry->endAll();
 
-    expect($batcher->observations())->toHaveCount(1);
+    expect($tracing->observations())->toHaveCount(1);
 });
 
 it('can be reset', function () {
     $registry = new OpenObservationRegistry();
-    $batcher = new RecordingEventBatcher();
+    $tracing = new InMemoryTracing();
 
-    new LangfuseTrace(new TraceBody(id: 'trace-1'), $batcher, $registry);
+    new LangfuseTrace(new TraceBody(name: 'root'), $tracing->tracing, new RecordingScoreBatcher(), $registry);
 
     $registry->reset();
 

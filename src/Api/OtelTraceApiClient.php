@@ -11,7 +11,6 @@ use VirgilDotCodes\Langfuse\Api\Concerns\ReadsFailedResponses;
 use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
 use VirgilDotCodes\Langfuse\Contracts\OtelTraceApiClientInterface;
 use VirgilDotCodes\Langfuse\Dto\OtelExportResult;
-use VirgilDotCodes\Langfuse\Dto\Otlp\OtlpExportRequest;
 
 /**
  * Posts OTLP/JSON to `/api/public/otel/v1/traces`.
@@ -24,7 +23,7 @@ class OtelTraceApiClient implements OtelTraceApiClientInterface
 {
     use ReadsFailedResponses;
 
-    /** How an array payload is encoded before it is sent. */
+    /** How the array payload of a span job queued by 0.5.0 is encoded before it is sent. */
     public const JSON_FLAGS = JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES;
 
     /** Statuses the OTLP spec says a client may retry. */
@@ -33,19 +32,6 @@ class OtelTraceApiClient implements OtelTraceApiClientInterface
     public function __construct(
         private readonly LangfuseConfig $config,
     ) {}
-
-    public function export(OtlpExportRequest $request): OtelExportResult
-    {
-        return $this->sendArray($request->toArray(), $request->spanCount());
-    }
-
-    /**
-     * @param array<string, mixed> $payload
-     */
-    public function exportRaw(array $payload): OtelExportResult
-    {
-        return $this->sendArray($payload, 0);
-    }
 
     /**
      * Posts an OTLP/JSON body as given, once: retrying is the caller's call.
@@ -58,20 +44,6 @@ class OtelTraceApiClient implements OtelTraceApiClientInterface
         } catch (\Throwable $throwable) {
             return $this->transportError($throwable, $spanCount);
         }
-    }
-
-    /**
-     * @param array<string, mixed> $payload
-     */
-    private function sendArray(array $payload, int $spanCount): OtelExportResult
-    {
-        try {
-            $json = json_encode($payload, self::JSON_FLAGS);
-        } catch (\Throwable $throwable) {
-            return $this->transportError($throwable, $spanCount);
-        }
-
-        return $this->send($json, $spanCount);
     }
 
     private function transportError(\Throwable $throwable, int $spanCount): OtelExportResult

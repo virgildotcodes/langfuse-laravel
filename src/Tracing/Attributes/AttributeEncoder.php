@@ -59,18 +59,18 @@ final class AttributeEncoder
 
     /**
      * One attribute per top-level key, so each stays filterable in Langfuse;
-     * nested values are stored as JSON strings. Only the first
-     * MAX_METADATA_KEYS keys with a value are kept.
+     * nested values are stored as JSON strings. Only the first $limit keys
+     * with a value are kept.
      *
      * @param non-empty-string $prefix
      * @param array<string, mixed>|null $metadata
      * @return AttributeMap
      */
-    public function metadata(string $prefix, ?array $metadata): array
+    public function metadata(string $prefix, ?array $metadata, ?int $limit = self::MAX_METADATA_KEYS): array
     {
         $attributes = [];
 
-        foreach (array_slice($this->withValues($metadata), 0, self::MAX_METADATA_KEYS, true) as $key => $value) {
+        foreach (array_slice($this->withValues($metadata), 0, $limit, true) as $key => $value) {
             $attributes[$prefix . $key] = $this->scalar($value);
         }
 

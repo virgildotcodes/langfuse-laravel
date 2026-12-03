@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace VirgilDotCodes\Langfuse\Tracing;
 
 use Closure;
+use Illuminate\Container\Container as IlluminateContainer;
 use Illuminate\Contracts\Container\Container;
 use OpenTelemetry\API\Common\Time\Clock;
 use OpenTelemetry\API\Common\Time\ClockInterface;
@@ -21,6 +22,7 @@ use OpenTelemetry\SDK\Trace\SpanExporterInterface;
 use OpenTelemetry\SDK\Trace\SpanLimitsBuilder;
 use OpenTelemetry\SDK\Trace\SpanProcessor\BatchSpanProcessor;
 use OpenTelemetry\SDK\Trace\SpanProcessor\NoopSpanProcessor;
+use OpenTelemetry\SDK\Trace\SpanProcessor\SimpleSpanProcessor;
 use OpenTelemetry\SDK\Trace\SpanProcessorInterface;
 use OpenTelemetry\SDK\Trace\TracerProvider;
 use UnexpectedValueException;
@@ -52,6 +54,9 @@ final class LangfuseTracing
     /** @var Closure(callable): void */
     private readonly Closure $registerShutdown;
 
+    /** @var Closure(SpanExporterInterface): SpanProcessorInterface */
+    private readonly Closure $exportProcessor;
+
     private ?SpanProcessorInterface $processor = null;
 
     private ?TracerProviderInterface $appProvider = null;
@@ -64,17 +69,44 @@ final class LangfuseTracing
     /**
      * @param ClockInterface|null $clock drives the batch processor's scheduled export, the system clock by default
      * @param (Closure(callable): void)|null $registerShutdown registers the owned provider's shutdown for the end of the process
+     * @param (Closure(SpanExporterInterface): SpanProcessorInterface)|null $exportProcessor
+     *     builds the processor that hands Langfuse's spans to the exporter, a batch processor by default
+     * @param bool $recordsEverything traces even when OpenTelemetry is disabled, and keeps every trace whatever the sample rate
      */
     public function __construct(
         private readonly Container $container,
         private readonly LangfuseConfig $config,
         ?ClockInterface $clock = null,
         ?Closure $registerShutdown = null,
+        ?Closure $exportProcessor = null,
+        private readonly bool $recordsEverything = false,
     ) {
         $this->clock = $clock ?? Clock::getDefault();
         $this->registerShutdown = $registerShutdown ?? static function (callable $shutdown): void {
             ShutdownHandler::register($shutdown);
         };
+        $this->exportProcessor = $exportProcessor ?? $this->batchProcessor(...);
+    }
+
+    /**
+     * An owner for no application that hands each Langfuse span to the exporter
+     * the moment it ends, and registers nothing for the end of the process: what
+     * the testing fake records through. Like the fake, it records whether or
+     * not OpenTelemetry is disabled, and keeps every trace whatever the sample
+     * rate.
+     */
+    public static function recordingTo(SpanExporterInterface $exporter, LangfuseConfig $config): self
+    {
+        $container = new IlluminateContainer();
+        $container->instance(self::SPAN_EXPORTER, $exporter);
+
+        return new self(
+            container: $container,
+            config: $config,
+            registerShutdown: static function (): void {},
+            exportProcessor: static fn(SpanExporterInterface $exporter): SpanProcessorInterface => new SimpleSpanProcessor($exporter),
+            recordsEverything: true,
+        );
     }
 
     /**
@@ -140,7 +172,7 @@ final class LangfuseTracing
 
     private function isDisabled(): bool
     {
-        return ! $this->config->enabled || Sdk::isDisabled();
+        return ! $this->recordsEverything && (! $this->config->enabled || Sdk::isDisabled());
     }
 
     private function buildProcessor(): SpanProcessorInterface
@@ -155,12 +187,20 @@ final class LangfuseTracing
             ));
         }
 
+        return new LangfuseSpanProcessor(
+            ($this->exportProcessor)($exporter),
+            $this->config->tracing->exportScopePrefixes,
+        );
+    }
+
+    private function batchProcessor(SpanExporterInterface $exporter): SpanProcessorInterface
+    {
         // The batch processor exports under the context it is constructed in;
         // the root one keeps whatever span is active now out of every later export.
         $scope = Context::getRoot()->activate();
 
         try {
-            $batch = new BatchSpanProcessor(
+            return new BatchSpanProcessor(
                 exporter: $exporter,
                 clock: $this->clock,
                 maxExportBatchSize: $this->maxExportBatchSize(),
@@ -169,8 +209,6 @@ final class LangfuseTracing
         } finally {
             $scope->detach();
         }
-
-        return new LangfuseSpanProcessor($batch, $this->config->tracing->exportScopePrefixes);
     }
 
     /**
@@ -185,7 +223,7 @@ final class LangfuseTracing
     {
         $provider = new TracerProvider(
             spanProcessors: $this->spanProcessor(),
-            sampler: new LangfuseSampler($this->config->tracing->sampleRate),
+            sampler: new LangfuseSampler($this->recordsEverything ? 1.0 : $this->config->tracing->sampleRate),
             resource: ResourceInfoFactory::defaultResource()->merge(ResourceInfo::create(Attributes::create([
                 'service.name' => $this->config->serviceName,
             ]))),

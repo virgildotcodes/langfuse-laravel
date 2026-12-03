@@ -47,9 +47,15 @@ it('seeds are the first hex characters of the sha256 of the seed', function () {
         ->and(IdGenerator::spanIdFromSeed('order-42'))->toBe(substr($hash, 0, 16));
 });
 
-it('generates a trace id when none is given', function () {
-    expect(IdGenerator::normalizeTraceId(null))->toMatch('/^[0-9a-f]{32}$/')
-        ->and(IdGenerator::normalizeTraceId(''))->toMatch('/^[0-9a-f]{32}$/');
+it('asks for no trace id when none is given', function () {
+    expect(IdGenerator::normalizeTraceId(null))->toBeNull()
+        ->and(IdGenerator::normalizeTraceId(''))->toBeNull();
+});
+
+it('hashes an all-zero trace id, which OpenTelemetry treats as invalid', function () {
+    expect(IdGenerator::normalizeTraceId(str_repeat('0', 32)))->toBe(IdGenerator::traceIdFromSeed(str_repeat('0', 32)))
+        ->and(IdGenerator::normalizeTraceId('00000000-0000-0000-0000-000000000000'))
+        ->toBe(IdGenerator::traceIdFromSeed('00000000-0000-0000-0000-000000000000'));
 });
 
 it('keeps a 32 hex trace id and lowercases it', function () {

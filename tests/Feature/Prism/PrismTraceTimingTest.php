@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Prism\Prism\Facades\Prism;
 use Prism\Prism\PrismManager;
@@ -10,6 +9,8 @@ use Prism\Prism\Providers\Provider;
 use Prism\Prism\Testing\TextResponseFake;
 use Prism\Prism\Text\Request as TextRequest;
 use Prism\Prism\Text\Response as TextResponse;
+use Tests\Support\LangfuseTestState;
+use Tests\Support\OtlpWire;
 use VirgilDotCodes\Langfuse\LangfuseFacade;
 
 beforeEach(function () {
@@ -24,12 +25,7 @@ beforeEach(function () {
         'langfuse.prism_enabled' => true,
     ]);
 
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Config\LangfuseConfig::class);
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\EventBatcherInterface::class);
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\OtelTraceApiClientInterface::class);
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface::class);
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Objects\OpenObservationRegistry::class);
-    $this->app->forgetInstance(PrismManager::class);
+    LangfuseTestState::freshConfig($this->app);
 
     $provider = new \VirgilDotCodes\Langfuse\LangfuseServiceProvider($this->app);
     $provider->register();
@@ -63,19 +59,7 @@ function exportedPrismSpans(): array
 {
     LangfuseFacade::flush();
 
-    $spans = [];
-
-    Http::assertSent(function (Request $request) use (&$spans) {
-        /** @var array<string, mixed> $body */
-        $body = json_decode($request->body(), true);
-        $spans = $body['resourceSpans'][0]['scopeSpans'][0]['spans'];
-
-        return true;
-    });
-
-    $byName = array_column($spans, null, 'name');
-
-    return ['root' => $byName['prism-delayed-model'], 'generation' => $byName['delayed-model']];
+    return ['root' => OtlpWire::named('prism-delayed-model'), 'generation' => OtlpWire::named('delayed-model')];
 }
 
 function expectRootEnclosesGeneration(array $root, array $generation): void

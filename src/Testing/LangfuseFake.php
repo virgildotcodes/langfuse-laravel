@@ -4,12 +4,17 @@ declare(strict_types=1);
 
 namespace VirgilDotCodes\Langfuse\Testing;
 
+use Closure;
+use OpenTelemetry\SDK\Trace\SpanDataInterface;
+use OpenTelemetry\SDK\Trace\SpanExporter\InMemoryExporter;
 use PHPUnit\Framework\Assert;
 use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
+use VirgilDotCodes\Langfuse\Config\TracingConfig;
 use VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\PromptInterface;
 use VirgilDotCodes\Langfuse\Contracts\TraceContextResolverInterface;
 use VirgilDotCodes\Langfuse\Dto\CreatePromptBody;
+use VirgilDotCodes\Langfuse\Dto\IdGenerator;
 use VirgilDotCodes\Langfuse\Dto\PromptFactory;
 use VirgilDotCodes\Langfuse\Dto\PromptListResponse;
 use VirgilDotCodes\Langfuse\Dto\ScoreBody;
@@ -18,17 +23,24 @@ use VirgilDotCodes\Langfuse\Exceptions\PromptNotFoundException;
 use VirgilDotCodes\Langfuse\Objects\LangfuseTrace;
 use VirgilDotCodes\Langfuse\Objects\NullLangfuseTrace;
 use VirgilDotCodes\Langfuse\Objects\OpenObservationRegistry;
-use VirgilDotCodes\Langfuse\Otlp\OtlpRequestFactory;
 use VirgilDotCodes\Langfuse\Prompt\CurrentPromptRegistry;
 use VirgilDotCodes\Langfuse\Testing\Concerns\AssertsTracing;
 use VirgilDotCodes\Langfuse\Testing\Concerns\FakesDatasets;
 use VirgilDotCodes\Langfuse\Testing\Concerns\FakesExperiments;
 use VirgilDotCodes\Langfuse\Testing\Concerns\FakesReads;
+use VirgilDotCodes\Langfuse\Tracing\EncodedSpans;
+use VirgilDotCodes\Langfuse\Tracing\LangfuseTracing;
 use VirgilDotCodes\Langfuse\Tracing\NullTraceContextResolver;
+use VirgilDotCodes\Langfuse\Tracing\OtlpJsonEncoder;
 
 /**
  * Test double mirroring the full LangfuseClientInterface; its weighted method
  * count scales with the interface and is expected to be high.
+ *
+ * It traces through its own in-memory OpenTelemetry setup - the same tracer
+ * provider, attribute mapping and span processor as the real client - so every
+ * observation is recorded the moment it ends, exactly as it would be sent.
+ * Nothing leaves the process, and nothing needs a Laravel application.
  *
  * @SuppressWarnings("PHPMD.ExcessiveClassComplexity")
  */
@@ -39,9 +51,15 @@ class LangfuseFake implements LangfuseClientInterface
     use FakesExperiments;
     use FakesReads;
 
-    private readonly RecordingEventBatcher $batcher;
+    private readonly RecordingScoreBatcher $batcher;
 
     private readonly OpenObservationRegistry $observationRegistry;
+
+    private readonly InMemoryExporter $recorded;
+
+    private readonly LangfuseTracing $tracing;
+
+    private readonly LangfuseConfig $tracingConfig;
 
     private LangfuseTrace $currentTrace;
 
@@ -51,19 +69,32 @@ class LangfuseFake implements LangfuseClientInterface
     /** @var array<CreatePromptBody> */
     private array $createdPrompts = [];
 
+    /**
+     * @param (Closure(): ((callable(mixed): mixed)|null))|null $mask reads a mask to apply to exported()
+     *     when none was set on the fake itself, such as the application's Langfuse::mask()
+     */
     public function __construct(
         private readonly CurrentPromptRegistry $promptRegistry = new CurrentPromptRegistry(),
         private readonly ?LangfuseConfig $config = null,
         private readonly TraceContextResolverInterface $contextResolver = new NullTraceContextResolver(),
+        private readonly ?Closure $mask = null,
     ) {
-        $this->batcher = new RecordingEventBatcher();
+        $this->batcher = new RecordingScoreBatcher();
         $this->observationRegistry = new OpenObservationRegistry();
         $this->currentTrace = new NullLangfuseTrace();
-    }
+        $this->recorded = new InMemoryExporter();
 
-    public function recorder(): RecordingEventBatcher
-    {
-        return $this->batcher;
+        // Always on, whatever the application's config says, like the fake itself.
+        $this->tracingConfig = new LangfuseConfig(
+            publicKey: 'pk-fake',
+            secretKey: 'sk-fake',
+            serviceName: $config->serviceName ?? 'laravel',
+            environment: $config?->environment,
+            release: $config?->release,
+            tracing: $config->tracing ?? new TracingConfig(),
+        );
+
+        $this->tracing = LangfuseTracing::recordingTo($this->recorded, $this->tracingConfig);
     }
 
     public function registry(): OpenObservationRegistry
@@ -77,9 +108,15 @@ class LangfuseFake implements LangfuseClientInterface
             body: $this->applyTraceContext(
                 $body->withEnvironment($this->config?->environment)->withRelease($this->config?->release),
             ),
+            tracing: $this->tracing,
             batcher: $this->batcher,
             registry: $this->observationRegistry,
         );
+    }
+
+    public function createTraceId(?string $seed = null): string
+    {
+        return $seed === null ? IdGenerator::traceId() : IdGenerator::traceIdFromSeed($seed);
     }
 
     /**
@@ -112,17 +149,59 @@ class LangfuseFake implements LangfuseClientInterface
     }
 
     /**
-     * The OTLP request bodies a flush would post, for payload-level assertions.
+     * Every observation that has ended, in the order it ended.
      *
-     * @return array<int, array<string, mixed>>
+     * @return list<RecordedObservation>
+     */
+    public function observations(): array
+    {
+        return array_values(array_map(
+            fn(SpanDataInterface $span): RecordedObservation => new RecordedObservation($span),
+            $this->recorded->getSpans(),
+        ));
+    }
+
+    /**
+     * @return list<ScoreBody>
+     */
+    public function scores(): array
+    {
+        return $this->batcher->scores();
+    }
+
+    /**
+     * Masks what exported() returns, as Langfuse::mask() does for the real
+     * client; null stops masking.
+     *
+     * @param (callable(mixed): mixed)|null $mask
+     */
+    public function mask(?callable $mask): void
+    {
+        $this->tracing->mask($mask);
+    }
+
+    /**
+     * The OTLP/JSON request bodies the real client would post for what has
+     * ended so far, decoded, for payload-level assertions.
+     *
+     * @return list<array<string, mixed>>
      */
     public function exported(): array
     {
-        $factory = new OtlpRequestFactory($this->config ?? new LangfuseConfig(publicKey: 'pk-fake', secretKey: 'sk-fake'));
+        $encoder = new OtlpJsonEncoder(
+            mask: fn(): ?callable => $this->tracing->currentMask() ?? ($this->mask === null ? null : ($this->mask)()),
+            environment: $this->tracingConfig->environment,
+            release: $this->tracingConfig->release,
+        );
 
         return array_map(
-            fn(\VirgilDotCodes\Langfuse\Dto\Otlp\OtlpExportRequest $request): array => $request->toArray(),
-            $factory->build($this->batcher->observations()),
+            static function (EncodedSpans $body): array {
+                /** @var array<string, mixed> $decoded */
+                $decoded = json_decode($body->json, true, flags: JSON_THROW_ON_ERROR);
+
+                return $decoded;
+            },
+            $encoder->encode($this->recorded->getSpans(), $this->tracingConfig->tracing->maxRequestBytes),
         );
     }
 
@@ -132,8 +211,8 @@ class LangfuseFake implements LangfuseClientInterface
     }
 
     /**
-     * Mirrors LangfuseClient, except that the registry keeps what was recorded
-     * so assertions can still see it.
+     * Mirrors LangfuseClient, except that what was recorded is kept so
+     * assertions can still see it.
      */
     public function shutdown(): void
     {

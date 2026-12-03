@@ -5,15 +5,13 @@ declare(strict_types=1);
 namespace VirgilDotCodes\Langfuse\Contracts;
 
 use VirgilDotCodes\Langfuse\Dto\ScoreBody;
-use VirgilDotCodes\Langfuse\Tracing\CompletedObservation;
 
-interface EventBatcherInterface
+/**
+ * Buffers scores for Langfuse's scores endpoint. Spans take their own path,
+ * through the OpenTelemetry span processor.
+ */
+interface ScoreBatcherInterface
 {
-    /**
-     * Queues one finished observation for the OTLP endpoint.
-     */
-    public function enqueue(CompletedObservation $observation): void;
-
     /**
      * Queues one score for the scores endpoint.
      */
@@ -22,7 +20,7 @@ interface EventBatcherInterface
     public function flush(): void;
 
     /**
-     * Queued observations and scores waiting to be sent.
+     * Queued scores waiting to be sent.
      */
     public function count(): int;
 }

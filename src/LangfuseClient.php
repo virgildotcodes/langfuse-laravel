@@ -8,7 +8,6 @@ use Illuminate\Support\Facades\Log;
 use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
 use VirgilDotCodes\Langfuse\Contracts\DatasetApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\DatasetItemApiClientInterface;
-use VirgilDotCodes\Langfuse\Contracts\EventBatcherInterface;
 use VirgilDotCodes\Langfuse\Contracts\ExperimentApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\MetricsApiClientInterface;
@@ -16,6 +15,7 @@ use VirgilDotCodes\Langfuse\Contracts\ObservationApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\PromptApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\PromptInterface;
 use VirgilDotCodes\Langfuse\Contracts\ScoreApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\ScoreBatcherInterface;
 use VirgilDotCodes\Langfuse\Contracts\TraceContextResolverInterface;
 use VirgilDotCodes\Langfuse\Dto\CreateDatasetBody;
 use VirgilDotCodes\Langfuse\Dto\CreateDatasetItemBody;
@@ -30,6 +30,7 @@ use VirgilDotCodes\Langfuse\Dto\ExperimentItemQuery;
 use VirgilDotCodes\Langfuse\Dto\ExperimentListResponse;
 use VirgilDotCodes\Langfuse\Dto\ExperimentQuery;
 use VirgilDotCodes\Langfuse\Dto\ExperimentResponse;
+use VirgilDotCodes\Langfuse\Dto\IdGenerator;
 use VirgilDotCodes\Langfuse\Dto\MetricQuery;
 use VirgilDotCodes\Langfuse\Dto\MetricsResponse;
 use VirgilDotCodes\Langfuse\Dto\ObservationListResponse;
@@ -46,6 +47,7 @@ use VirgilDotCodes\Langfuse\Objects\NullLangfuseTrace;
 use VirgilDotCodes\Langfuse\Objects\OpenObservationRegistry;
 use VirgilDotCodes\Langfuse\Prompt\CurrentPromptRegistry;
 use VirgilDotCodes\Langfuse\Prompt\PromptManager;
+use VirgilDotCodes\Langfuse\Tracing\LangfuseTracing;
 use VirgilDotCodes\Langfuse\Tracing\NullTraceContextResolver;
 
 /**
@@ -56,7 +58,8 @@ class LangfuseClient implements LangfuseClientInterface
     private LangfuseTrace $currentTrace;
 
     public function __construct(
-        private readonly EventBatcherInterface $batcher,
+        private readonly ScoreBatcherInterface $batcher,
+        private readonly LangfuseTracing $tracing,
         private readonly LangfuseConfig $config,
         private readonly PromptManager $promptManager,
         private readonly ScoreApiClientInterface $scoreApiClient,
@@ -79,9 +82,15 @@ class LangfuseClient implements LangfuseClientInterface
             body: $this->applyTraceContext(
                 $body->withEnvironment($this->config->environment)->withRelease($this->config->release),
             ),
+            tracing: $this->tracing,
             batcher: $this->batcher,
             registry: $this->registry,
         );
+    }
+
+    public function createTraceId(?string $seed = null): string
+    {
+        return $seed === null ? IdGenerator::traceId() : IdGenerator::traceIdFromSeed($seed);
     }
 
     /**
@@ -218,14 +227,19 @@ class LangfuseClient implements LangfuseClientInterface
         return $this->experimentApiClient->getExperiment($experimentId, $fromStartTime, $toStartTime);
     }
 
+    /**
+     * Exports the spans that have ended so far and sends the buffered scores.
+     */
     public function flush(): void
     {
+        $this->tracing->forceFlush();
         $this->batcher->flush();
     }
 
     public function shutdown(): void
     {
         $this->registry->endAll();
+        $this->tracing->forceFlush();
         $this->batcher->flush();
 
         // The unit of work is over: drop the references so a long-running process

@@ -13,7 +13,6 @@ use Prism\Prism\Text\Response as TextResponse;
 use Prism\Prism\Text\Step;
 use Prism\Prism\ValueObjects\Meta;
 use Prism\Prism\ValueObjects\Usage as PrismUsage;
-use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
 use VirgilDotCodes\Langfuse\Dto\TextPrompt;
 use VirgilDotCodes\Langfuse\Dto\TraceBody;
 use VirgilDotCodes\Langfuse\Objects\LangfuseGeneration;
@@ -32,10 +31,7 @@ beforeEach(function () {
 
 function makeTracingClient(): LangfuseFake
 {
-    return new LangfuseFake(
-        new CurrentPromptRegistry(),
-        new LangfuseConfig(publicKey: 'pk', secretKey: 'sk'),
-    );
+    return new LangfuseFake();
 }
 
 /**
@@ -277,8 +273,8 @@ it('reuses an adopted trace across multiple calls and leaves it open', function 
         ->and($fake->generations())->toHaveCount(2)
         ->and($trace->hasEnded())->toBeFalse();
 
-    foreach (prismGenerationBodies($fake) as $body) {
-        expect($body['traceId'])->toBe($trace->getId());
+    foreach ($fake->generations() as $generation) {
+        expect($generation->getTraceId())->toBe($trace->getId());
     }
 });
 

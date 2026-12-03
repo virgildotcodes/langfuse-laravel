@@ -34,6 +34,12 @@ interface LangfuseClientInterface
 {
     public function trace(TraceBody $body): LangfuseTrace;
 
+    /**
+     * A 32 hex trace id: random, or derived from the seed (the first 16 bytes
+     * of its SHA-256), so the same seed always names the same trace.
+     */
+    public function createTraceId(?string $seed = null): string;
+
     public function currentTrace(): LangfuseTrace;
 
     public function setCurrentTrace(LangfuseTrace $trace): void;
