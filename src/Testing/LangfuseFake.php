@@ -362,6 +362,17 @@ class LangfuseFake implements LangfuseClientInterface, UnitOfWorkClientInterface
         return $this->projects[$name] ??= $this->fakeOf($name);
     }
 
+    /**
+     * The prompt this fake last resolved, which the integrations link to the
+     * next generation they record for its project.
+     *
+     * @internal for the integrations, through LangfuseProjects
+     */
+    public function pendingPrompts(): CurrentPromptRegistry
+    {
+        return $this->promptRegistry;
+    }
+
     private function fakeOf(string $project): self
     {
         $fake = new self(

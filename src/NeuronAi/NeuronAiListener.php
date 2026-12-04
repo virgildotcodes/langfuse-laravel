@@ -7,7 +7,6 @@ namespace VirgilDotCodes\Langfuse\NeuronAi;
 use Closure;
 use DateTimeImmutable;
 use DateTimeZone;
-use Illuminate\Container\Container;
 use NeuronAI\Agent\Observability\InferenceStart;
 use NeuronAI\Agent\Observability\InferenceStop;
 use NeuronAI\Agent\Observability\ToolCalled;
@@ -22,7 +21,6 @@ use NeuronAI\Workflow\Observability\WorkflowEnd;
 use NeuronAI\Workflow\Observability\WorkflowError;
 use NeuronAI\Workflow\Observability\WorkflowStart;
 use Throwable;
-use VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface;
 use VirgilDotCodes\Langfuse\Dto\EventBody;
 use VirgilDotCodes\Langfuse\Dto\GenerationBody;
 use VirgilDotCodes\Langfuse\Dto\SpanBody;
@@ -32,7 +30,7 @@ use VirgilDotCodes\Langfuse\Enums\ObservationType;
 use VirgilDotCodes\Langfuse\Objects\LangfuseGeneration;
 use VirgilDotCodes\Langfuse\Objects\LangfuseSpan;
 use VirgilDotCodes\Langfuse\Objects\LangfuseTrace;
-use VirgilDotCodes\Langfuse\Objects\NullLangfuseTrace;
+use VirgilDotCodes\Langfuse\Projects\ProjectInUse;
 use VirgilDotCodes\Langfuse\Prompt\CurrentPromptRegistry;
 
 /**
@@ -41,18 +39,27 @@ use VirgilDotCodes\Langfuse\Prompt\CurrentPromptRegistry;
  *     $agent->subscribe(ObservabilityEvent::class, NeuronAiListener::make());
  *
  * Generations and spans are parented on the trace explicitly and never activated.
+ * A run records into the Langfuse project in use when it starts - inside
+ * `Langfuse::project('b')->observe()`, project `b` - until it ends.
  */
 class NeuronAiListener
 {
     /** @var array<class-string<ObservabilityEvent>, Closure> */
     private array $handlers;
 
-    private ?LangfuseTrace $trace = null;
+    /**
+     * The runs of each project in use, by its client.
+     *
+     * @var array<int, NeuronProjectRuns>
+     */
+    private array $projects = [];
 
-    /** Whether this listener created the trace itself, and may therefore end it. */
-    private bool $ownsTrace = false;
-
-    private NeuronRuns $runs;
+    /**
+     * The project each run records into.
+     *
+     * @var array<string, NeuronProjectRuns>
+     */
+    private array $runProjects = [];
 
     /**
      * The generations of inferences that started and have not stopped, by run
@@ -69,13 +76,12 @@ class NeuronAiListener
     private array $retrievals = [];
 
     /**
-     * @param ?CurrentPromptRegistry $prompts When null, the registry of the current
-     *                                        request or job, resolved for each inference.
+     * @param ?CurrentPromptRegistry $prompts When null, the pending prompt of the
+     *                                        project each run records into.
      */
     public function __construct(
         private readonly ?CurrentPromptRegistry $prompts = null,
     ) {
-        $this->runs = new NeuronRuns();
         $this->handlers = [
             WorkflowStart::class => $this->workflowStart(...),
             WorkflowEnd::class => $this->workflowEnd(...),
@@ -107,26 +113,31 @@ class NeuronAiListener
     {
         $this->getOrCreateTrace($event);
 
-        $this->runs->start(NeuronRuns::runOf($event));
+        $this->projectOf($event)->runs->start(NeuronRuns::runOf($event));
     }
 
     /**
-     * A nested run ends only what it opened; the trace ends with the outermost run.
+     * A nested run ends only what it opened; the trace ends with the outermost
+     * run of its project.
      */
     private function workflowEnd(WorkflowEnd $event): void
     {
         $run = NeuronRuns::runOf($event);
-        $failure = $this->runs->failureOf($run, $event->state);
+        $project = $this->projectOf($event);
+        $failure = $project->runs->failureOf($run, $event->state);
 
         $this->endRun($event, $run, $failure);
 
-        if (! $this->runs->leave($run)) {
+        if (! $project->runs->leave($run)) {
+            unset($this->runProjects[$run]);
+
             return;
         }
 
         $this->endTrace($event, $failure);
+        $this->forget($project);
 
-        $this->langfuse()->flush();
+        $project->project->client->flush();
     }
 
     /**
@@ -134,7 +145,7 @@ class NeuronAiListener
      */
     private function workflowError(WorkflowError $event): void
     {
-        $this->runs->recordError(NeuronRuns::runOf($event), $event->exception);
+        $this->projectOf($event)->runs->recordError(NeuronRuns::runOf($event), $event->exception);
     }
 
     /**
@@ -358,7 +369,9 @@ class NeuronAiListener
     {
         $body = new GenerationBody(name: 'inference', input: $input);
 
-        return $this->getOrCreateTrace($event)->generation($body->withPrompt($this->prompts()->consume()));
+        $prompt = $this->projectOf($event)->project->prompts->consume();
+
+        return $this->getOrCreateTrace($event)->generation($body->withPrompt($prompt));
     }
 
     /**
@@ -381,12 +394,9 @@ class NeuronAiListener
     private function endTrace(WorkflowEnd $event, ?Throwable $failure): void
     {
         $trace = $this->getOrCreateTrace($event);
-        $owned = $this->ownsTrace;
+        $project = $this->projectOf($event);
 
-        $this->trace = null;
-        $this->ownsTrace = false;
-
-        if (! $owned) {
+        if (! $project->releaseTrace()) {
             return;
         }
 
@@ -403,35 +413,17 @@ class NeuronAiListener
             level: $failure === null ? null : ObservationLevel::ERROR,
         );
 
-        $this->langfuse()->setCurrentTrace(new NullLangfuseTrace());
+        $project->clearCurrentTrace();
     }
 
     private function getOrCreateTrace(ObservabilityEvent $event): LangfuseTrace
     {
-        if ($this->trace !== null) {
-            return $this->trace;
-        }
-
-        $existing = $this->langfuse()->currentTrace();
-
-        if (! $existing instanceof NullLangfuseTrace) {
-            $this->trace = $existing;
-
-            return $existing;
-        }
-
-        $trace = $this->langfuse()->trace(new TraceBody(
+        return $this->projectOf($event)->trace(fn(): TraceBody => new TraceBody(
             name: 'neuron-ai-' . class_basename($event->source ?? $event),
             metadata: [
                 'source' => 'neuron-ai-auto-instrumentation',
             ],
         ));
-
-        $this->langfuse()->setCurrentTrace($trace);
-        $this->trace = $trace;
-        $this->ownsTrace = true;
-
-        return $trace;
     }
 
     private function formatTime(float $microtime): string
@@ -445,21 +437,35 @@ class NeuronAiListener
         return $dt->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d\TH:i:s.u\Z');
     }
 
-    private function prompts(): CurrentPromptRegistry
+    /**
+     * The project the event's run records into: the project in use when the
+     * run's first event arrived. Resolved per run, so building the listener
+     * constructs no client and an agent that outlives its unit of work reports
+     * to the current one.
+     */
+    private function projectOf(ObservabilityEvent $event): NeuronProjectRuns
     {
-        return $this->prompts ?? Container::getInstance()->make(CurrentPromptRegistry::class);
+        return $this->runProjects[NeuronRuns::runOf($event)] ??= $this->projectInUse();
     }
 
     /**
-     * The client of the current request or job, resolved for each operation,
-     * so building the listener constructs no client and an agent that outlives
-     * its unit of work reports to the current one.
+     * The runs of the project in use, which a run started in that project
+     * joins - so a nested run of the same project shares its caller's trace.
      */
-    private function langfuse(): LangfuseClientInterface
+    private function projectInUse(): NeuronProjectRuns
     {
-        /** @var LangfuseClientInterface $langfuse */
-        $langfuse = Container::getInstance()->make(LangfuseClientInterface::class);
+        $project = ProjectInUse::resolve(prompts: $this->prompts);
 
-        return $langfuse;
+        return $this->projects[spl_object_id($project->client)] ??= new NeuronProjectRuns($project);
+    }
+
+    /**
+     * Forgets a project whose outermost run ended, with every run recorded
+     * into it, so the next run starts a trace of its own.
+     */
+    private function forget(NeuronProjectRuns $project): void
+    {
+        $this->projects = array_filter($this->projects, fn(NeuronProjectRuns $open): bool => $open !== $project);
+        $this->runProjects = array_filter($this->runProjects, fn(NeuronProjectRuns $open): bool => $open !== $project);
     }
 }

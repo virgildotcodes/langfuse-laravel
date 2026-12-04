@@ -345,6 +345,38 @@ it('keeps a default generator in the default project when it is resumed inside B
     expect(contextScoresByProject())->toBe(['default' => ['default-stream-1', 'default-stream-2']]);
 });
 
+it('keeps a Prism stream created in B in B when it is iterated outside, with OpenTelemetry disabled', function () {
+    $this->app->register(\Prism\Prism\PrismServiceProvider::class);
+    config(['langfuse.prism_enabled' => true]);
+
+    contextWithOtelDisabled(function (): void {
+        $provider = new \VirgilDotCodes\Langfuse\LangfuseServiceProvider(app());
+        $provider->register();
+        $provider->boot();
+
+        app(\Prism\Prism\PrismManager::class)->extend('scoring', fn() => new class () extends \Prism\Prism\Providers\Provider {
+            public function stream(\Prism\Prism\Text\Request $request): Generator
+            {
+                Langfuse::score(contextScore('prism-chunk'));
+
+                yield new \Prism\Prism\Streaming\Events\TextDeltaEvent(id: '1', timestamp: time(), delta: 'Hello', messageId: 'msg-1');
+            }
+        });
+
+        $stream = null;
+
+        Langfuse::project('b')->observe('b-work', function () use (&$stream): void {
+            $stream = app(\Prism\Prism\PrismManager::class)->resolve('scoring')->stream(
+                \Prism\Prism\Facades\Prism::text()->using('scoring', 'stream-model')->withPrompt('Hello')->toRequest(),
+            );
+        });
+
+        iterator_to_array($stream, false);
+    });
+
+    expect(contextScoresByProject())->toBe(['b' => ['prism-chunk']]);
+});
+
 it('chains B\'s wrapper and observation under A\'s observation in one trace, marking only B\'s wrapper as B\'s root and keeping A\'s attributes out of B', function () {
     Langfuse::project('a')->observe('a-work', fn() => Langfuse::project('a')->propagateAttributes([
         'userId' => 'user-a',

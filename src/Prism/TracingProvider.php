@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace VirgilDotCodes\Langfuse\Prism;
 
 use Generator;
-use Illuminate\Container\Container;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Log;
 use Prism\Prism\Audio\AudioResponse as TextToSpeechResponse;
@@ -29,6 +28,7 @@ use VirgilDotCodes\Langfuse\Dto\GenerationBody;
 use VirgilDotCodes\Langfuse\Dto\TraceBody;
 use VirgilDotCodes\Langfuse\Objects\LangfuseTrace;
 use VirgilDotCodes\Langfuse\Objects\NullLangfuseTrace;
+use VirgilDotCodes\Langfuse\Projects\ProjectInUse;
 use VirgilDotCodes\Langfuse\Prompt\CurrentPromptRegistry;
 
 /**
@@ -38,10 +38,12 @@ use VirgilDotCodes\Langfuse\Prompt\CurrentPromptRegistry;
  * under them.
  *
  * Without explicit overrides, the Langfuse client and prompt registry are
- * resolved from the active container when each Prism operation is called, so a
- * provider resolved once keeps recording on the current scope's client after
- * Octane or a queue worker resets scoped instances, and a stream records on
- * the client of the scope it was created in.
+ * those of the project in use - inside `Langfuse::project('b')->observe()`,
+ * project `b`'s - resolved from the active container when each Prism
+ * operation is called, so a provider resolved once keeps recording on the
+ * current scope's client after Octane or a queue worker resets scoped
+ * instances, and a stream records on the client of the scope and project it
+ * was created in.
  */
 class TracingProvider extends Provider
 {
@@ -137,8 +139,9 @@ class TracingProvider extends Provider
     private function open(TextRequest|StructuredRequest $request): ?PrismGeneration
     {
         try {
-            $langfuse = $this->langfuse();
-            $body = $this->buildGenerationBody($request)->withPrompt($this->prompts()->consume());
+            $project = ProjectInUse::resolve($this->langfuse, $this->prompts);
+            $langfuse = $project->client;
+            $body = $this->buildGenerationBody($request)->withPrompt($project->prompts->consume());
             $active = $langfuse->currentObservation();
 
             if ($active !== null) {
@@ -185,16 +188,6 @@ class TracingProvider extends Provider
                 'source' => 'prism-auto-instrumentation',
             ],
         ));
-    }
-
-    private function langfuse(): LangfuseClientInterface
-    {
-        return $this->langfuse ?? Container::getInstance()->make(LangfuseClientInterface::class);
-    }
-
-    private function prompts(): CurrentPromptRegistry
-    {
-        return $this->prompts ?? Container::getInstance()->make(CurrentPromptRegistry::class);
     }
 
     /**

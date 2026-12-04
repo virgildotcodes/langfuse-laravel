@@ -16,6 +16,7 @@ use VirgilDotCodes\Langfuse\Contracts\ScoreBatcherInterface;
 use VirgilDotCodes\Langfuse\Contracts\TraceContextResolverInterface;
 use VirgilDotCodes\Langfuse\LangfuseClient;
 use VirgilDotCodes\Langfuse\Objects\OpenObservationRegistry;
+use VirgilDotCodes\Langfuse\Prompt\CurrentPromptRegistry;
 use VirgilDotCodes\Langfuse\Testing\LangfuseFake;
 use VirgilDotCodes\Langfuse\Tracing\LangfuseTracing;
 use VirgilDotCodes\Langfuse\Tracing\ProjectFrame;
@@ -36,6 +37,9 @@ final class LangfuseProjects
 {
     /** @var array<string, LangfuseClientInterface> */
     private array $clients = [];
+
+    /** @var array<string, CurrentPromptRegistry> The pending prompt of each other project's client. */
+    private array $prompts = [];
 
     public function __construct(
         private readonly Container $container,
@@ -68,10 +72,46 @@ final class LangfuseProjects
      */
     public function current(): LangfuseClientInterface
     {
+        return $this->project($this->currentName());
+    }
+
+    /**
+     * The pending prompt of the project in use: the prompt its client last
+     * resolved, which an integration links to the next generation it records
+     * for that project.
+     */
+    public function currentPrompts(): CurrentPromptRegistry
+    {
+        return $this->prompts($this->currentName());
+    }
+
+    /**
+     * The pending prompt of the named project's client.
+     *
+     * @throws InvalidArgumentException for a project that is not configured
+     */
+    public function prompts(string $name): CurrentPromptRegistry
+    {
+        if ($name === ProjectsConfig::DEFAULT) {
+            /** @var CurrentPromptRegistry */
+            return $this->container->make(CurrentPromptRegistry::class);
+        }
+
+        if ($this->fake !== null) {
+            return $this->fake->project($name)->pendingPrompts();
+        }
+
+        $this->project($name);
+
+        return $this->prompts[$name];
+    }
+
+    private function currentName(): string
+    {
         $frame = ProjectFrame::from(Context::getCurrent());
 
         // A suppressed frame records into no project; until its own client exists it falls back to the default.
-        return $this->project(is_string($frame) ? $frame : ProjectsConfig::DEFAULT);
+        return is_string($frame) ? $frame : ProjectsConfig::DEFAULT;
     }
 
     private function build(string $name): LangfuseClientInterface
@@ -92,6 +132,7 @@ final class LangfuseProjects
             experimentApiClient: $services->experimentApiClient($name),
             registry: $this->make(OpenObservationRegistry::class),
             contextResolver: $this->make(TraceContextResolverInterface::class),
+            promptRegistry: $this->prompts[$name] = new CurrentPromptRegistry(),
             projectApiClient: $services->projectApiClient($name),
             project: $name,
             scopes: $this->make(ScopeStack::class),
@@ -108,6 +149,22 @@ final class LangfuseProjects
     {
         /** @var T */
         return $this->container->make($abstract);
+    }
+
+    /**
+     * The pending prompt of the project whose client this is, or null for a
+     * client that is none of the unit's projects'.
+     */
+    public function promptsOf(LangfuseClientInterface $client): ?CurrentPromptRegistry
+    {
+        if ($client === $this->container->make(LangfuseClientInterface::class)) {
+            return $this->prompts(ProjectsConfig::DEFAULT);
+        }
+
+        // A name like `0` is an integer key here, so any key found is the project's.
+        $name = array_search($client, $this->clients, true);
+
+        return $name === false ? null : $this->prompts[$name];
     }
 
     /**

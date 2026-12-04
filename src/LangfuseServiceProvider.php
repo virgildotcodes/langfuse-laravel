@@ -347,7 +347,11 @@ class LangfuseServiceProvider extends ServiceProvider
             return;
         }
 
-        $this->app->scoped(LaravelAi\LaravelAiSubscriber::class);
+        // Built without a prompt registry, so each invocation links the pending
+        // prompt of the project it starts in.
+        $this->app->scoped(LaravelAi\LaravelAiSubscriber::class, fn(Application $app): LaravelAi\LaravelAiSubscriber => new LaravelAi\LaravelAiSubscriber(
+            $app->make(LangfuseConfig::class),
+        ));
 
         Event::subscribe(LaravelAi\LaravelAiSubscriber::class);
     }
@@ -365,8 +369,8 @@ class LangfuseServiceProvider extends ServiceProvider
             return;
         }
 
-        // Built without a prompt registry, so an agent that outlives its unit of
-        // work links the prompts of the current one.
+        // Built without a prompt registry, so each run links the pending prompt
+        // of the project it starts in, in the unit of work it runs in.
         $this->app->scoped(NeuronAi\NeuronAiListener::class, fn(): NeuronAi\NeuronAiListener => new NeuronAi\NeuronAiListener());
     }
 
