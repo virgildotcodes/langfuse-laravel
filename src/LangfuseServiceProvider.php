@@ -264,24 +264,24 @@ class LangfuseServiceProvider extends ServiceProvider
         );
 
         // Built each time the tracing owner builds a project's pipeline, so it
-        // carries the mask of that owner and the project's API client; the
-        // queue and byte budgets are every project's.
+        // carries the mask of that owner and the project's API client and name;
+        // the queue and byte budgets are every project's.
         $this->app->bind(LangfuseTracing::PROJECT_SPAN_EXPORTER, function (Application $app, array $parameters) {
-            $project = $parameters['project'] ?? ProjectsConfig::DEFAULT;
+            $project = is_string($parameters['project'] ?? null) ? $parameters['project'] : ProjectsConfig::DEFAULT;
             /** @var LangfuseConfig $config */
             $config = $app->make(LangfuseConfig::class);
             /** @var ProjectServices $services */
             $services = $app->make(ProjectServices::class);
-            $tracing = $app->make(LangfuseTracing::class);
 
             return new LangfuseSpanExporter(
                 encoder: new OtlpJsonEncoder(
-                    mask: $tracing->currentMask(...),
+                    mask: $app->make(LangfuseTracing::class)->currentMask(...),
                     environment: $config->environment,
                     release: $config->release,
                 ),
-                client: $services->otelTraceClient(is_string($project) ? $project : ProjectsConfig::DEFAULT),
+                client: $services->otelTraceClient($project),
                 config: $config,
+                project: $project,
             );
         });
     }

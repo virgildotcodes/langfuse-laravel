@@ -8,7 +8,6 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Tests\Support\LangfuseTestState;
 use Tests\Support\OtlpWire;
-use VirgilDotCodes\Langfuse\Contracts\ScoreApiClientInterface;
 use VirgilDotCodes\Langfuse\Dto\GenerationBody;
 use VirgilDotCodes\Langfuse\Dto\ScoreBody;
 use VirgilDotCodes\Langfuse\Dto\SpanBody;
@@ -17,6 +16,7 @@ use VirgilDotCodes\Langfuse\Enums\ScoreDataType;
 use VirgilDotCodes\Langfuse\Jobs\SendOtelBatchJob;
 use VirgilDotCodes\Langfuse\Jobs\SendScoresBatchJob;
 use VirgilDotCodes\Langfuse\LangfuseFacade;
+use VirgilDotCodes\Langfuse\Projects\ProjectServices;
 
 const SCORE_DELIVERY_URL = 'https://scores.langfuse.com/api/public/scores';
 const SCORE_DELIVERY_TRACE_ID = 'abcdefabcdefabcdefabcdefabcdefab';
@@ -318,7 +318,7 @@ it('a queued score job sends the same body the synchronous flush sends', functio
 
     expect($jobs)->toHaveCount(1);
 
-    $jobs->first()->handle(app(ScoreApiClientInterface::class));
+    $jobs->first()->handle(app(ProjectServices::class));
 
     [$synchronous, $queued] = sentScoreBodies();
 
@@ -503,7 +503,7 @@ it('keeps nested json objects in score metadata through a queued job', function 
 
     /** @var SendScoresBatchJob $job */
     $job = unserialize(serialize(Queue::pushed(SendScoresBatchJob::class)->first()));
-    $job->handle(app(ScoreApiClientInterface::class));
+    $job->handle(app(ProjectServices::class));
 
     expect(Http::recorded()->first()[0]->body())->toContain('"metadata":{"schema":{},"codes":{"0":"pass","1":"fail"}}');
 });
@@ -550,7 +550,7 @@ it('queues a score whose metadata has protected-property keys from an array cast
 
     /** @var SendScoresBatchJob $job */
     $job = unserialize(serialize(Queue::pushed(SendScoresBatchJob::class)->first()));
-    $job->handle(app(ScoreApiClientInterface::class));
+    $job->handle(app(ProjectServices::class));
 
     expect(Http::recorded()->first()[0]->body())->toContain('"metadata":{"name":"lead","\u0000*\u0000source":"crm"}');
 });

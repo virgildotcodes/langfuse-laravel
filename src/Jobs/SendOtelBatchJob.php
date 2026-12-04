@@ -11,14 +11,19 @@ use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\Jobs\SyncJob;
 use Illuminate\Support\Facades\Log;
 use VirgilDotCodes\Langfuse\Api\OtelTraceApiClient;
+use VirgilDotCodes\Langfuse\Config\ProjectsConfig;
 use VirgilDotCodes\Langfuse\Contracts\OtelTraceApiClientInterface;
 use VirgilDotCodes\Langfuse\Dto\OtelExportResult;
 use VirgilDotCodes\Langfuse\Exceptions\LangfuseExportRetryException;
+use VirgilDotCodes\Langfuse\Projects\ProjectServices;
 
 /**
  * Sends one OTLP/JSON body. The span exporter queues the encoded JSON string,
  * posted byte for byte; an array payload, as the hand-rolled engine and 0.5.0
- * queue it, is encoded when the job runs.
+ * queue it, is encoded when the job runs. The job carries its project's name
+ * and never its keys: the worker sends with that project's credentials from
+ * its own config, and a job from before 0.7.0, with no name, is the default
+ * project's.
  */
 class SendOtelBatchJob implements ShouldQueue
 {
@@ -29,13 +34,22 @@ class SendOtelBatchJob implements ShouldQueue
     public int $tries = 3;
 
     /**
+     * Declared rather than promoted, so a job queued before 0.7.0 reads null
+     * when unserialized instead of leaving it uninitialised.
+     */
+    public ?string $project = null;
+
+    /**
      * @param string|array<string, mixed> $payload
      * @param int $spanCount Recorded at dispatch so a failure can be logged without walking the payload.
      */
     public function __construct(
         public readonly string|array $payload,
-        public readonly int $spanCount = 0,
-    ) {}
+        public readonly int $spanCount,
+        string $project,
+    ) {
+        $this->project = $project;
+    }
 
     /**
      * @return array<int, int>
@@ -45,13 +59,15 @@ class SendOtelBatchJob implements ShouldQueue
         return [10, 60, 300];
     }
 
-    public function handle(OtelTraceApiClientInterface $apiClient): void
+    public function handle(ProjectServices $projects): void
     {
-        $json = is_string($this->payload)
-            ? $this->payload
-            : json_encode($this->payload, OtelTraceApiClient::JSON_FLAGS);
+        $apiClient = $this->apiClient($projects);
 
-        $result = $apiClient->send($json, $this->spanCount);
+        if ($apiClient === null) {
+            return;
+        }
+
+        $result = $apiClient->send($this->json(), $this->spanCount);
 
         // A partial success is already logged by the client and the OTLP spec
         // forbids retrying it.
@@ -77,6 +93,34 @@ class SendOtelBatchJob implements ShouldQueue
             'message' => $exception->getMessage(),
             'spans' => $this->spanCount,
         ]);
+    }
+
+    /**
+     * The client of the job's project, or null - with a warning - when the
+     * worker's config no longer names it: the batch has nowhere to go, and
+     * retrying would not bring the project back.
+     */
+    private function apiClient(ProjectServices $projects): ?OtelTraceApiClientInterface
+    {
+        $project = $this->project ?? ProjectsConfig::DEFAULT;
+
+        if ($projects->has($project)) {
+            return $projects->otelTraceClient($project);
+        }
+
+        Log::warning('Langfuse OTLP batch dropped: its project is not configured', [
+            'project' => $project,
+            'spans' => $this->spanCount,
+        ]);
+
+        return null;
+    }
+
+    private function json(): string
+    {
+        return is_string($this->payload)
+            ? $this->payload
+            : json_encode($this->payload, OtelTraceApiClient::JSON_FLAGS);
     }
 
     private function retry(OtelExportResult $result): void

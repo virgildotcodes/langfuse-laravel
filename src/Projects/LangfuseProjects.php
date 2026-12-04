@@ -180,7 +180,7 @@ final class LangfuseProjects
         }
 
         if ($config->queue !== null) {
-            return new QueuedScoreBatcher($config);
+            return new QueuedScoreBatcher($config, $name);
         }
 
         return new ScoreBatcher($services->scoreApiClient($name), $config);

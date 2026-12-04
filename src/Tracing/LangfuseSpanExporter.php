@@ -21,8 +21,9 @@ use VirgilDotCodes\Langfuse\Jobs\SendOtelBatchJob;
  * Exports spans to Langfuse's OTLP endpoint as OTLP/JSON: sent right away, one
  * request per body within `langfuse.tracing.max_request_bytes`, or - with
  * `langfuse.queue` set - queued as one SendOtelBatchJob per body within
- * `langfuse.queue_max_payload_bytes`. Nothing it meets is thrown at the span
- * processor: a failure is logged and the batch reported as not exported.
+ * `langfuse.queue_max_payload_bytes`, each job naming the exporter's project.
+ * Nothing it meets is thrown at the span processor: a failure is logged and
+ * the batch reported as not exported.
  * Each export completes before it returns, so the SDK's cancellations have
  * nothing to cancel.
  *
@@ -34,6 +35,7 @@ final class LangfuseSpanExporter implements SpanExporterInterface
         private readonly OtlpJsonEncoder $encoder,
         private readonly OtelTraceApiClientInterface $client,
         private readonly LangfuseConfig $config,
+        private readonly string $project,
     ) {}
 
     /**
@@ -129,7 +131,7 @@ final class LangfuseSpanExporter implements SpanExporterInterface
 
     private function job(EncodedSpans $body, string $queue): SendOtelBatchJob
     {
-        return (new SendOtelBatchJob($body->json, $body->spanCount))->onQueue($queue);
+        return (new SendOtelBatchJob($body->json, $body->spanCount, $this->project))->onQueue($queue);
     }
 
     /**

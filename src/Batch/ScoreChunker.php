@@ -37,12 +37,15 @@ readonly class ScoreChunker
     }
 
     /**
+     * Sized as the job that carries them: for the same project, on the same
+     * queue.
+     *
      * @param list<EncodedScore> $scores
      * @return list<list<string>>
      */
-    public static function forQueue(array $scores, int $maxBytes): array
+    public static function forQueue(array $scores, int $maxBytes, string $project, ?string $queue): array
     {
-        $baseBytes = QueuedJobSize::forJob(new SendScoresBatchJob([]));
+        $baseBytes = QueuedJobSize::forJob((new SendScoresBatchJob([], $project))->onQueue($queue));
         $sized = [];
 
         foreach ($scores as $score) {

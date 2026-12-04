@@ -52,6 +52,14 @@ final class ProjectServices
     ) {}
 
     /**
+     * Whether the worker's config names the project.
+     */
+    public function has(string $project): bool
+    {
+        return $this->projects->has($project);
+    }
+
+    /**
      * The project's config: the base config with its keys and base URL.
      */
     public function config(string $project): LangfuseConfig
