@@ -21,6 +21,7 @@ use VirgilDotCodes\Langfuse\Contracts\ScoreApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\ScoreBatcherInterface;
 use VirgilDotCodes\Langfuse\LangfuseFacade;
 use VirgilDotCodes\Langfuse\Objects\OpenObservationRegistry;
+use VirgilDotCodes\Langfuse\Projects\ProjectServices;
 use VirgilDotCodes\Langfuse\Prompt\CurrentPromptRegistry;
 use VirgilDotCodes\Langfuse\Prompt\PromptManager;
 use VirgilDotCodes\Langfuse\Tracing\LangfuseTracing;
@@ -40,6 +41,7 @@ final class LangfuseTestState
         foreach ([
             LangfuseConfig::class,
             ProjectsConfig::class,
+            ProjectServices::class,
             LangfuseTracing::class,
             LangfuseClientInterface::class,
             ScoreBatcherInterface::class,

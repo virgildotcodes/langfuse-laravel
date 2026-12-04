@@ -109,7 +109,7 @@ function flatAttributes(array $span): array
     return $attributes;
 }
 
-it('posts one resourceSpans entry with the SDK resource and the package scope', function () {
+it('posts one resourceSpans entry with the SDK resource and the package scope for the default project', function () {
     $payload = canaryPayload();
     $resource = flatAttributes($payload['resourceSpans'][0]['resource']);
 
@@ -124,6 +124,7 @@ it('posts one resourceSpans entry with the SDK resource and the package scope', 
         ->and($payload['resourceSpans'][0]['scopeSpans'][0]['scope'])->toBe([
             'name' => 'langfuse-laravel',
             'version' => Version::SDK_VERSION,
+            'attributes' => [['key' => 'langfuse.project', 'value' => ['stringValue' => 'default']]],
         ]);
 });
 

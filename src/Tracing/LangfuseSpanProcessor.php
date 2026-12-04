@@ -13,6 +13,7 @@ use OpenTelemetry\SDK\Common\Future\CancellationInterface;
 use OpenTelemetry\SDK\Trace\ReadableSpanInterface;
 use OpenTelemetry\SDK\Trace\ReadWriteSpanInterface;
 use OpenTelemetry\SDK\Trace\SpanProcessorInterface;
+use VirgilDotCodes\Langfuse\Config\ProjectsConfig;
 use VirgilDotCodes\Langfuse\Tracing\Attributes\AttributeEncoder;
 use VirgilDotCodes\Langfuse\Tracing\Attributes\MetadataCap;
 use VirgilDotCodes\Langfuse\Version;
@@ -22,11 +23,13 @@ use WeakMap;
  * The span processor that carries spans to Langfuse, in the package-owned
  * provider or added to the application's own provider.
  *
- * Only spans meant for Langfuse reach the batch processor that exports them:
- * the package's own spans, spans with a `gen_ai.*` attribute, and spans of an
- * instrumentation scope under one of the configured prefixes. A span meant for
- * Langfuse whose parent is not (an incoming request, a host span left out) is
- * marked as the application's root, as the official SDKs do, unless the W3C
+ * Each span goes to one Langfuse project, decided when it starts (see
+ * SpanOwnership), and only spans meant for Langfuse reach that project's export
+ * pipeline: the package's own spans, spans with a `gen_ai.*` attribute, and
+ * spans of an instrumentation scope under one of the configured prefixes. A span
+ * meant for Langfuse whose parent is not sent to the same project (an incoming
+ * request, a host span left out, a span of another project) is marked as the
+ * application's root in its project, as the official SDKs do, unless the W3C
  * baggage already claims its trace for a Langfuse root upstream. A parent only
  * counts as sent when this processor saw it start: a span of another tracer
  * provider never reaches Langfuse through it, whatever its attributes.
@@ -51,7 +54,8 @@ final class LangfuseSpanProcessor implements SpanProcessorInterface
      * @param list<string> $exportScopePrefixes instrumentation scopes, besides the package's own, whose spans are exported
      */
     public function __construct(
-        private readonly SpanProcessorInterface $batch,
+        private readonly ProjectPipelines $pipelines,
+        private readonly SpanOwnership $ownership,
         private readonly array $exportScopePrefixes = [],
     ) {
         $this->started = new WeakMap();
@@ -68,30 +72,46 @@ final class LangfuseSpanProcessor implements SpanProcessorInterface
     public function onStart(ReadWriteSpanInterface $span, ContextInterface $parentContext): void
     {
         $this->started[$span] = true;
+        $project = $this->ownership->decide($span, $parentContext);
         MetadataCap::set($span, $this->propagatedAttributes($parentContext));
 
-        if ($this->isAppRoot($span, $parentContext)) {
+        if ($project !== false && $this->isAppRoot($span, $parentContext, $project)) {
             $span->setAttribute(self::APP_ROOT_ATTRIBUTE, true);
         }
-
-        $this->batch->onStart($span, $parentContext);
     }
 
+    /**
+     * A sampled span meant for Langfuse - judged now, so attributes set while
+     * it ran count - goes to its project's pipeline.
+     */
     public function onEnd(ReadableSpanInterface $span): void
     {
-        if (self::isMeantForLangfuse($span, $this->exportScopePrefixes)) {
-            $this->batch->onEnd($span);
+        $project = $this->ownership->projectOf($span->getContext());
+
+        if (is_string($project) && $this->isSentAsItStands($span)) {
+            $this->pipelines->export($project, $span);
         }
     }
 
+    /**
+     * Flushes every project's pipeline.
+     */
     public function forceFlush(?CancellationInterface $cancellation = null): bool
     {
-        return $this->batch->forceFlush($cancellation);
+        return $this->pipelines->forceFlush($cancellation);
+    }
+
+    /**
+     * Flushes one project's pipeline, leaving the others' spans buffered.
+     */
+    public function forceFlushProject(string $project, ?CancellationInterface $cancellation = null): bool
+    {
+        return $this->pipelines->forceFlushProject($project, $cancellation);
     }
 
     public function shutdown(?CancellationInterface $cancellation = null): bool
     {
-        return $this->batch->shutdown($cancellation);
+        return $this->pipelines->shutdown($cancellation);
     }
 
     /**
@@ -108,14 +128,14 @@ final class LangfuseSpanProcessor implements SpanProcessorInterface
         return $attributes !== [] ? $attributes : PropagatedAttributes::from(Context::getCurrent());
     }
 
-    private function isAppRoot(ReadWriteSpanInterface $span, ContextInterface $parentContext): bool
+    private function isAppRoot(ReadWriteSpanInterface $span, ContextInterface $parentContext, string $project): bool
     {
         $parent = Span::fromContext($parentContext);
 
         if (
             ! $parent->getContext()->isValid()
             || ! self::isMeantForLangfuse($span, $this->exportScopePrefixes)
-            || $this->exports($parent)
+            || $this->exports($parent, $project)
         ) {
             return false;
         }
@@ -124,17 +144,26 @@ final class LangfuseSpanProcessor implements SpanProcessorInterface
     }
 
     /**
-     * Whether this processor sends the span to Langfuse: one it saw start, that
-     * was sampled and that is meant for Langfuse as it stands now. A remote or
-     * non-recording span, one recorded without being sampled - which the batch
-     * processor drops - or one of another tracer provider never is.
+     * Whether this processor sends the span to the Langfuse project: one it saw
+     * start for that project, that was sampled and that is meant for Langfuse
+     * as it stands now. A remote or non-recording span, one recorded without
+     * being sampled - which the pipeline drops - or one of another tracer
+     * provider never is.
      */
-    public function exports(SpanInterface $span): bool
+    public function exports(SpanInterface $span, string $project = ProjectsConfig::DEFAULT): bool
     {
         return $span instanceof ReadableSpanInterface
             && isset($this->started[$span])
-            && $span->getContext()->isSampled()
-            && self::isMeantForLangfuse($span, $this->exportScopePrefixes);
+            && $this->ownership->projectOf($span->getContext()) === $project
+            && $this->isSentAsItStands($span);
+    }
+
+    /**
+     * Sampled, and meant for Langfuse as the span stands now.
+     */
+    private function isSentAsItStands(ReadableSpanInterface $span): bool
+    {
+        return $span->getContext()->isSampled() && self::isMeantForLangfuse($span, $this->exportScopePrefixes);
     }
 
     private function isClaimedByBaggage(string $traceId, ContextInterface $parentContext): bool

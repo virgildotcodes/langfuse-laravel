@@ -32,6 +32,7 @@ use OpenTelemetry\SDK\Trace\SpanProcessorInterface;
 use OpenTelemetry\SDK\Trace\TracerProvider;
 use UnexpectedValueException;
 use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
+use VirgilDotCodes\Langfuse\Config\ProjectsConfig;
 use VirgilDotCodes\Langfuse\Version;
 use WeakMap;
 
@@ -41,14 +42,22 @@ use WeakMap;
  * clones share it. The only request state it holds is which containers - the
  * application, or each Octane clone - have used Langfuse in their unit of work.
  *
- * Nothing is built until first used. The span processor exports through the
- * exporter bound as `langfuse.span_exporter`. Spans are traced with a provider
- * the package owns, unless the application hands over its own provider - which
- * then carries the span processor - through useTracerProvider().
+ * Nothing is built until first used. The span processor routes each span to
+ * its Langfuse project's pipeline, built when the project's first span ends.
+ * The default project exports through the exporter bound as
+ * `langfuse.span_exporter`; another project through the same exporter when
+ * that binding is an instance (as in tests), otherwise through one built for
+ * it by `langfuse.project_span_exporter`. Spans are traced with a provider the
+ * package owns, shared by every project, unless the application hands over its
+ * own provider - which then carries the span processor - through
+ * useTracerProvider().
  */
 final class LangfuseTracing
 {
     public const SPAN_EXPORTER = 'langfuse.span_exporter';
+
+    /** Builds a project's exporter, resolved with the parameter `project`. */
+    public const PROJECT_SPAN_EXPORTER = 'langfuse.project_span_exporter';
 
     /**
      * Room for Langfuse's own attributes on top of whatever an application or
@@ -61,7 +70,7 @@ final class LangfuseTracing
     /** @var Closure(callable): void */
     private readonly Closure $registerShutdown;
 
-    /** @var Closure(SpanExporterInterface): SpanProcessorInterface */
+    /** @var Closure(SpanExporterInterface, string): SpanProcessorInterface */
     private readonly Closure $exportProcessor;
 
     private ?LangfuseSpanProcessor $processor = null;
@@ -79,8 +88,9 @@ final class LangfuseTracing
     /**
      * @param ClockInterface|null $clock drives the batch processor's scheduled export, the system clock by default
      * @param (Closure(callable): void)|null $registerShutdown registers the owned provider's shutdown for the end of the process
-     * @param (Closure(SpanExporterInterface): SpanProcessorInterface)|null $exportProcessor
-     *     builds the processor that hands Langfuse's spans to the exporter, a batch processor by default
+     * @param (Closure(SpanExporterInterface, string): SpanProcessorInterface)|null $exportProcessor
+     *     builds the processor that hands a project's spans to its exporter, given the exporter and
+     *     the project's name; a batch processor by default
      * @param bool $recordsEverything traces even when OpenTelemetry is disabled, and keeps every trace whatever the sample rate
      */
     public function __construct(
@@ -110,6 +120,7 @@ final class LangfuseTracing
     {
         $container = new IlluminateContainer();
         $container->instance(self::SPAN_EXPORTER, $exporter);
+        $container->instance(ProjectsConfig::class, ProjectsConfig::fromArray([]));
 
         return new self(
             container: $container,
@@ -182,7 +193,12 @@ final class LangfuseTracing
         return $langfuseSpan->isRecording() && $this->processor?->sawStart($active) === true;
     }
 
-    public function tracer(): TracerInterface
+    /**
+     * The package's tracer for a Langfuse project: its spans, and the spans
+     * started under them, go to that project. One that is not configured
+     * receives nothing.
+     */
+    public function tracer(string $project = ProjectsConfig::DEFAULT): TracerInterface
     {
         if ($this->isDisabled()) {
             return NoopTracer::getInstance();
@@ -190,19 +206,21 @@ final class LangfuseTracing
 
         $provider = $this->appProvider ?? $this->ownedProvider ??= $this->buildOwnedProvider();
 
-        return $provider->getTracer(Version::SDK_NAME, Version::SDK_VERSION);
+        return $provider->getTracer(Version::SDK_NAME, Version::SDK_VERSION, null, [
+            SpanOwnership::PROJECT_ATTRIBUTE => $project,
+        ]);
     }
 
     /**
      * The context to carry to another process. When its span is one the span
-     * processor sends to Langfuse - judged as it judges a parent: seen by it,
-     * sampled and meant for Langfuse - the W3C baggage claims its trace for a
-     * Langfuse root, so the other process does not mark its own root as the
-     * application's. A claim the baggage already carries from upstream is kept
+     * processor sends to the Langfuse project - judged as it judges a parent:
+     * seen by it for that project, sampled and meant for Langfuse - the W3C
+     * baggage claims its trace for a Langfuse root, so the other process does
+     * not mark its own root as the application's. A claim the baggage already carries from upstream is kept
      * when it is for this trace; one for another trace is stale, and is
      * replaced by this trace's claim or, when there is none, dropped.
      */
-    public function claimed(ContextInterface $context): ContextInterface
+    public function claimed(ContextInterface $context, string $project = ProjectsConfig::DEFAULT): ContextInterface
     {
         $span = Span::fromContext($context);
         $traceId = $span->getContext()->getTraceId();
@@ -213,7 +231,7 @@ final class LangfuseTracing
             return $context;
         }
 
-        $claim = $this->processor?->exports($span) === true ? $traceId : null;
+        $claim = $this->processor?->exports($span, $project) === true ? $traceId : null;
 
         return $claim === $carried ? $context : self::withClaim($baggage, $claim)->storeInContext($context);
     }
@@ -256,12 +274,17 @@ final class LangfuseTracing
     }
 
     /**
-     * Exports the spans that have ended so far. The processor stays usable,
-     * and one that was never built stays unbuilt.
+     * Exports the spans that have ended so far - every project's, or the named
+     * project's alone. The processor stays usable, and one that was never
+     * built stays unbuilt.
      */
-    public function forceFlush(): bool
+    public function forceFlush(?string $project = null): bool
     {
-        return $this->processor?->forceFlush() ?? true;
+        if ($project === null) {
+            return $this->processor?->forceFlush() ?? true;
+        }
+
+        return $this->processor?->forceFlushProject($project) ?? true;
     }
 
     /**
@@ -274,20 +297,63 @@ final class LangfuseTracing
 
     private function buildProcessor(): LangfuseSpanProcessor
     {
-        $exporter = $this->container->make(self::SPAN_EXPORTER);
+        /** @var ProjectsConfig $projects */
+        $projects = $this->container->make(ProjectsConfig::class);
 
+        return new LangfuseSpanProcessor(
+            new ProjectPipelines($this->buildPipeline(...)),
+            new SpanOwnership($projects->names()),
+            $this->config->tracing->exportScopePrefixes,
+        );
+    }
+
+    private function buildPipeline(string $project): SpanProcessorInterface
+    {
+        return ($this->exportProcessor)($this->exporterFor($project), $project);
+    }
+
+    /**
+     * The default project's exporter is the `langfuse.span_exporter` binding.
+     * So is every project's when that binding is an instance: resolved without
+     * parameters, which the container would otherwise build anew.
+     */
+    private function exporterFor(string $project): SpanExporterInterface
+    {
+        if ($project === ProjectsConfig::DEFAULT || $this->sharesExporter()) {
+            return self::exporter(self::SPAN_EXPORTER, $this->container->make(self::SPAN_EXPORTER));
+        }
+
+        return self::exporter(
+            self::PROJECT_SPAN_EXPORTER,
+            $this->container->make(self::PROJECT_SPAN_EXPORTER, ['project' => $project]),
+        );
+    }
+
+    private static function exporter(string $binding, mixed $exporter): SpanExporterInterface
+    {
         if (! $exporter instanceof SpanExporterInterface) {
             throw new UnexpectedValueException(sprintf(
                 'The "%s" binding must resolve to a %s.',
-                self::SPAN_EXPORTER,
+                $binding,
                 SpanExporterInterface::class,
             ));
         }
 
-        return new LangfuseSpanProcessor(
-            ($this->exportProcessor)($exporter),
-            $this->config->tracing->exportScopePrefixes,
-        );
+        return $exporter;
+    }
+
+    /**
+     * Whether `langfuse.span_exporter` is an instance registered with
+     * instance(), whose exporter every project shares. A singleton binding's
+     * exporter, like a plain binding's, is built for the default project
+     * alone: the container counts both an instance and a singleton binding as
+     * shared, so shared without a singleton binding is an instance.
+     */
+    private function sharesExporter(): bool
+    {
+        return $this->container instanceof IlluminateContainer
+            && $this->container->isShared(self::SPAN_EXPORTER)
+                !== ($this->container->getBindings()[self::SPAN_EXPORTER]['shared'] ?? false);
     }
 
     private function batchProcessor(SpanExporterInterface $exporter): SpanProcessorInterface

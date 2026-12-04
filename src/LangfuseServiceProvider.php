@@ -50,6 +50,7 @@ use VirgilDotCodes\Langfuse\Contracts\TraceContextResolverInterface;
 use VirgilDotCodes\Langfuse\Jobs\SendOtelBatchJob;
 use VirgilDotCodes\Langfuse\Jobs\SendScoresBatchJob;
 use VirgilDotCodes\Langfuse\Objects\OpenObservationRegistry;
+use VirgilDotCodes\Langfuse\Projects\ProjectServices;
 use VirgilDotCodes\Langfuse\Prompt\CurrentPromptRegistry;
 use VirgilDotCodes\Langfuse\Prompt\PromptManager;
 use VirgilDotCodes\Langfuse\Tracing\AuthTraceContextResolver;
@@ -81,8 +82,10 @@ class LangfuseServiceProvider extends ServiceProvider
         ], 'langfuse-config');
 
         // Resolved on the booted application so Octane's per-request clones
-        // share one tracing owner, and with it one span processor.
+        // share one tracing owner, and with it one span processor, and one
+        // set of per-project services.
         $this->app->make(LangfuseTracing::class);
+        $this->app->make(ProjectServices::class);
 
         // A span is exported only when it ends, so the terminate hook ends
         // whatever is still open before the final flush.
@@ -249,11 +252,34 @@ class LangfuseServiceProvider extends ServiceProvider
             return new LangfuseTracing($app, $config);
         });
 
-        // Built each time the tracing owner builds its span processor, so it
-        // carries the config, API client and mask of that owner.
-        $this->app->bind(LangfuseTracing::SPAN_EXPORTER, function (Application $app) {
+        $this->app->singleton(ProjectServices::class, function (Application $app) {
+            /** @var ProjectsConfig $projects */
+            $projects = $app->make(ProjectsConfig::class);
             /** @var LangfuseConfig $config */
             $config = $app->make(LangfuseConfig::class);
+
+            return new ProjectServices($app, $projects, $config);
+        });
+
+        $this->registerSpanExporters();
+    }
+
+    private function registerSpanExporters(): void
+    {
+        $this->app->bind(
+            LangfuseTracing::SPAN_EXPORTER,
+            fn(Application $app) => $app->make(LangfuseTracing::PROJECT_SPAN_EXPORTER, ['project' => ProjectsConfig::DEFAULT]),
+        );
+
+        // Built each time the tracing owner builds a project's pipeline, so it
+        // carries the mask of that owner and the project's API client; the
+        // queue and byte budgets are every project's.
+        $this->app->bind(LangfuseTracing::PROJECT_SPAN_EXPORTER, function (Application $app, array $parameters) {
+            $project = $parameters['project'] ?? ProjectsConfig::DEFAULT;
+            /** @var LangfuseConfig $config */
+            $config = $app->make(LangfuseConfig::class);
+            /** @var ProjectServices $services */
+            $services = $app->make(ProjectServices::class);
             $tracing = $app->make(LangfuseTracing::class);
 
             return new LangfuseSpanExporter(
@@ -262,7 +288,7 @@ class LangfuseServiceProvider extends ServiceProvider
                     environment: $config->environment,
                     release: $config->release,
                 ),
-                client: $app->make(OtelTraceApiClientInterface::class),
+                client: $services->otelTraceClient(is_string($project) ? $project : ProjectsConfig::DEFAULT),
                 config: $config,
             );
         });
