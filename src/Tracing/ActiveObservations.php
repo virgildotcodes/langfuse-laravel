@@ -57,22 +57,20 @@ final class ActiveObservations
     /** @var ContextKeyInterface<array{observation: LangfuseSpan|LangfuseGeneration, activeSpanId: string, owner: self}|null>|null */
     private static ?ContextKeyInterface $observationKey = null;
 
-    private readonly ScopeStack $scopes;
-
     /**
      * @param OpenObservationRegistry $registry the registry the client's handles register in
      * @param Closure(string): LangfuseTrace $startTrace starts a trace with the given name through the client
      * @param LangfuseTracing $tracing decides whether an observation is activated: never while tracing is off
      * @param string $project the Langfuse project of the client
+     * @param ScopeStack $scopes the unit of work's stack, which every client attaches its contexts to
      */
     public function __construct(
         private readonly OpenObservationRegistry $registry,
         private readonly Closure $startTrace,
         private readonly LangfuseTracing $tracing,
         private readonly string $project = ProjectsConfig::DEFAULT,
-    ) {
-        $this->scopes = new ScopeStack();
-    }
+        private readonly ScopeStack $scopes = new ScopeStack(),
+    ) {}
 
     /**
      * @param callable(LangfuseSpan|LangfuseGeneration): mixed $fn
@@ -95,7 +93,7 @@ final class ActiveObservations
         if ($result instanceof Generator) {
             return ObservedGenerator::wrap(
                 $result,
-                $this->steppingIn($context, $result),
+                $this->steppingIn($context ?? ProjectFrame::with($entered, $this->project), $result),
                 fn(?Throwable $failure, mixed $returned) => $this->finish($observation, $failure, $returned),
             );
         }
@@ -106,19 +104,18 @@ final class ActiveObservations
     }
 
     /**
-     * An observation that is the active one until it ends.
+     * An observation that is the active one until it ends. With tracing off
+     * its project's frame is still attached until then, even when that frame
+     * is current already, so the project stays in use while the observation
+     * is open, whichever enclosing one ends first.
      */
     public function startActive(string $name, ObservationType $asType): LangfuseSpan|LangfuseGeneration
     {
         $entered = $this->enteredContext();
         $observation = $this->startIn($entered, $name, $asType);
-        $context = $this->activatedContext($observation, $entered);
+        $scope = $this->scopes->attach($this->activatedContext($observation, $entered) ?? ProjectFrame::with($entered, $this->project), $this);
 
-        if ($context !== null) {
-            $scope = $this->scopes->attach($context);
-
-            $this->registry->whenEnded($observation, fn() => $this->scopes->detach($scope));
-        }
+        $this->registry->whenEnded($observation, fn() => $this->scopes->detach($scope));
 
         return $observation;
     }
@@ -153,7 +150,9 @@ final class ActiveObservations
      */
     public function stepping(LangfuseSpan|LangfuseGeneration $observation, Generator $generator): Closure
     {
-        return $this->steppingIn($this->activatedContext($observation, $this->enteredContext()), $generator);
+        $entered = $this->enteredContext();
+
+        return $this->steppingIn($this->activatedContext($observation, $entered) ?? ProjectFrame::with($entered, $this->project), $generator);
     }
 
     /**
@@ -198,25 +197,30 @@ final class ActiveObservations
             MetadataCap::set(Span::fromContext($observed), $values);
         }
 
-        return $this->scopes->run($context, $fn);
+        return $this->scopes->run($context, $fn, $this);
     }
 
     /**
-     * Restores the context that was current before any of these observations
-     * became active: what shutdown leaves behind.
+     * Detaches the contexts these observations made current, leaving every
+     * other client's attached: what the client's shutdown leaves behind.
      */
-    public function detachAll(): void
+    public function detachOwn(): void
     {
-        $this->scopes->detachAll();
+        $this->scopes->detachOwnedBy($this);
     }
 
     /**
      * Whether the span goes to this client's project or is not routed to a
-     * Langfuse project at all - an APM's, say.
+     * Langfuse project at all - an APM's, say. For a fake, the spans of the
+     * application it stands in for are never its own.
      */
     private function isOwnOrForeign(SpanInterface $span): bool
     {
         $project = $this->tracing->projectOf($span);
+
+        if ($project === null) {
+            return ! $this->tracing->isTracedByApplication($span);
+        }
 
         return ! is_string($project) || $project === $this->project;
     }
@@ -280,16 +284,21 @@ final class ActiveObservations
      */
     private function runIn(?ContextInterface $context, Closure $fn): mixed
     {
-        return $context === null ? $fn() : $this->scopes->run($context, $fn);
+        return $context === null ? $fn() : $this->scopes->run($context, $fn, $this);
     }
 
     /**
+     * With tracing off a generator's steps still run in the project frame it
+     * was created in - the entered context, framed even when that frame was
+     * already current - so one resumed in another project's frame, or after
+     * the observation that created it returned, records into its own project.
+     *
      * @param Generator<mixed, mixed, mixed, mixed> $generator
      * @return Closure(Closure(): mixed): mixed
      */
-    private function steppingIn(?ContextInterface $context, Generator $generator): Closure
+    private function steppingIn(ContextInterface $context, Generator $generator): Closure
     {
-        return $context === null ? static fn(Closure $step): mixed => $step() : $this->scopes->stepping($context, $generator);
+        return $this->scopes->stepping($context, $generator, $this);
     }
 
     private function start(string $name, ObservationType $type): LangfuseSpan|LangfuseGeneration

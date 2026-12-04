@@ -52,6 +52,7 @@ use VirgilDotCodes\Langfuse\Jobs\SendScoresBatchJob;
 use VirgilDotCodes\Langfuse\Objects\OpenObservationRegistry;
 use VirgilDotCodes\Langfuse\Projects\LangfuseProjects;
 use VirgilDotCodes\Langfuse\Projects\ProjectServices;
+use VirgilDotCodes\Langfuse\Projects\UnitOfWork;
 use VirgilDotCodes\Langfuse\Prompt\CurrentPromptRegistry;
 use VirgilDotCodes\Langfuse\Prompt\PromptManager;
 use VirgilDotCodes\Langfuse\Tracing\AuthTraceContextResolver;
@@ -59,6 +60,7 @@ use VirgilDotCodes\Langfuse\Tracing\LangfuseSpanExporter;
 use VirgilDotCodes\Langfuse\Tracing\LangfuseTracing;
 use VirgilDotCodes\Langfuse\Tracing\OtlpJsonEncoder;
 use VirgilDotCodes\Langfuse\Tracing\QueueTraceContext;
+use VirgilDotCodes\Langfuse\Tracing\ScopeStack;
 use VirgilDotCodes\Langfuse\Tracing\W3cTraceContext;
 
 class LangfuseServiceProvider extends ServiceProvider
@@ -205,27 +207,12 @@ class LangfuseServiceProvider extends ServiceProvider
     }
 
     /**
-     * Shuts down the client of each project the container's unit of work
-     * used. Otherwise nothing is constructed: spans other libraries traced
-     * through an already built span processor are flushed, and that is all.
+     * Ends the work of every project the container's unit of work used, at
+     * once (see UnitOfWork).
      */
     private function endUnitOfWork(Container $container, bool $failed = false): void
     {
-        /** @var LangfuseTracing $tracing */
-        $tracing = $container->make(LangfuseTracing::class);
-
-        if (! $tracing->isInUse($container)) {
-            $tracing->forceFlush();
-
-            return;
-        }
-
-        /** @var LangfuseProjects $projects */
-        $projects = $container->make(LangfuseProjects::class);
-
-        foreach ($tracing->projectsInUse($container) as $project) {
-            $projects->project($project)->shutdown($failed);
-        }
+        (new UnitOfWork($container))->end($failed);
     }
 
     private function registerConfig(): void
@@ -311,6 +298,7 @@ class LangfuseServiceProvider extends ServiceProvider
         $this->app->singleton(ProjectApiClientInterface::class, ProjectApiClient::class);
 
         $this->app->scoped(OpenObservationRegistry::class);
+        $this->app->scoped(ScopeStack::class);
 
         $this->app->scoped(ScoreBatcherInterface::class, function () {
             /** @var LangfuseConfig $config */

@@ -86,6 +86,9 @@ final class LangfuseTracing
     /** @var WeakMap<Container, array<string, true>> */
     private WeakMap $inUse;
 
+    /** The application's owner a recording owner stands in for, if any. */
+    private ?self $application = null;
+
     /**
      * @param ClockInterface|null $clock drives the batch processor's scheduled export, the system clock by default
      * @param (Closure(callable): void)|null $registerShutdown registers the owned provider's shutdown for the end of the process
@@ -116,11 +119,16 @@ final class LangfuseTracing
      * the testing fake records through. Like the fake, it records whether or
      * not OpenTelemetry is disabled, and keeps every trace whatever the sample
      * rate. Spans traced for the given project are recorded too.
+     *
+     * Given the application's owner, the projects it traces are marked in use
+     * there, so the end of the application's unit of work ends them, and the
+     * application's spans are known as not its own.
      */
     public static function recordingTo(
         SpanExporterInterface $exporter,
         LangfuseConfig $config,
         string $project = ProjectsConfig::DEFAULT,
+        ?self $application = null,
     ): self {
         $container = new IlluminateContainer();
         $container->instance(self::SPAN_EXPORTER, $exporter);
@@ -128,13 +136,16 @@ final class LangfuseTracing
             $project => ['public_key' => $config->publicKey, 'secret_key' => $config->secretKey, 'base_url' => $config->baseUrl],
         ]]));
 
-        return new self(
+        $tracing = new self(
             container: $container,
             config: $config,
             registerShutdown: static function (): void {},
             exportProcessor: static fn(SpanExporterInterface $exporter): SpanProcessorInterface => new SimpleSpanProcessor($exporter),
             recordsEverything: true,
         );
+        $tracing->application = $application;
+
+        return $tracing;
     }
 
     /**
@@ -210,6 +221,15 @@ final class LangfuseTracing
     }
 
     /**
+     * Whether the span is one the application's own owner traced, for a
+     * recording owner standing in for it.
+     */
+    public function isTracedByApplication(SpanInterface $span): bool
+    {
+        return $this->application?->projectOf($span) !== null;
+    }
+
+    /**
      * The package's tracer for a Langfuse project: its spans, and the spans
      * started under them, go to that project. One that is not configured
      * receives nothing.
@@ -276,9 +296,10 @@ final class LangfuseTracing
      */
     public function markInUse(Container $container, string $project = ProjectsConfig::DEFAULT): void
     {
-        $projects = $this->inUse[$container] ?? [];
+        $inUse = $this->inUseOwner()->inUse;
+        $projects = $inUse[$container] ?? [];
         $projects[$project] = true;
-        $this->inUse[$container] = $projects;
+        $inUse[$container] = $projects;
     }
 
     /**
@@ -286,7 +307,7 @@ final class LangfuseTracing
      */
     public function isInUse(Container $container): bool
     {
-        return isset($this->inUse[$container]);
+        return isset($this->inUseOwner()->inUse[$container]);
     }
 
     /**
@@ -296,7 +317,7 @@ final class LangfuseTracing
      */
     public function projectsInUse(Container $container): array
     {
-        return array_map(strval(...), array_keys($this->inUse[$container] ?? []));
+        return array_map(strval(...), array_keys($this->inUseOwner()->inUse[$container] ?? []));
     }
 
     /**
@@ -304,16 +325,26 @@ final class LangfuseTracing
      */
     public function clearInUse(Container $container, string $project = ProjectsConfig::DEFAULT): void
     {
-        $projects = $this->inUse[$container] ?? [];
+        $inUse = $this->inUseOwner()->inUse;
+        $projects = $inUse[$container] ?? [];
         unset($projects[$project]);
 
         if ($projects === []) {
-            unset($this->inUse[$container]);
+            unset($inUse[$container]);
 
             return;
         }
 
-        $this->inUse[$container] = $projects;
+        $inUse[$container] = $projects;
+    }
+
+    /**
+     * Where the projects in use are recorded: the application's owner for a
+     * recording owner standing in for it.
+     */
+    private function inUseOwner(): self
+    {
+        return $this->application ?? $this;
     }
 
     /**

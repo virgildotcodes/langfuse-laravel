@@ -292,6 +292,59 @@ it('sends an unqualified score inside a project\'s observe() to that project wit
         ->and(contextScoresByProject())->toBe(['b' => ['b-score']]);
 });
 
+/**
+ * Runs the callback with OpenTelemetry disabled and the tracing owner rebuilt
+ * for it, then ends the unit of work.
+ */
+function contextWithOtelDisabled(Closure $callback): void
+{
+    putenv('OTEL_SDK_DISABLED=true');
+
+    try {
+        contextConfigure();
+        $callback();
+        contextTerminate();
+    } finally {
+        putenv('OTEL_SDK_DISABLED');
+    }
+}
+
+/**
+ * A generator that scores, without naming a project, each time it resumes.
+ */
+function contextScoringGenerator(string $name): Generator
+{
+    for ($step = 1; $step <= 2; $step++) {
+        Langfuse::score(contextScore("{$name}-{$step}"));
+
+        yield $step;
+    }
+}
+
+it('keeps a generator observed inside B\'s observe() in B when it is iterated after B returned, with OpenTelemetry disabled', function () {
+    contextWithOtelDisabled(function (): void {
+        $stream = null;
+
+        Langfuse::project('b')->observe('b-work', function () use (&$stream): void {
+            $stream = Langfuse::observe('b-stream', fn() => contextScoringGenerator('b-stream'));
+        });
+
+        iterator_to_array($stream, false);
+    });
+
+    expect(contextScoresByProject())->toBe(['b' => ['b-stream-1', 'b-stream-2']]);
+});
+
+it('keeps a default generator in the default project when it is resumed inside B\'s observe(), with OpenTelemetry disabled', function () {
+    contextWithOtelDisabled(function (): void {
+        $stream = Langfuse::observe('default-stream', fn() => contextScoringGenerator('default-stream'));
+
+        Langfuse::project('b')->observe('b-work', fn() => iterator_to_array($stream, false));
+    });
+
+    expect(contextScoresByProject())->toBe(['default' => ['default-stream-1', 'default-stream-2']]);
+});
+
 it('chains B\'s wrapper and observation under A\'s observation in one trace, marking only B\'s wrapper as B\'s root and keeping A\'s attributes out of B', function () {
     Langfuse::project('a')->observe('a-work', fn() => Langfuse::project('a')->propagateAttributes([
         'userId' => 'user-a',

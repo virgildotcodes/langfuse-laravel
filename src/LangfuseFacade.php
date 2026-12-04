@@ -10,10 +10,12 @@ use OpenTelemetry\SDK\Trace\SpanProcessorInterface;
 use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
 use VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\TraceContextResolverInterface;
+use VirgilDotCodes\Langfuse\Objects\OpenObservationRegistry;
 use VirgilDotCodes\Langfuse\Projects\LangfuseProjects;
 use VirgilDotCodes\Langfuse\Prompt\CurrentPromptRegistry;
 use VirgilDotCodes\Langfuse\Testing\LangfuseFake;
 use VirgilDotCodes\Langfuse\Tracing\LangfuseTracing;
+use VirgilDotCodes\Langfuse\Tracing\ScopeStack;
 
 /**
  * @method static \VirgilDotCodes\Langfuse\Objects\LangfuseTrace trace(\VirgilDotCodes\Langfuse\Dto\TraceBody $body)
@@ -61,10 +63,13 @@ class LangfuseFacade extends Facade
      * Swaps the client for a fake that records instead of sending. The fake
      * traces through its own in-memory setup; the application's mask still
      * applies to what it exports. As the real client does, the fake marks the
-     * application as using Langfuse - when it is installed and whenever it
-     * traces or scores - and its shutdown clears the mark, so the end of a
-     * request or job attempt shuts the fake down only when that unit of work
-     * used it. While faked, project() gives each project a fake of its own.
+     * application as using Langfuse - when it is installed and whenever it or
+     * one of its handles traces or scores - and its shutdown clears the mark,
+     * so the end of a request or job attempt ends the fake's work only when
+     * that unit of work used it. It shares the unit of work's open
+     * observations and active contexts with the real clients, each still
+     * seeing only its own. While faked, project() gives each project a fake
+     * of its own.
      */
     public static function fake(): LangfuseFake
     {
@@ -76,8 +81,9 @@ class LangfuseFacade extends Facade
             app(LangfuseConfig::class),
             app(TraceContextResolverInterface::class),
             mask: static fn(): ?callable => $tracing->currentMask(),
-            markInUse: static fn(string $project) => $tracing->markInUse($app, $project),
-            clearInUse: static fn(string $project) => $tracing->clearInUse($app, $project),
+            application: $tracing,
+            registry: app(OpenObservationRegistry::class),
+            scopes: app(ScopeStack::class),
         );
 
         static::swap($fake);

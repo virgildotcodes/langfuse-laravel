@@ -46,9 +46,13 @@ use VirgilDotCodes\Langfuse\Tracing\W3cTraceContext;
  */
 class LangfuseMiddleware
 {
+    /**
+     * @param ScopeStack $scopes the unit of work's stack, shared with the clients' active observations
+     */
     public function __construct(
         private readonly LangfuseProjects $projects,
         private readonly LangfuseTracing $tracing,
+        private readonly ScopeStack $scopes,
     ) {}
 
     public function handle(Request $request, Closure $next): Response
@@ -59,17 +63,20 @@ class LangfuseMiddleware
             return $next($request);
         }
 
-        $scopes = new ScopeStack();
+        $attached = [];
 
         try {
-            $scopes->attach($this->incomingContext($request));
+            $attached[] = $this->scopes->attach($this->incomingContext($request), $this);
 
             $trace = $this->startTrace($langfuse, $request);
-            $scopes->attach($this->claimedBy($trace));
+            $attached[] = $this->scopes->attach($this->claimedBy($trace), $this);
 
             return $this->handleWithin($trace, $request, $next);
         } finally {
-            $scopes->detachAll();
+            // Only what the middleware attached: an observation active around it stays active.
+            foreach (array_reverse($attached) as $id) {
+                $this->scopes->detach($id);
+            }
         }
     }
 

@@ -15,17 +15,20 @@ use VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\ScoreBatcherInterface;
 use VirgilDotCodes\Langfuse\Contracts\TraceContextResolverInterface;
 use VirgilDotCodes\Langfuse\LangfuseClient;
+use VirgilDotCodes\Langfuse\Objects\OpenObservationRegistry;
 use VirgilDotCodes\Langfuse\Testing\LangfuseFake;
 use VirgilDotCodes\Langfuse\Tracing\LangfuseTracing;
 use VirgilDotCodes\Langfuse\Tracing\ProjectFrame;
+use VirgilDotCodes\Langfuse\Tracing\ScopeStack;
 
 /**
  * The client of each Langfuse project used in one unit of work - a request or
  * a job attempt. The default project's is the container's own client, so a
  * client injected by constructor and the facade's root are the same one;
  * another project's is built here the first time it is asked for, with its
- * own score buffer, open observations and pending prompt, and lives as long
- * as the unit.
+ * own score buffer and pending prompt, and lives as long as the unit. Every
+ * client registers its observations in the unit's one registry and attaches
+ * its active observations to the unit's one scope stack, seeing only its own.
  *
  * While Langfuse is faked, every project is the fake's project of that name.
  */
@@ -73,16 +76,11 @@ final class LangfuseProjects
 
     private function build(string $name): LangfuseClientInterface
     {
-        /** @var ProjectServices $services */
-        $services = $this->container->make(ProjectServices::class);
-        /** @var LangfuseTracing $tracing */
-        $tracing = $this->container->make(LangfuseTracing::class);
-        /** @var TraceContextResolverInterface $contextResolver */
-        $contextResolver = $this->container->make(TraceContextResolverInterface::class);
+        $services = $this->make(ProjectServices::class);
 
         return new LangfuseClient(
             batcher: $this->scoreBatcher($services, $name),
-            tracing: $tracing,
+            tracing: $this->make(LangfuseTracing::class),
             config: $services->config($name),
             promptManager: $services->promptManager($name),
             scoreApiClient: $services->scoreApiClient($name),
@@ -92,10 +90,24 @@ final class LangfuseProjects
             datasetApiClient: $services->datasetApiClient($name),
             datasetItemApiClient: $services->datasetItemApiClient($name),
             experimentApiClient: $services->experimentApiClient($name),
-            contextResolver: $contextResolver,
+            registry: $this->make(OpenObservationRegistry::class),
+            contextResolver: $this->make(TraceContextResolverInterface::class),
             projectApiClient: $services->projectApiClient($name),
             project: $name,
+            scopes: $this->make(ScopeStack::class),
         );
+    }
+
+    /**
+     * @template T of object
+     *
+     * @param class-string<T> $abstract
+     * @return T
+     */
+    private function make(string $abstract): object
+    {
+        /** @var T */
+        return $this->container->make($abstract);
     }
 
     /**

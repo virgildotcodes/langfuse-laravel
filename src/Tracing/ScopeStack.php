@@ -18,24 +18,30 @@ use OpenTelemetry\Context\ScopeInterface;
  * detached too, goes back to the one that was current before the early one.
  *
  * A generator's contexts are set aside while it is suspended: see stepping().
+ *
+ * One stack serves the whole unit of work - every client and the middleware -
+ * so contexts attached by different clients still unwind in order. Each
+ * context records who attached it, so one client can detach its own alone.
  */
 final class ScopeStack
 {
-    /** @var array<int, array{context: ContextInterface, scope: ScopeInterface}> */
+    /** @var array<int, array{context: ContextInterface, scope: ScopeInterface, owner: ?object}> */
     private array $attached = [];
 
-    /** @var array<int, ContextInterface> contexts set aside while their generator is suspended */
+    /** @var array<int, array{context: ContextInterface, owner: ?object}> contexts set aside while their generator is suspended */
     private array $suspended = [];
 
     private int $nextId = 0;
 
     /**
      * Makes the context current until detach() is called with the id returned.
+     *
+     * @param object|null $owner who attaches it, for detachOwnedBy()
      */
-    public function attach(ContextInterface $context): int
+    public function attach(ContextInterface $context, ?object $owner = null): int
     {
         $id = $this->nextId++;
-        $this->attached[$id] = ['context' => $context, 'scope' => $context->activate()];
+        $this->attached[$id] = ['context' => $context, 'scope' => $context->activate(), 'owner' => $owner];
 
         return $id;
     }
@@ -49,9 +55,9 @@ final class ScopeStack
      * @param callable(): T $fn
      * @return T
      */
-    public function run(ContextInterface $context, callable $fn): mixed
+    public function run(ContextInterface $context, callable $fn, ?object $owner = null): mixed
     {
-        $id = $this->attach($context);
+        $id = $this->attach($context, $owner);
 
         try {
             return $fn();
@@ -71,13 +77,13 @@ final class ScopeStack
      * @param Generator<mixed, mixed, mixed, mixed> $generator
      * @return Closure(Closure(): mixed): mixed
      */
-    public function stepping(ContextInterface $context, Generator $generator): Closure
+    public function stepping(ContextInterface $context, Generator $generator, ?object $owner = null): Closure
     {
         $id = null;
         $suspended = [];
 
-        return function (Closure $step) use ($context, $generator, &$id, &$suspended): mixed {
-            $id = $this->enterStep($context, $id, $suspended);
+        return function (Closure $step) use ($context, $generator, $owner, &$id, &$suspended): mixed {
+            $id = $this->enterStep($context, $owner, $id, $suspended);
 
             try {
                 return $step();
@@ -93,28 +99,26 @@ final class ScopeStack
      */
     public function detach(int $id): void
     {
-        unset($this->suspended[$id]);
+        $later = $this->remove($id);
 
-        $ids = array_keys($this->attached);
-        $position = array_search($id, $ids, true);
+        if ($later > 0) {
+            Log::warning('Langfuse active observation ended before the ones started inside it', ['open' => $later]);
+        }
+    }
 
-        if ($position === false) {
-            return;
+    /**
+     * Detaches the contexts one owner attached, most recent first, and drops
+     * the ones it set aside. Every other context stays attached, in order.
+     */
+    public function detachOwnedBy(object $owner): void
+    {
+        foreach (array_reverse(array_keys($this->attached)) as $id) {
+            if ($this->attached[$id]['owner'] === $owner) {
+                $this->remove($id);
+            }
         }
 
-        $later = array_slice($ids, $position + 1);
-
-        if ($later !== []) {
-            Log::warning('Langfuse active observation ended before the ones started inside it', ['open' => count($later)]);
-        }
-
-        $this->detachMostRecent(count($later) + 1);
-        unset($this->attached[$id]);
-
-        foreach ($later as $reattached) {
-            $context = $this->attached[$reattached]['context'];
-            $this->attached[$reattached] = ['context' => $context, 'scope' => $context->activate()];
-        }
+        $this->suspended = array_filter($this->suspended, static fn(array $suspended): bool => $suspended['owner'] !== $owner);
     }
 
     /**
@@ -128,15 +132,49 @@ final class ScopeStack
     }
 
     /**
+     * @return int how many contexts attached after it were attached again
+     */
+    private function remove(int $id): int
+    {
+        unset($this->suspended[$id]);
+
+        $ids = array_keys($this->attached);
+        $position = array_search($id, $ids, true);
+
+        if ($position === false) {
+            return 0;
+        }
+
+        $later = array_slice($ids, $position + 1);
+
+        $this->detachMostRecent(count($later) + 1);
+        unset($this->attached[$id]);
+
+        foreach ($later as $reattached) {
+            $this->reattach($reattached, $this->attached[$reattached]);
+        }
+
+        return count($later);
+    }
+
+    /**
+     * @param array{context: ContextInterface, owner: ?object} $attached
+     */
+    private function reattach(int $id, array $attached): void
+    {
+        $this->attached[$id] = ['context' => $attached['context'], 'scope' => $attached['context']->activate(), 'owner' => $attached['owner']];
+    }
+
+    /**
      * Attaches the generator's context for its first step, and what was set
      * aside at its last yield for every later one.
      *
      * @param list<int> $suspended
      */
-    private function enterStep(ContextInterface $context, ?int $id, array $suspended): int
+    private function enterStep(ContextInterface $context, ?object $owner, ?int $id, array $suspended): int
     {
         if ($id === null) {
-            return $this->attach($context);
+            return $this->attach($context, $owner);
         }
 
         $this->restore($suspended);
@@ -178,7 +216,7 @@ final class ScopeStack
 
         foreach ($suspended as $suspendedId => $attached) {
             unset($this->attached[$suspendedId]);
-            $this->suspended[$suspendedId] = $attached['context'];
+            $this->suspended[$suspendedId] = ['context' => $attached['context'], 'owner' => $attached['owner']];
         }
 
         return array_keys($suspended);
@@ -194,9 +232,9 @@ final class ScopeStack
     {
         foreach ($ids as $id) {
             if (isset($this->suspended[$id])) {
-                $context = $this->suspended[$id];
+                $suspended = $this->suspended[$id];
                 unset($this->suspended[$id]);
-                $this->attached[$id] = ['context' => $context, 'scope' => $context->activate()];
+                $this->reattach($id, $suspended);
             }
         }
     }

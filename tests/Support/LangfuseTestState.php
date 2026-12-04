@@ -26,6 +26,7 @@ use VirgilDotCodes\Langfuse\Projects\ProjectServices;
 use VirgilDotCodes\Langfuse\Prompt\CurrentPromptRegistry;
 use VirgilDotCodes\Langfuse\Prompt\PromptManager;
 use VirgilDotCodes\Langfuse\Tracing\LangfuseTracing;
+use VirgilDotCodes\Langfuse\Tracing\ScopeStack;
 
 /**
  * The two ways a test moves Langfuse to a new state, mirroring what really happens:
@@ -60,6 +61,7 @@ final class LangfuseTestState
             PromptManager::class,
             CurrentPromptRegistry::class,
             OpenObservationRegistry::class,
+            ScopeStack::class,
             'Prism\\Prism\\PrismManager',
         ] as $abstract) {
             $app->forgetInstance($abstract);
