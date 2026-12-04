@@ -35,9 +35,10 @@ use WeakMap;
  * provider never reaches Langfuse through it, whatever its attributes.
  *
  * Every span that starts - meant for Langfuse or not - takes the attributes
- * Langfuse::propagateAttributes() carries where it starts, best effort: a span
- * already at its attribute limit keeps its own, and each metadata map stays
- * within its cap across what the span carries and what is propagated.
+ * Langfuse::propagateAttributes() carries for its project where it starts,
+ * best effort: a span already at its attribute limit keeps its own, and each
+ * metadata map stays within its cap across what the span carries and what is
+ * propagated. Another project's never reach it.
  *
  * @phpstan-import-type AttributeMap from AttributeEncoder
  */
@@ -73,7 +74,7 @@ final class LangfuseSpanProcessor implements SpanProcessorInterface
     {
         $this->started[$span] = true;
         $project = $this->ownership->decide($span, $parentContext);
-        MetadataCap::set($span, $this->propagatedAttributes($parentContext));
+        MetadataCap::set($span, $this->propagatedAttributes($parentContext, $project));
 
         if ($project !== false && $this->isAppRoot($span, $parentContext, $project)) {
             $span->setAttribute(self::APP_ROOT_ATTRIBUTE, true);
@@ -115,17 +116,31 @@ final class LangfuseSpanProcessor implements SpanProcessorInterface
     }
 
     /**
-     * What Langfuse::propagateAttributes() carries for the span: through its
-     * parent context, or - for a span given a parent outside it, as the
-     * package's own spans are - through the context current where it starts.
+     * The project the span with this context was routed to: false for none,
+     * null for a span this processor never saw start.
+     */
+    public function projectOf(SpanInterface $span): string|false|null
+    {
+        return $this->ownership->projectOf($span->getContext());
+    }
+
+    /**
+     * What Langfuse::propagateAttributes() carries for the span's project:
+     * through its parent context, or - for a span given a parent outside it, as
+     * the package's own spans are - through the context current where it
+     * starts. A span that goes to no project takes none.
      *
      * @return AttributeMap
      */
-    private function propagatedAttributes(ContextInterface $parentContext): array
+    private function propagatedAttributes(ContextInterface $parentContext, string|false $project): array
     {
-        $attributes = PropagatedAttributes::from($parentContext);
+        if ($project === false) {
+            return [];
+        }
 
-        return $attributes !== [] ? $attributes : PropagatedAttributes::from(Context::getCurrent());
+        $attributes = PropagatedAttributes::from($parentContext, $project);
+
+        return $attributes !== [] ? $attributes : PropagatedAttributes::from(Context::getCurrent(), $project);
     }
 
     private function isAppRoot(ReadWriteSpanInterface $span, ContextInterface $parentContext, string $project): bool

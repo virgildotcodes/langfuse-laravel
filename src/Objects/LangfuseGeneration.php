@@ -111,6 +111,7 @@ class LangfuseGeneration implements EndsOnShutdownInterface
         // as the trace's own spans do.
         return PropagatedAttributes::add(
             $this->span->storeInContext($context),
+            $this->trace->project(),
             (new TraceAttributes())->forExperimentRun($this->trace->getBody(), $this->trace->getRootObservationId()),
         );
     }

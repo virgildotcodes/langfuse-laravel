@@ -23,6 +23,7 @@ use VirgilDotCodes\Langfuse\Dto\ScoreBody;
 use VirgilDotCodes\Langfuse\Dto\TraceBody;
 use VirgilDotCodes\Langfuse\Enums\ObservationType;
 use VirgilDotCodes\Langfuse\Exceptions\PromptNotFoundException;
+use VirgilDotCodes\Langfuse\Objects\CurrentTrace;
 use VirgilDotCodes\Langfuse\Objects\LangfuseGeneration;
 use VirgilDotCodes\Langfuse\Objects\LangfuseSpan;
 use VirgilDotCodes\Langfuse\Objects\LangfuseTrace;
@@ -110,11 +111,12 @@ class LangfuseFake implements LangfuseClientInterface
         $this->recorded = new InMemoryExporter();
 
         $this->tracingConfig = self::tracingConfig($config);
-        $this->tracing = LangfuseTracing::recordingTo($this->recorded, $this->tracingConfig);
+        $this->tracing = LangfuseTracing::recordingTo($this->recorded, $this->tracingConfig, $project);
         $this->activeObservations = new ActiveObservations(
             $this->observationRegistry,
             fn(string $name): LangfuseTrace => $this->trace(new TraceBody(name: $name)),
             $this->tracing,
+            $project,
         );
     }
 
@@ -149,6 +151,7 @@ class LangfuseFake implements LangfuseClientInterface
             tracing: $this->tracing,
             batcher: $this->batcher,
             registry: $this->observationRegistry,
+            project: $this->project,
         );
     }
 
@@ -176,9 +179,12 @@ class LangfuseFake implements LangfuseClientInterface
         return $this->currentTrace;
     }
 
+    /**
+     * Mirrors LangfuseClient: another project's trace is refused.
+     */
     public function setCurrentTrace(LangfuseTrace $trace): void
     {
-        $this->currentTrace = $trace;
+        $this->currentTrace = CurrentTrace::accepted($this->project, $trace);
     }
 
     public function observe(string $name, callable $fn, ObservationType $asType = ObservationType::Span): mixed

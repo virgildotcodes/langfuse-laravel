@@ -49,6 +49,10 @@ use VirgilDotCodes\Langfuse\Tracing\LangfuseTracing;
  * @method static \VirgilDotCodes\Langfuse\Contracts\PromptInterface|null createPrompt(\VirgilDotCodes\Langfuse\Dto\CreatePromptBody $body)
  * @method static \VirgilDotCodes\Langfuse\Dto\PromptListResponse|null listPrompts(?string $name = null, ?string $label = null, ?int $page = null, ?int $limit = null)
  *
+ * Calls that name no project go to the project in use - inside
+ * `Langfuse::project('b')->observe()`, project `b` - and to the default
+ * project elsewhere; while faked, to that project's fake.
+ *
  * @see \VirgilDotCodes\Langfuse\LangfuseClient
  */
 class LangfuseFacade extends Facade
@@ -127,6 +131,18 @@ class LangfuseFacade extends Facade
     public static function mask(?callable $mask): void
     {
         self::tracing()->mask($mask);
+    }
+
+    /**
+     * Forwards a call that names no project to the client of the project in
+     * use.
+     *
+     * @param string $method
+     * @param array<int|string, mixed> $args
+     */
+    public static function __callStatic($method, $args): mixed
+    {
+        return app(LangfuseProjects::class)->current()->{$method}(...$args);
     }
 
     private static function tracing(): LangfuseTracing

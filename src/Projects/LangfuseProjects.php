@@ -6,6 +6,7 @@ namespace VirgilDotCodes\Langfuse\Projects;
 
 use Illuminate\Contracts\Container\Container;
 use InvalidArgumentException;
+use OpenTelemetry\Context\Context;
 use VirgilDotCodes\Langfuse\Batch\NullScoreBatcher;
 use VirgilDotCodes\Langfuse\Batch\QueuedScoreBatcher;
 use VirgilDotCodes\Langfuse\Batch\ScoreBatcher;
@@ -16,6 +17,7 @@ use VirgilDotCodes\Langfuse\Contracts\TraceContextResolverInterface;
 use VirgilDotCodes\Langfuse\LangfuseClient;
 use VirgilDotCodes\Langfuse\Testing\LangfuseFake;
 use VirgilDotCodes\Langfuse\Tracing\LangfuseTracing;
+use VirgilDotCodes\Langfuse\Tracing\ProjectFrame;
 
 /**
  * The client of each Langfuse project used in one unit of work - a request or
@@ -57,11 +59,16 @@ final class LangfuseProjects
     }
 
     /**
-     * The project calls that name none use: the default project.
+     * The client of the project in use: the project whose frame the current
+     * context is in - inside its observe(), say - otherwise the default
+     * project. What calls that name no project use.
      */
     public function current(): LangfuseClientInterface
     {
-        return $this->project(ProjectsConfig::DEFAULT);
+        $frame = ProjectFrame::from(Context::getCurrent());
+
+        // A suppressed frame records into no project; until its own client exists it falls back to the default.
+        return $this->project(is_string($frame) ? $frame : ProjectsConfig::DEFAULT);
     }
 
     private function build(string $name): LangfuseClientInterface

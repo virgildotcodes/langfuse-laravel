@@ -127,8 +127,9 @@ class LangfuseTrace implements EndsOnShutdownInterface
 
     /**
      * The user and session the trace's spans carry: what its root carries -
-     * the body's, under what Langfuse::propagateAttributes() carried where
-     * the root was last set - under what it carries where this is asked.
+     * the body's, under what Langfuse::propagateAttributes() carried for the
+     * trace's project where the root was last set - under what it carries for
+     * that project where this is asked.
      *
      * @internal what an update of one of the trace's observations sets on it
      *
@@ -136,7 +137,7 @@ class LangfuseTrace implements EndsOnShutdownInterface
      */
     public function identity(): array
     {
-        return array_merge($this->identity, self::identityOf(PropagatedAttributes::from(Context::getCurrent())));
+        return array_merge($this->identity, self::identityOf(PropagatedAttributes::from(Context::getCurrent(), $this->project)));
     }
 
     /**
@@ -233,14 +234,15 @@ class LangfuseTrace implements EndsOnShutdownInterface
 
     /**
      * The trace's fields on its root, under what Langfuse::propagateAttributes()
-     * carries where they are set: that wins on the root as it does on every
-     * child, whose propagated attributes are stamped when it starts.
+     * carries for the trace's project where they are set: that wins on the
+     * root as it does on every child, whose propagated attributes are stamped
+     * when it starts. Another project's never reach it.
      */
     private function setRootAttributes(): void
     {
         $attributes = array_merge(
             $this->attributes->forRoot($this->body, $this->getRootObservationId()),
-            PropagatedAttributes::from(Context::getCurrent()),
+            PropagatedAttributes::from(Context::getCurrent(), $this->project),
         );
 
         $this->identity = self::identityOf($attributes);

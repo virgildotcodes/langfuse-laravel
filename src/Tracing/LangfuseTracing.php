@@ -115,13 +115,18 @@ final class LangfuseTracing
      * the moment it ends, and registers nothing for the end of the process: what
      * the testing fake records through. Like the fake, it records whether or
      * not OpenTelemetry is disabled, and keeps every trace whatever the sample
-     * rate.
+     * rate. Spans traced for the given project are recorded too.
      */
-    public static function recordingTo(SpanExporterInterface $exporter, LangfuseConfig $config): self
-    {
+    public static function recordingTo(
+        SpanExporterInterface $exporter,
+        LangfuseConfig $config,
+        string $project = ProjectsConfig::DEFAULT,
+    ): self {
         $container = new IlluminateContainer();
         $container->instance(self::SPAN_EXPORTER, $exporter);
-        $container->instance(ProjectsConfig::class, ProjectsConfig::fromArray([]));
+        $container->instance(ProjectsConfig::class, ProjectsConfig::fromArray(['projects' => $project === ProjectsConfig::DEFAULT ? [] : [
+            $project => ['public_key' => $config->publicKey, 'secret_key' => $config->secretKey, 'base_url' => $config->baseUrl],
+        ]]));
 
         return new self(
             container: $container,
@@ -192,6 +197,16 @@ final class LangfuseTracing
         }
 
         return $langfuseSpan->isRecording() && $this->processor?->sawStart($active) === true;
+    }
+
+    /**
+     * The Langfuse project the span processor routed the span to: false for
+     * none, null for a span it never saw start - one of another tracer
+     * provider, or any span while the processor is not built.
+     */
+    public function projectOf(SpanInterface $span): string|false|null
+    {
+        return $this->processor?->projectOf($span);
     }
 
     /**

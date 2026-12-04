@@ -19,6 +19,9 @@ use VirgilDotCodes\Langfuse\Tracing\Attributes\TraceAttributes;
  * so a span already at its attribute limit drops metadata before it drops who
  * the work was for.
  *
+ * Each Langfuse project's are kept apart: a span, trace or observation reads
+ * only those of the project it goes to.
+ *
  * @phpstan-import-type AttributeMap from AttributeEncoder
  *
  * @phpstan-type Propagated array{
@@ -33,7 +36,7 @@ final class PropagatedAttributes
 {
     private const TAGS = 'langfuse.trace.tags';
 
-    /** @var ContextKeyInterface<AttributeMap>|null */
+    /** @var ContextKeyInterface<array<string, AttributeMap>>|null */
     private static ?ContextKeyInterface $key = null;
 
     /**
@@ -53,17 +56,18 @@ final class PropagatedAttributes
 
     /**
      * The context with these attributes added to the ones it already
-     * propagates: a key given again is replaced, tags are combined.
+     * propagates for the project: a key given again is replaced, tags are
+     * combined.
      *
      * @param AttributeMap $attributes
      */
-    public static function add(ContextInterface $context, array $attributes): ContextInterface
+    public static function add(ContextInterface $context, string $project, array $attributes): ContextInterface
     {
         if ($attributes === []) {
             return $context;
         }
 
-        $current = self::from($context);
+        $current = self::from($context, $project);
         $merged = array_merge($current, $attributes);
 
         if (isset($current[self::TAGS], $attributes[self::TAGS])) {
@@ -73,19 +77,46 @@ final class PropagatedAttributes
             )));
         }
 
-        return $context->with(self::key(), $merged);
+        $all = self::all($context);
+        $all[$project] = $merged;
+
+        return $context->with(self::key(), $all);
     }
 
     /**
+     * What the context propagates for the project.
+     *
      * @return AttributeMap
      */
-    public static function from(ContextInterface $context): array
+    public static function from(ContextInterface $context, string $project): array
+    {
+        return self::all($context)[$project] ?? [];
+    }
+
+    /**
+     * The context without what it propagates for any other project.
+     */
+    public static function only(ContextInterface $context, string $project): ContextInterface
+    {
+        $all = self::all($context);
+
+        if (array_diff_key($all, [$project => true]) === []) {
+            return $context;
+        }
+
+        return $context->with(self::key(), isset($all[$project]) ? [$project => $all[$project]] : []);
+    }
+
+    /**
+     * @return array<string, AttributeMap>
+     */
+    private static function all(ContextInterface $context): array
     {
         return $context->get(self::key()) ?? [];
     }
 
     /**
-     * @return ContextKeyInterface<AttributeMap>
+     * @return ContextKeyInterface<array<string, AttributeMap>>
      */
     private static function key(): ContextKeyInterface
     {

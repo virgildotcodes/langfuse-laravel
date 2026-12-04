@@ -49,6 +49,7 @@ use VirgilDotCodes\Langfuse\Dto\ScoreQuery;
 use VirgilDotCodes\Langfuse\Dto\ScoreResponse;
 use VirgilDotCodes\Langfuse\Dto\TraceBody;
 use VirgilDotCodes\Langfuse\Enums\ObservationType;
+use VirgilDotCodes\Langfuse\Objects\CurrentTrace;
 use VirgilDotCodes\Langfuse\Objects\LangfuseGeneration;
 use VirgilDotCodes\Langfuse\Objects\LangfuseSpan;
 use VirgilDotCodes\Langfuse\Objects\LangfuseTrace;
@@ -97,6 +98,7 @@ class LangfuseClient implements LangfuseClientInterface
             $this->registry,
             fn(string $name): LangfuseTrace => $this->trace(new TraceBody(name: $name)),
             $this->tracing,
+            $this->project,
         );
     }
 
@@ -160,9 +162,12 @@ class LangfuseClient implements LangfuseClientInterface
         return $this->currentTrace;
     }
 
+    /**
+     * @throws \InvalidArgumentException for a trace of another project; the reset to a NullLangfuseTrace is always allowed
+     */
     public function setCurrentTrace(LangfuseTrace $trace): void
     {
-        $this->currentTrace = $trace;
+        $this->currentTrace = CurrentTrace::accepted($this->project, $trace);
     }
 
     public function observe(string $name, callable $fn, ObservationType $asType = ObservationType::Span): mixed

@@ -7,11 +7,14 @@ namespace VirgilDotCodes\Langfuse\Tracing;
 use Closure;
 use Generator;
 use JsonSerializable;
+use OpenTelemetry\API\Baggage\Baggage;
 use OpenTelemetry\API\Trace\Span;
+use OpenTelemetry\API\Trace\SpanInterface;
 use OpenTelemetry\Context\Context;
 use OpenTelemetry\Context\ContextInterface;
 use OpenTelemetry\Context\ContextKeyInterface;
 use Throwable;
+use VirgilDotCodes\Langfuse\Config\ProjectsConfig;
 use VirgilDotCodes\Langfuse\Dto\GenerationBody;
 use VirgilDotCodes\Langfuse\Dto\SpanBody;
 use VirgilDotCodes\Langfuse\Enums\ObservationLevel;
@@ -37,11 +40,21 @@ use VirgilDotCodes\Langfuse\Tracing\Attributes\MetadataCap;
  * of a new trace named after it, nested under any active span of the
  * application, which ends when the observation does.
  *
+ * Each client - each Langfuse project's, and a fake apart from a real one -
+ * has its own: one sees only the observations it activated itself, so another
+ * project's, or a real client's under a fake, never become the parent of its
+ * own. Activating an observation puts the code it runs in the client's
+ * project frame (see ProjectFrame), so calls that name no project follow it,
+ * before the observation's spans start. Entering another project's frame
+ * leaves behind, for the code inside, the claim the baggage makes on the
+ * trace, the attributes other projects propagate and their current
+ * observation; their span stays the parent of the new project's spans.
+ *
  * @phpstan-import-type Propagated from PropagatedAttributes
  */
 final class ActiveObservations
 {
-    /** @var ContextKeyInterface<array{observation: LangfuseSpan|LangfuseGeneration, activeSpanId: string}>|null */
+    /** @var ContextKeyInterface<array{observation: LangfuseSpan|LangfuseGeneration, activeSpanId: string, owner: self}|null>|null */
     private static ?ContextKeyInterface $observationKey = null;
 
     private readonly ScopeStack $scopes;
@@ -50,11 +63,13 @@ final class ActiveObservations
      * @param OpenObservationRegistry $registry the registry the client's handles register in
      * @param Closure(string): LangfuseTrace $startTrace starts a trace with the given name through the client
      * @param LangfuseTracing $tracing decides whether an observation is activated: never while tracing is off
+     * @param string $project the Langfuse project of the client
      */
     public function __construct(
         private readonly OpenObservationRegistry $registry,
         private readonly Closure $startTrace,
         private readonly LangfuseTracing $tracing,
+        private readonly string $project = ProjectsConfig::DEFAULT,
     ) {
         $this->scopes = new ScopeStack();
     }
@@ -65,8 +80,9 @@ final class ActiveObservations
      */
     public function observe(string $name, callable $fn, ObservationType $asType): mixed
     {
-        $observation = $this->start($name, $asType);
-        $context = $this->activatedContext($observation);
+        $entered = $this->enteredContext();
+        $observation = $this->startIn($entered, $name, $asType);
+        $context = $this->activatedContext($observation, $entered);
 
         try {
             $result = $this->runIn($context, static fn(): mixed => $fn($observation));
@@ -94,8 +110,9 @@ final class ActiveObservations
      */
     public function startActive(string $name, ObservationType $asType): LangfuseSpan|LangfuseGeneration
     {
-        $observation = $this->start($name, $asType);
-        $context = $this->activatedContext($observation);
+        $entered = $this->enteredContext();
+        $observation = $this->startIn($entered, $name, $asType);
+        $context = $this->activatedContext($observation, $entered);
 
         if ($context !== null) {
             $scope = $this->scopes->attach($context);
@@ -119,7 +136,7 @@ final class ActiveObservations
      */
     public function run(LangfuseSpan|LangfuseGeneration $observation, Closure $call): mixed
     {
-        return $this->runIn($this->activatedContext($observation), $call);
+        return $this->runIn($this->activatedContext($observation, $this->enteredContext()), $call);
     }
 
     /**
@@ -136,19 +153,19 @@ final class ActiveObservations
      */
     public function stepping(LangfuseSpan|LangfuseGeneration $observation, Generator $generator): Closure
     {
-        return $this->steppingIn($this->activatedContext($observation), $generator);
+        return $this->steppingIn($this->activatedContext($observation, $this->enteredContext()), $generator);
     }
 
     /**
-     * The observation activated last, while the span active with it - its
-     * own, or the one left active over it - still is.
+     * The observation this client activated last, while the span active with
+     * it - its own, or the one left active over it - still is.
      */
     public function current(): LangfuseSpan|LangfuseGeneration|null
     {
         $context = Context::getCurrent();
         $current = $context->get(self::observationKey());
 
-        if ($current === null) {
+        if ($current === null || $current['owner'] !== $this) {
             return null;
         }
 
@@ -164,13 +181,16 @@ final class ActiveObservations
      */
     public function propagate(array $attributes, callable $fn): mixed
     {
-        $context = PropagatedAttributes::add(Context::getCurrent(), PropagatedAttributes::map($attributes));
+        $context = PropagatedAttributes::add(Context::getCurrent(), $this->project, PropagatedAttributes::map($attributes));
 
-        // The active span takes what every span started inside takes: these values combined with the outer calls'.
-        // So does the current observation when another provider's span was left active over it.
-        $values = PropagatedAttributes::from($context);
+        // The active span takes what every span started inside takes: these values combined with the outer calls'
+        // - unless it goes to another project. So does the current observation when another span is active over it.
+        $values = PropagatedAttributes::from($context, $this->project);
         $active = Span::getCurrent();
-        MetadataCap::set($active, $values);
+
+        if ($this->isOwnOrForeign($active)) {
+            MetadataCap::set($active, $values);
+        }
 
         $observed = $this->current()?->storeInContext(Context::getRoot());
 
@@ -191,13 +211,65 @@ final class ActiveObservations
     }
 
     /**
-     * The context that makes the observation the current one, or null when
-     * tracing is off: its span then records nothing, and activating it would
-     * hide the application's own active span from the code inside.
+     * Whether the span goes to this client's project or is not routed to a
+     * Langfuse project at all - an APM's, say.
      */
-    private function activatedContext(LangfuseSpan|LangfuseGeneration $observation): ?ContextInterface
+    private function isOwnOrForeign(SpanInterface $span): bool
     {
-        return $this->tracing->isDisabled() ? null : $this->contextOf($observation);
+        $project = $this->tracing->projectOf($span);
+
+        return ! is_string($project) || $project === $this->project;
+    }
+
+    /**
+     * The current context in this client's project frame: the current context
+     * itself when it already is, otherwise one that leaves behind the other
+     * project's claim on the trace, propagated attributes and current
+     * observation, but keeps its active span.
+     */
+    private function enteredContext(): ContextInterface
+    {
+        $current = Context::getCurrent();
+
+        if ((ProjectFrame::from($current) ?? ProjectsConfig::DEFAULT) === $this->project) {
+            return $current;
+        }
+
+        $baggage = Baggage::fromContext($current);
+        $context = PropagatedAttributes::only($current, $this->project)->with(self::observationKey(), null);
+
+        if ($baggage->getValue(LangfuseSpanProcessor::TRACE_ID_BAGGAGE_KEY) !== null) {
+            $context = $baggage->toBuilder()->remove(LangfuseSpanProcessor::TRACE_ID_BAGGAGE_KEY)->build()->storeInContext($context);
+        }
+
+        return ProjectFrame::with($context, $this->project);
+    }
+
+    /**
+     * Starts the observation with the entered context current, so its spans
+     * start in the client's project frame.
+     */
+    private function startIn(ContextInterface $entered, string $name, ObservationType $type): LangfuseSpan|LangfuseGeneration
+    {
+        return $this->runIn(
+            $entered === Context::getCurrent() ? null : $entered,
+            fn(): LangfuseSpan|LangfuseGeneration => $this->start($name, $type),
+        );
+    }
+
+    /**
+     * The context that makes the observation the current one. With tracing
+     * off its span records nothing, and activating it would hide the
+     * application's own active span from the code inside: only the project
+     * frame is entered then, or nothing when it already is.
+     */
+    private function activatedContext(LangfuseSpan|LangfuseGeneration $observation, ContextInterface $entered): ?ContextInterface
+    {
+        if ($this->tracing->isDisabled()) {
+            return $entered === Context::getCurrent() ? null : $entered;
+        }
+
+        return $this->contextOf($observation, $entered);
     }
 
     /**
@@ -251,21 +323,21 @@ final class ActiveObservations
     }
 
     /**
-     * The current context with the observation as the one currentObservation()
+     * The entered context with the observation as the one currentObservation()
      * returns, and its span as the active one unless the span active now stays.
      */
-    private function contextOf(LangfuseSpan|LangfuseGeneration $observation): ContextInterface
+    private function contextOf(LangfuseSpan|LangfuseGeneration $observation, ContextInterface $entered): ContextInterface
     {
-        $current = Context::getCurrent();
-        $context = $observation->storeInContext($current);
+        $context = $observation->storeInContext($entered);
 
-        if (! $this->tracing->activates(Span::fromContext($context), $current)) {
-            $context = Span::fromContext($current)->storeInContext($context);
+        if (! $this->tracing->activates(Span::fromContext($context), $entered)) {
+            $context = Span::fromContext($entered)->storeInContext($context);
         }
 
         return $context->with(self::observationKey(), [
             'observation' => $observation,
             'activeSpanId' => Span::fromContext($context)->getContext()->getSpanId(),
+            'owner' => $this,
         ]);
     }
 
@@ -314,7 +386,7 @@ final class ActiveObservations
     }
 
     /**
-     * @return ContextKeyInterface<array{observation: LangfuseSpan|LangfuseGeneration, activeSpanId: string}>
+     * @return ContextKeyInterface<array{observation: LangfuseSpan|LangfuseGeneration, activeSpanId: string, owner: self}|null>
      */
     private static function observationKey(): ContextKeyInterface
     {
