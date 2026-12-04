@@ -11,6 +11,7 @@ use Tests\Support\OtlpWire;
 use VirgilDotCodes\Langfuse\Batch\NullScoreBatcher;
 use VirgilDotCodes\Langfuse\Batch\QueuedScoreBatcher;
 use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
+use VirgilDotCodes\Langfuse\Config\ProjectsConfig;
 use VirgilDotCodes\Langfuse\Contracts\ExperimentApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\MetricsApiClientInterface;
@@ -45,6 +46,19 @@ it('binds LangfuseConfig as singleton', function () {
 
     expect($config1)->toBeInstanceOf(LangfuseConfig::class)
         ->and($config1)->toBe($config2);
+});
+
+it('binds ProjectsConfig as a singleton read from the langfuse config', function () {
+    expect($this->app->make(ProjectsConfig::class)->names())->toBe(['default']);
+
+    config(['langfuse.projects' => ['b' => ['public_key' => 'pk-b', 'secret_key' => 'sk-b', 'base_url' => 'https://b.test']]]);
+
+    LangfuseTestState::freshConfig($this->app);
+
+    $projects = $this->app->make(ProjectsConfig::class);
+
+    expect($projects->names())->toBe(['default', 'b'])
+        ->and($projects)->toBe($this->app->make(ProjectsConfig::class));
 });
 
 it('binds ScoreBatcherInterface as scoped', function () {

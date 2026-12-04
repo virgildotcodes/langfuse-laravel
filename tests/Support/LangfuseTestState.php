@@ -6,6 +6,7 @@ namespace Tests\Support;
 
 use Illuminate\Foundation\Application;
 use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
+use VirgilDotCodes\Langfuse\Config\ProjectsConfig;
 use VirgilDotCodes\Langfuse\Contracts\DatasetApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\DatasetItemApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\ExperimentApiClientInterface;
@@ -37,6 +38,7 @@ final class LangfuseTestState
     {
         foreach ([
             LangfuseConfig::class,
+            ProjectsConfig::class,
             LangfuseTracing::class,
             LangfuseClientInterface::class,
             ScoreBatcherInterface::class,

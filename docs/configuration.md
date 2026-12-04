@@ -93,6 +93,26 @@ Settings of the OpenTelemetry tracing engine sit in a nested `tracing` array of 
 
 A config file published before this array existed keeps working: a missing `tracing` key, or a missing key inside it, falls back to the default.
 
+## Several projects
+
+The top-level `public_key`, `secret_key` and `base_url` are the `default` project. Further Langfuse projects go in the `projects` array of `config/langfuse.php`, keyed by name:
+
+```php
+'projects' => [
+    'team-eu' => [
+        'public_key' => env('LANGFUSE_TEAM_EU_PUBLIC_KEY', ''),
+        'secret_key' => env('LANGFUSE_TEAM_EU_SECRET_KEY', ''),
+        'base_url' => env('LANGFUSE_TEAM_EU_BASE_URL', 'https://cloud.langfuse.com'),
+    ],
+],
+```
+
+- A name may contain letters, digits, hyphens and underscores, and is used exactly as written (`0` and `01` are different projects). `default` is reserved.
+- Each entry needs all three keys. `base_url` is required and never taken from the top level; surrounding whitespace and a trailing slash are removed. The keys may be empty, as at the top level, so an environment without them still boots.
+- Each project has its own keys and base URL only. Every other setting (`enabled`, `queue`, `flush_at`, timeouts, `environment`, `release`, `service_name`, `tracing.*` and the integration switches) applies to all projects.
+
+A malformed entry throws an `InvalidArgumentException` when the config is loaded. A config file without a `projects` key has only the `default` project.
+
 ## Disabling tracing
 
 Set `LANGFUSE_ENABLED=false`. Nothing is built: the package traces through OpenTelemetry's no-op tracer, so handles still work but record nothing, scores are dropped, and `Langfuse::spanProcessor()` returns OpenTelemetry's no-op processor, so a provider of your own that includes it keeps working. No code changes needed. Useful for local dev or test environments.

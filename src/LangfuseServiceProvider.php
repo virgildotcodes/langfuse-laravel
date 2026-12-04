@@ -32,6 +32,7 @@ use VirgilDotCodes\Langfuse\Batch\QueuedScoreBatcher;
 use VirgilDotCodes\Langfuse\Batch\ScoreBatcher;
 use VirgilDotCodes\Langfuse\Cache\PromptCache;
 use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
+use VirgilDotCodes\Langfuse\Config\ProjectsConfig;
 use VirgilDotCodes\Langfuse\Contracts\DatasetApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\DatasetItemApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\ExperimentApiClientInterface;
@@ -219,15 +220,22 @@ class LangfuseServiceProvider extends ServiceProvider
 
     private function registerConfig(): void
     {
-        $this->app->singleton(LangfuseConfig::class, function () {
-            /** @var Repository $repository */
-            $repository = $this->app->make(Repository::class);
+        $this->app->singleton(LangfuseConfig::class, fn() => LangfuseConfig::fromArray($this->langfuseConfigArray()));
+        $this->app->singleton(ProjectsConfig::class, fn() => ProjectsConfig::fromArray($this->langfuseConfigArray()));
+    }
 
-            /** @var array<string, mixed> $config */
-            $config = $repository->get('langfuse', []);
+    /**
+     * @return array<string, mixed>
+     */
+    private function langfuseConfigArray(): array
+    {
+        /** @var Repository $repository */
+        $repository = $this->app->make(Repository::class);
 
-            return LangfuseConfig::fromArray($config);
-        });
+        /** @var array<string, mixed> $config */
+        $config = $repository->get('langfuse', []);
+
+        return $config;
     }
 
     private function registerTracing(): void

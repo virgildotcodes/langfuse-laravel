@@ -26,4 +26,15 @@ return [
         'max_request_bytes' => env('LANGFUSE_OTLP_MAX_REQUEST_BYTES', 4 * 1024 * 1024),
         'export_scope_prefixes' => env('LANGFUSE_EXPORT_SCOPE_PREFIXES', ''),
     ],
+
+    // Further Langfuse projects, keyed by name. The keys above are the `default`
+    // project. Each entry needs public_key, secret_key and base_url: base_url is
+    // required and never taken from the top level. Every other setting is shared.
+    'projects' => [
+        // 'team-eu' => [
+        //     'public_key' => env('LANGFUSE_TEAM_EU_PUBLIC_KEY', ''),
+        //     'secret_key' => env('LANGFUSE_TEAM_EU_SECRET_KEY', ''),
+        //     'base_url' => env('LANGFUSE_TEAM_EU_BASE_URL', 'https://cloud.langfuse.com'),
+        // ],
+    ],
 ];
