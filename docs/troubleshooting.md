@@ -56,8 +56,9 @@ work is in flight, and an observation that never ends is never exported.
   and Octane requests are covered without extra code; queue jobs are covered
   the same way after every attempt.
 - In a long-running command, call `Langfuse::shutdown()` at the end of each
-  unit of work: it ends every open observation, flushes, and resets the current
-  trace.
+  unit of work: it ends the open observations of the project in use, flushes that
+  project, and resets its current trace. With several projects, call it on each
+  project the command used.
 - An observation ended by the shutdown hook - the trace's root included - is marked
   `WARNING` with the status message `ended by shutdown` (`ERROR` with
   `ended by shutdown after a failure` after a failed job attempt). Seeing those in
@@ -189,7 +190,7 @@ php artisan tinker
 ```php
 use VirgilDotCodes\Langfuse\LangfuseFacade as Langfuse;
 
-// Ends everything still open, then flushes
+// Ends what the project in use left open, then flushes that project
 Langfuse::shutdown();
 ```
 

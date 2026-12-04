@@ -84,7 +84,7 @@ final class LangfuseProjects
         $name = $this->currentName();
 
         return $name === ProjectFrame::SUPPRESSED
-            ? $this->suppressed ??= new SuppressedLangfuseClient($this->make(LangfuseTracing::class))
+            ? $this->suppressed ??= new SuppressedLangfuseClient($this->make(LangfuseTracing::class), $this->make(ScopeStack::class))
             : $this->project($name);
     }
 

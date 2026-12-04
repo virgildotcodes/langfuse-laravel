@@ -21,8 +21,8 @@ use OpenTelemetry\Context\ContextKeyInterface;
  * as its boundary: what starts directly under it, inside the frame, takes the
  * frame's project, whatever project the worker's span went to.
  *
- * The package's own requests to Langfuse run in a delivery context: like a
- * suppressed frame, what starts in it reaches no project (a span the host's
+ * The package's own requests to Langfuse run in a delivery context: what
+ * starts in it reaches no project, not even one a package span names (a span the host's
  * HTTP instrumentation records for the request would otherwise be sent in
  * the next batch, whose delivery records another), but it leaves the project
  * in use as it is.
@@ -88,12 +88,12 @@ final class ProjectFrame
     }
 
     /**
-     * Whether what starts in the context reaches no project: a suppressed
-     * frame or a delivery to Langfuse.
+     * Whether the context is a delivery to Langfuse, where nothing that
+     * starts reaches any project.
      */
-    public static function isSuppressed(ContextInterface $context): bool
+    public static function isDelivering(ContextInterface $context): bool
     {
-        return self::from($context) === self::SUPPRESSED || $context->get(self::deliveryKey()) === true;
+        return $context->get(self::deliveryKey()) === true;
     }
 
     /**

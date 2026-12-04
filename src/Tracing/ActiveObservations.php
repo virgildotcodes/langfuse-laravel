@@ -7,7 +7,6 @@ namespace VirgilDotCodes\Langfuse\Tracing;
 use Closure;
 use Generator;
 use JsonSerializable;
-use OpenTelemetry\API\Baggage\Baggage;
 use OpenTelemetry\API\Trace\Span;
 use OpenTelemetry\API\Trace\SpanInterface;
 use OpenTelemetry\Context\Context;
@@ -23,6 +22,7 @@ use VirgilDotCodes\Langfuse\Objects\LangfuseGeneration;
 use VirgilDotCodes\Langfuse\Objects\LangfuseSpan;
 use VirgilDotCodes\Langfuse\Objects\LangfuseTrace;
 use VirgilDotCodes\Langfuse\Objects\OpenObservationRegistry;
+use VirgilDotCodes\Langfuse\Tracing\Attributes\AttributeEncoder;
 use VirgilDotCodes\Langfuse\Tracing\Attributes\MetadataCap;
 
 /**
@@ -49,10 +49,11 @@ use VirgilDotCodes\Langfuse\Tracing\Attributes\MetadataCap;
  * leaves behind, for the code inside, the claim the baggage makes on the
  * trace, the attributes other projects propagate and their current
  * observation; their span stays the parent of the new project's spans. A
- * suppressed frame is never left: what runs in it reaches no project, through
- * whichever client.
+ * client of a project named explicitly leaves a suppressed frame the same
+ * way; the suppressed client's (project false) never does, and enters one.
  *
  * @phpstan-import-type Propagated from PropagatedAttributes
+ * @phpstan-import-type AttributeMap from AttributeEncoder
  */
 final class ActiveObservations
 {
@@ -63,14 +64,14 @@ final class ActiveObservations
      * @param OpenObservationRegistry $registry the registry the client's handles register in
      * @param Closure(string): LangfuseTrace $startTrace starts a trace with the given name through the client
      * @param LangfuseTracing $tracing decides whether an observation is activated: never while tracing is off
-     * @param string $project the Langfuse project of the client
+     * @param string|false $project the Langfuse project of the client, false for the suppressed client
      * @param ScopeStack $scopes the unit of work's stack, which every client attaches its contexts to
      */
     public function __construct(
         private readonly OpenObservationRegistry $registry,
         private readonly Closure $startTrace,
         private readonly LangfuseTracing $tracing,
-        private readonly string $project = ProjectsConfig::DEFAULT,
+        private readonly string|false $project = ProjectsConfig::DEFAULT,
         private readonly ScopeStack $scopes = new ScopeStack(),
     ) {}
 
@@ -182,6 +183,10 @@ final class ActiveObservations
      */
     public function propagate(array $attributes, callable $fn): mixed
     {
+        if ($this->project === ProjectFrame::SUPPRESSED) {
+            return $fn();
+        }
+
         $context = PropagatedAttributes::add(Context::getCurrent(), $this->project, PropagatedAttributes::map($attributes));
 
         // The active span takes what every span started inside takes: these values combined with the outer calls'
@@ -189,17 +194,28 @@ final class ActiveObservations
         $values = PropagatedAttributes::from($context, $this->project);
         $active = Span::getCurrent();
 
-        if ($this->isOwnOrForeign($active)) {
+        if ($this->tracing->goesToProjectOrNone($active, $this->project)) {
             MetadataCap::set($active, $values);
         }
 
+        $this->propagateToObservation($active, $values);
+
+        return $this->scopes->run($context, $fn, $this);
+    }
+
+    /**
+     * Sets the values on the current observation's span when another span is
+     * active over it.
+     *
+     * @param AttributeMap $values
+     */
+    private function propagateToObservation(SpanInterface $active, array $values): void
+    {
         $observed = $this->current()?->storeInContext(Context::getRoot());
 
         if ($observed !== null && Span::fromContext($observed) !== $active) {
             MetadataCap::set(Span::fromContext($observed), $values);
         }
-
-        return $this->scopes->run($context, $fn, $this);
     }
 
     /**
@@ -212,45 +228,41 @@ final class ActiveObservations
     }
 
     /**
-     * Whether the span goes to this client's project or is not routed to a
-     * Langfuse project at all - an APM's, say. For a fake, the spans of the
-     * application it stands in for are never its own.
-     */
-    private function isOwnOrForeign(SpanInterface $span): bool
-    {
-        $project = $this->tracing->projectOf($span);
-
-        if ($project === null) {
-            return ! $this->tracing->isTracedByApplication($span);
-        }
-
-        return ! is_string($project) || $project === $this->project;
-    }
-
-    /**
      * The current context in this client's project frame: the current context
-     * itself when it already is, or is suppressed, otherwise one that leaves
-     * behind the other project's claim on the trace, propagated attributes and
-     * current observation, but keeps its active span.
+     * itself when it already is, otherwise one that leaves behind the other
+     * project's claim on the trace, propagated attributes and current
+     * observation, but keeps its active span.
      */
     private function enteredContext(): ContextInterface
     {
         $current = Context::getCurrent();
-
         $frame = ProjectFrame::from($current);
 
-        if ($frame === ProjectFrame::SUPPRESSED || ($frame ?? ProjectsConfig::DEFAULT) === $this->project) {
+        if ($frame === $this->project) {
             return $current;
         }
 
-        $baggage = Baggage::fromContext($current);
-        $context = PropagatedAttributes::only($current, $this->project)->with(self::observationKey(), null);
-
-        if ($baggage->getValue(LangfuseSpanProcessor::TRACE_ID_BAGGAGE_KEY) !== null) {
-            $context = $baggage->toBuilder()->remove(LangfuseSpanProcessor::TRACE_ID_BAGGAGE_KEY)->build()->storeInContext($context);
+        if ($this->entersFrameOnly($frame)) {
+            return ProjectFrame::with($current, $this->project);
         }
 
-        return ProjectFrame::with($context, $this->project);
+        $context = PropagatedAttributes::only($current, $this->project)->with(self::observationKey(), null);
+
+        return ProjectFrame::with(TraceClaim::withoutClaim($context), $this->project);
+    }
+
+    /**
+     * Whether entering the client's frame leaves nothing behind: outside any
+     * frame the default project is the one in use already, and the suppressed
+     * client takes nothing anywhere. The frame is still entered, so it - not
+     * whatever current trace another project holds open - is the project in
+     * use for the code inside, OpenTelemetry disabled or not.
+     *
+     * @phpstan-assert-if-false string $this->project
+     */
+    private function entersFrameOnly(string|false|null $frame): bool
+    {
+        return $frame === null && $this->project === ProjectsConfig::DEFAULT || $this->project === ProjectFrame::SUPPRESSED;
     }
 
     /**

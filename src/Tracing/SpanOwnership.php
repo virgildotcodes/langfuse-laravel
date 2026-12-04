@@ -18,18 +18,27 @@ use WeakMap;
  * Langfuse - and kept by its span context, which the copy a span hands to
  * processors when it ends shares. False is no project at all.
  *
- * In order: nothing under a span that goes nowhere, in a suppressed frame or
- * in the package's own delivery to Langfuse (see ProjectFrame::delivering());
- * the project a package span was traced for (none for a project that is not
- * configured); its parent's project - except under the boundary span of a
- * queued job's frame (see ProjectFrame::retaining()); its context's frame; the
- * default project.
+ * In order: nothing under a span that goes nowhere or in the package's own
+ * delivery to Langfuse (see ProjectFrame::delivering()); the project a
+ * package span was traced for (none for a project that is not configured) -
+ * a project named explicitly records even in a suppressed frame or under a
+ * span that is suppressed; nothing for any other span in a suppressed frame
+ * or under a suppressed span; its parent's project - except under the
+ * boundary span of a queued job's frame (see ProjectFrame::retaining()); its
+ * context's frame; the default project.
+ *
+ * A span that goes nowhere only because it started in a suppressed frame is
+ * recorded as suppressed rather than as going nowhere: it reaches no project
+ * either, and neither do its children, except package spans that name one.
  * Only the package's own instrumentation scope names a project, so a library
  * scope carrying the same attribute is routed by its ancestry.
  */
 final class SpanOwnership
 {
     public const PROJECT_ATTRIBUTE = 'langfuse.project';
+
+    /** The owner recorded for a span suppressed by its frame; never a project's name, which is never empty. */
+    private const SUPPRESSED = '';
 
     /** @var WeakMap<SpanContextInterface, string|false> */
     private WeakMap $owners;
@@ -48,7 +57,10 @@ final class SpanOwnership
      */
     public function decide(ReadableSpanInterface $span, ContextInterface $parentContext): string|false
     {
-        return $this->owners[$span->getContext()] = $this->ownerAtStart($span, $parentContext);
+        $owner = $this->ownerAtStart($span, $parentContext);
+        $this->owners[$span->getContext()] = $owner;
+
+        return $owner === self::SUPPRESSED ? false : $owner;
     }
 
     /**
@@ -65,14 +77,16 @@ final class SpanOwnership
      */
     public function projectOf(SpanContextInterface $spanContext): string|false|null
     {
-        return $this->owners[$spanContext] ?? null;
+        $owner = $this->owners[$spanContext] ?? null;
+
+        return $owner === self::SUPPRESSED ? false : $owner;
     }
 
     private function ownerAtStart(ReadableSpanInterface $span, ContextInterface $parentContext): string|false
     {
         $parent = $this->parentProject($parentContext);
 
-        if ($parent === false || ProjectFrame::isSuppressed($parentContext)) {
+        if ($parent === false || ProjectFrame::isDelivering($parentContext)) {
             return false;
         }
 
@@ -82,7 +96,17 @@ final class SpanOwnership
             return $this->configured($traced);
         }
 
-        return $parent ?? $this->framed($parentContext);
+        return $this->inherited($parent, $parentContext);
+    }
+
+    /**
+     * The project of a span that names none: suppressed in a suppressed
+     * frame, otherwise its parent's - suppressed under a suppressed one - or
+     * its frame's.
+     */
+    private function inherited(?string $parent, ContextInterface $parentContext): string|false
+    {
+        return ProjectFrame::from($parentContext) === ProjectFrame::SUPPRESSED ? self::SUPPRESSED : $parent ?? $this->framed($parentContext);
     }
 
     /**
@@ -96,13 +120,14 @@ final class SpanOwnership
     }
 
     /**
-     * The project recorded for the parent span, none for the boundary span of
-     * the context's frame that went to a project: its children follow the frame.
+     * The owner recorded for the parent span, suppressed included; none for
+     * the boundary span of the context's frame that went to a project: its
+     * children follow the frame.
      */
     private function parentProject(ContextInterface $parentContext): string|false|null
     {
         $span = Span::fromContext($parentContext)->getContext();
-        $project = $this->projectOf($span);
+        $project = $this->owners[$span] ?? null;
 
         return $project !== false && ProjectFrame::isBoundary($parentContext, $span) ? null : $project;
     }

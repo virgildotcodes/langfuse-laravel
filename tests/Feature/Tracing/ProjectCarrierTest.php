@@ -530,6 +530,20 @@ it('records a default project\'s job into the default project on a worker inside
     'OpenTelemetry disabled on the worker' => [true],
 ]);
 
+it('drops the claim of a project the worker does not have, so a default trace in its job is the default project\'s app root', function () {
+    carrierConfigure([]);
+    carrierCarrying([
+        'traceparent' => CARRIER_UPSTREAM_TRACEPARENT,
+        'baggage' => carrierClaim(CARRIER_UPSTREAM_TRACE_ID),
+        'project' => 'b',
+    ]);
+    carrierPush('job', fn() => Langfuse::project('default')->trace(new TraceBody(name: 'default-trace'))->end());
+
+    carrierWork();
+
+    expect(OtlpWire::attributes(carrierNamed('default', 'default-trace')))->toHaveKey(LangfuseSpanProcessor::APP_ROOT_ATTRIBUTE);
+});
+
 it('records a job with a 0.6 carrier of trace context alone into the default project, claimed by it', function () {
     carrierCarrying(['traceparent' => CARRIER_UPSTREAM_TRACEPARENT, 'baggage' => carrierClaim(CARRIER_UPSTREAM_TRACE_ID)]);
     carrierPush('job', fn() => Langfuse::trace(new TraceBody(name: 'job'))->end());
@@ -554,7 +568,6 @@ it('runs a job carrying a project that is not configured, recording nothing anyw
             carrierModelCall($host, 'job-call');
             Langfuse::trace(new TraceBody(name: 'job-trace'))->end();
             Langfuse::score(carrierScore('job-score'));
-            app(LangfuseClientInterface::class)->observe('injected-work', fn() => carrierModelCall($host, 'injected-call'));
             carrierPush('nested');
 
             return true;
@@ -572,6 +585,97 @@ it('runs a job carrying a project that is not configured, recording nothing anyw
     'malformed' => ['b c'],
     'not a string' => [7],
 ]);
+
+it('records a project named explicitly in a job whose project is suppressed, while the project in use and host spans there record nothing', function () {
+    $host = carrierHost(new InMemoryExporter());
+    carrierCarrying(['traceparent' => CARRIER_UPSTREAM_TRACEPARENT, 'project' => 'not configured']);
+
+    carrierPush('job', function () use ($host): void {
+        Langfuse::observe('unqualified-work', fn() => carrierModelCall($host, 'unqualified-call'));
+        Langfuse::score(carrierScore('unqualified-score'));
+        carrierModelCall($host, 'host-call');
+
+        Langfuse::project('a')->observe('a-work', fn() => carrierModelCall($host, 'a-call'));
+        Langfuse::project('a')->trace(new TraceBody(name: 'a-trace'))->end();
+        Langfuse::project('a')->score(carrierScore('a-score'));
+        app(LangfuseClientInterface::class)->observe('default-work', fn() => null);
+    });
+
+    carrierWork();
+
+    expect(carrierNamesByProject())->toEqualCanonicalizing([
+        'a' => ['a-work', 'a-work', 'a-call', 'a-trace'],
+        'default' => ['default-work', 'default-work'],
+    ])->and(carrierScoresByProject())->toBe(['a' => ['a-score']]);
+});
+
+it('records a project named explicitly under a host span active in a job whose project is suppressed, while the host span\'s own children record nothing', function () {
+    $host = carrierHost(new InMemoryExporter());
+    carrierCarrying(['traceparent' => CARRIER_UPSTREAM_TRACEPARENT, 'project' => 'not configured']);
+
+    carrierPush('job', function () use ($host): void {
+        $request = $host->getTracer('app')->spanBuilder('host work')->startSpan();
+        $scope = $request->activate();
+
+        try {
+            Langfuse::project('a')->observe('a-work', fn() => carrierModelCall($host, 'a-call'));
+            Langfuse::project('a')->score(carrierScore('a-score'));
+            carrierModelCall($host, 'host-call');
+        } finally {
+            $scope->detach();
+            $request->end();
+        }
+    });
+
+    carrierWork();
+
+    expect(carrierNamesByProject())->toEqualCanonicalizing(['a' => ['a-work', 'a-work', 'a-call']])
+        ->and(carrierScoresByProject())->toBe(['a' => ['a-score']]);
+});
+
+it('keeps each step of a generator observed in a job whose project is suppressed out of the project it is resumed in', function () {
+    carrierCarrying(['project' => 'not configured']);
+
+    carrierPush('job', function (): void {
+        $stream = Langfuse::observe('suppressed-stream', function (): Generator {
+            Langfuse::score(carrierScore('stream-score-1'));
+
+            yield 1;
+
+            Langfuse::score(carrierScore('stream-score-2'));
+
+            yield 2;
+        });
+
+        Langfuse::project('b')->observe('b-work', function () use ($stream): void {
+            foreach ($stream as $step) {
+                Langfuse::score(carrierScore("b-score-{$step}"));
+            }
+        });
+    });
+
+    carrierWork();
+
+    expect(carrierScoresByProject())->toBe(['b' => ['b-score-1', 'b-score-2']])
+        ->and(carrierNamesByProject())->toEqualCanonicalizing(['b' => ['b-work', 'b-work']]);
+});
+
+it('carries the default project from a default observe() with OpenTelemetry disabled, though B has the one open current trace', function () {
+    carrierWithOtelDisabled(function (): void {
+        $current = Langfuse::project('b')->trace(new TraceBody(name: 'b-current'));
+        Langfuse::project('b')->setCurrentTrace($current);
+
+        Langfuse::observe('default-dispatch', function (): void {
+            carrierPush('job', fn() => Langfuse::score(carrierScore('job-score')));
+
+            expect(carrierStored())->toBeNull();
+        });
+
+        carrierWork();
+    });
+
+    expect(carrierScoresByProject())->toBe(['default' => ['job-score']]);
+});
 
 it('reads nothing, sends nothing and checks no credentials in a job whose project is suppressed', function () {
     carrierCarrying(['project' => 'not configured']);

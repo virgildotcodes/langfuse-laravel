@@ -98,9 +98,10 @@ you handed over.
 ### Testing the shutdown path
 
 `Langfuse::shutdown()` on the fake behaves like the real client: it ends every
-observation that is still open (as `ERROR` with `shutdown(failed: true)`, `WARNING`
-otherwise), flushes, restores the context active observations replaced, and resets
-the current trace and the pending prompt. The fake keeps what it recorded, so assertions still see it. The
+observation the fake opened that is still open (as `ERROR` with `shutdown(failed: true)`,
+`WARNING` otherwise), flushes, restores the context its active observations replaced,
+and resets the current trace and the pending prompt. A real client's observations,
+and another project's fake's, are left to their own shutdown or the end of the request. The fake keeps what it recorded, so assertions still see it. The
 application terminate hook and the end of every queue job attempt that used
 the fake call it for you, so a job run by a worker in your test is ended the same way.
 

@@ -39,8 +39,8 @@ prism-php/prism 0.100-0.103; `open-telemetry/api` ^1.13, `open-telemetry/context
 - **Queued jobs carry the project** - an application job queued in a named project
   runs in it on the worker, even with OpenTelemetry disabled, and the export jobs
   name their project and are sent with the worker's keys for it. A job naming a
-  project the worker does not have runs with Langfuse recording switched off; an
-  export job for one is dropped with a warning.
+  project the worker does not have runs with Langfuse recording switched off for
+  calls that name no project; an export job for one is dropped with a warning.
 - **`authCheck()`** on the client, the fake and the facade - one
   `GET /api/public/projects`, uncached, redirects not followed. It never throws:
   `false` comes with one `Langfuse auth check failed` warning giving the project and

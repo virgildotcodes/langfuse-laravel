@@ -228,6 +228,22 @@ final class LangfuseTracing
     }
 
     /**
+     * Whether the span goes to the Langfuse project or is not routed to a
+     * project at all - an APM's, say. For a recording owner, the spans of the
+     * application it stands in for never go to its project.
+     */
+    public function goesToProjectOrNone(SpanInterface $span, string $project): bool
+    {
+        $owner = $this->projectOf($span);
+
+        if ($owner === null) {
+            return ! $this->isTracedByApplication($span);
+        }
+
+        return ! is_string($owner) || $owner === $project;
+    }
+
+    /**
      * The package's tracer for a Langfuse project: its spans, and the spans
      * started under them, go to that project. One that is not configured
      * receives nothing.
