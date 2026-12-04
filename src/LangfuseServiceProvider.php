@@ -59,6 +59,7 @@ use VirgilDotCodes\Langfuse\Tracing\AuthTraceContextResolver;
 use VirgilDotCodes\Langfuse\Tracing\LangfuseSpanExporter;
 use VirgilDotCodes\Langfuse\Tracing\LangfuseTracing;
 use VirgilDotCodes\Langfuse\Tracing\OtlpJsonEncoder;
+use VirgilDotCodes\Langfuse\Tracing\ProjectFrame;
 use VirgilDotCodes\Langfuse\Tracing\QueueTraceContext;
 use VirgilDotCodes\Langfuse\Tracing\ScopeStack;
 use VirgilDotCodes\Langfuse\Tracing\W3cTraceContext;
@@ -153,8 +154,8 @@ class LangfuseServiceProvider extends ServiceProvider
     /**
      * `Http::withLangfuseTracing()` sends the W3C trace context of the code
      * building the request - traceparent, tracestate and baggage, claiming the
-     * trace when its span is sent to Langfuse - so the service it calls
-     * continues the trace. They replace any trace context headers the request
+     * trace when its span is sent to the Langfuse project in use, never naming
+     * that project - so the service it calls continues the trace. They replace any trace context headers the request
      * already had, which would name another parent. An application macro of
      * the same name is left in place.
      */
@@ -167,7 +168,8 @@ class LangfuseServiceProvider extends ServiceProvider
         PendingRequest::macro('withLangfuseTracing', function (): PendingRequest {
             /** @var LangfuseTracing $tracing */
             $tracing = IlluminateContainer::getInstance()->make(LangfuseTracing::class);
-            $headers = W3cTraceContext::inject($tracing->claimed(Context::getCurrent()));
+            $current = Context::getCurrent();
+            $headers = W3cTraceContext::inject($tracing->claimed($current, ProjectFrame::from($current) ?? ProjectsConfig::DEFAULT));
 
             /** @var PendingRequest $this */
             if ($headers === []) {

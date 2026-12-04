@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace VirgilDotCodes\Langfuse\Tracing;
 
-use OpenTelemetry\API\Baggage\Baggage;
 use OpenTelemetry\API\Trace\Span;
 use OpenTelemetry\API\Trace\SpanInterface;
 use OpenTelemetry\Context\Context;
@@ -30,7 +29,8 @@ use WeakMap;
  * meant for Langfuse whose parent is not sent to the same project (an incoming
  * request, a host span left out, a span of another project) is marked as the
  * application's root in its project, as the official SDKs do, unless the W3C
- * baggage already claims its trace for a Langfuse root upstream. A parent only
+ * baggage already claims its trace for that project's root upstream (see
+ * TraceClaim). A parent only
  * counts as sent when this processor saw it start: a span of another tracer
  * provider never reaches Langfuse through it, whatever its attributes.
  *
@@ -155,7 +155,7 @@ final class LangfuseSpanProcessor implements SpanProcessorInterface
             return false;
         }
 
-        return ! $this->isClaimedByBaggage($span->getContext()->getTraceId(), $parentContext);
+        return ! TraceClaim::covers($parentContext, $span->getContext()->getTraceId(), $project, $this->ownership->hasOneProject());
     }
 
     /**
@@ -179,13 +179,6 @@ final class LangfuseSpanProcessor implements SpanProcessorInterface
     private function isSentAsItStands(ReadableSpanInterface $span): bool
     {
         return $span->getContext()->isSampled() && self::isMeantForLangfuse($span, $this->exportScopePrefixes);
-    }
-
-    private function isClaimedByBaggage(string $traceId, ContextInterface $parentContext): bool
-    {
-        $claimed = Baggage::fromContext($parentContext)->getValue(self::TRACE_ID_BAGGAGE_KEY);
-
-        return is_string($claimed) && strtolower($claimed) === $traceId;
     }
 
     /**

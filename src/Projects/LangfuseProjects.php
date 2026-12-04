@@ -31,6 +31,9 @@ use VirgilDotCodes\Langfuse\Tracing\ScopeStack;
  * client registers its observations in the unit's one registry and attaches
  * its active observations to the unit's one scope stack, seeing only its own.
  *
+ * Inside a suppressed frame the project in use is none: the suppressed
+ * client, faked or not.
+ *
  * While Langfuse is faked, every project is the fake's project of that name.
  */
 final class LangfuseProjects
@@ -40,6 +43,11 @@ final class LangfuseProjects
 
     /** @var array<string, CurrentPromptRegistry> The pending prompt of each other project's client. */
     private array $prompts = [];
+
+    private ?SuppressedLangfuseClient $suppressed = null;
+
+    /** The pending prompt of the suppressed client, which no generation it records links. */
+    private ?CurrentPromptRegistry $suppressedPrompts = null;
 
     public function __construct(
         private readonly Container $container,
@@ -68,11 +76,16 @@ final class LangfuseProjects
     /**
      * The client of the project in use: the project whose frame the current
      * context is in - inside its observe(), say - otherwise the default
-     * project. What calls that name no project use.
+     * project; in a suppressed frame, the suppressed client. What calls that
+     * name no project use.
      */
     public function current(): LangfuseClientInterface
     {
-        return $this->project($this->currentName());
+        $name = $this->currentName();
+
+        return $name === ProjectFrame::SUPPRESSED
+            ? $this->suppressed ??= new SuppressedLangfuseClient($this->make(LangfuseTracing::class))
+            : $this->project($name);
     }
 
     /**
@@ -82,7 +95,11 @@ final class LangfuseProjects
      */
     public function currentPrompts(): CurrentPromptRegistry
     {
-        return $this->prompts($this->currentName());
+        $name = $this->currentName();
+
+        return $name === ProjectFrame::SUPPRESSED
+            ? $this->suppressedPrompts ??= new CurrentPromptRegistry()
+            : $this->prompts($name);
     }
 
     /**
@@ -106,12 +123,12 @@ final class LangfuseProjects
         return $this->prompts[$name];
     }
 
-    private function currentName(): string
+    /**
+     * @return string|ProjectFrame::SUPPRESSED
+     */
+    private function currentName(): string|false
     {
-        $frame = ProjectFrame::from(Context::getCurrent());
-
-        // A suppressed frame records into no project; until its own client exists it falls back to the default.
-        return is_string($frame) ? $frame : ProjectsConfig::DEFAULT;
+        return ProjectFrame::from(Context::getCurrent()) ?? ProjectsConfig::DEFAULT;
     }
 
     private function build(string $name): LangfuseClientInterface

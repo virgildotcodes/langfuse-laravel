@@ -48,7 +48,9 @@ use VirgilDotCodes\Langfuse\Tracing\Attributes\MetadataCap;
  * before the observation's spans start. Entering another project's frame
  * leaves behind, for the code inside, the claim the baggage makes on the
  * trace, the attributes other projects propagate and their current
- * observation; their span stays the parent of the new project's spans.
+ * observation; their span stays the parent of the new project's spans. A
+ * suppressed frame is never left: what runs in it reaches no project, through
+ * whichever client.
  *
  * @phpstan-import-type Propagated from PropagatedAttributes
  */
@@ -227,15 +229,17 @@ final class ActiveObservations
 
     /**
      * The current context in this client's project frame: the current context
-     * itself when it already is, otherwise one that leaves behind the other
-     * project's claim on the trace, propagated attributes and current
-     * observation, but keeps its active span.
+     * itself when it already is, or is suppressed, otherwise one that leaves
+     * behind the other project's claim on the trace, propagated attributes and
+     * current observation, but keeps its active span.
      */
     private function enteredContext(): ContextInterface
     {
         $current = Context::getCurrent();
 
-        if ((ProjectFrame::from($current) ?? ProjectsConfig::DEFAULT) === $this->project) {
+        $frame = ProjectFrame::from($current);
+
+        if ($frame === ProjectFrame::SUPPRESSED || ($frame ?? ProjectsConfig::DEFAULT) === $this->project) {
             return $current;
         }
 

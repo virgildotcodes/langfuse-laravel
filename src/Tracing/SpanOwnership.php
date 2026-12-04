@@ -20,7 +20,9 @@ use WeakMap;
  *
  * In order: nothing under a span that goes nowhere or in a suppressed frame;
  * the project a package span was traced for (none for a project that is not
- * configured); its parent's project; its context's frame; the default project.
+ * configured); its parent's project - except under the boundary span of a
+ * queued job's frame (see ProjectFrame::retaining()); its context's frame; the
+ * default project.
  * Only the package's own instrumentation scope names a project, so a library
  * scope carrying the same attribute is routed by its ancestry.
  */
@@ -49,6 +51,14 @@ final class SpanOwnership
     }
 
     /**
+     * Whether the default project is the only one spans can go to.
+     */
+    public function hasOneProject(): bool
+    {
+        return count($this->projects) === 1;
+    }
+
+    /**
      * The project recorded for the span with this context, null for a span
      * this never decided.
      */
@@ -59,7 +69,7 @@ final class SpanOwnership
 
     private function ownerAtStart(ReadableSpanInterface $span, ContextInterface $parentContext): string|false
     {
-        $parent = $this->projectOf(Span::fromContext($parentContext)->getContext());
+        $parent = $this->parentProject($parentContext);
         $frame = ProjectFrame::from($parentContext);
 
         if ($parent === false || $frame === ProjectFrame::SUPPRESSED) {
@@ -73,6 +83,18 @@ final class SpanOwnership
         }
 
         return $parent ?? $this->configured($frame ?? ProjectsConfig::DEFAULT);
+    }
+
+    /**
+     * The project recorded for the parent span, none for the boundary span of
+     * the context's frame that went to a project: its children follow the frame.
+     */
+    private function parentProject(ContextInterface $parentContext): string|false|null
+    {
+        $span = Span::fromContext($parentContext)->getContext();
+        $project = $this->projectOf($span);
+
+        return $project !== false && ProjectFrame::isBoundary($parentContext, $span) ? null : $project;
     }
 
     /**

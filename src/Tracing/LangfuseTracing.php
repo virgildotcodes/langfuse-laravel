@@ -7,8 +7,6 @@ namespace VirgilDotCodes\Langfuse\Tracing;
 use Closure;
 use Illuminate\Container\Container as IlluminateContainer;
 use Illuminate\Contracts\Container\Container;
-use OpenTelemetry\API\Baggage\Baggage;
-use OpenTelemetry\API\Baggage\BaggageInterface;
 use OpenTelemetry\API\Common\Time\Clock;
 use OpenTelemetry\API\Common\Time\ClockInterface;
 use OpenTelemetry\API\Trace\NoopTracer;
@@ -248,46 +246,40 @@ final class LangfuseTracing
     }
 
     /**
-     * The context to carry to another process. When its span is one the span
-     * processor sends to the Langfuse project - judged as it judges a parent:
-     * seen by it for that project, sampled and meant for Langfuse - the W3C
-     * baggage claims its trace for a Langfuse root, so the other process does
-     * not mark its own root as the application's. A claim the baggage already carries from upstream is kept
-     * when it is for this trace; one for another trace is stale, and is
-     * replaced by this trace's claim or, when there is none, dropped.
+     * The context to carry to another process, claiming its trace for the
+     * Langfuse project's root when the context already holds that claim, or
+     * when its span is one the span processor sends to the project - judged
+     * as it judges a parent: seen by it for that project, sampled and meant
+     * for Langfuse - so the other process does not mark its own root as the
+     * application's in that project. Any other claim - for another trace, for
+     * another project, or one a caller sent while several projects are
+     * configured - is dropped. A suppressed frame (false) claims nothing.
+     * The claim names no project on the wire (see TraceClaim).
      */
-    public function claimed(ContextInterface $context, string $project = ProjectsConfig::DEFAULT): ContextInterface
+    public function claimed(ContextInterface $context, string|false $project = ProjectsConfig::DEFAULT): ContextInterface
     {
         $span = Span::fromContext($context);
         $traceId = $span->getContext()->getTraceId();
-        $baggage = Baggage::fromContext($context);
-        $carried = $baggage->getValue(LangfuseSpanProcessor::TRACE_ID_BAGGAGE_KEY);
 
-        if (self::isClaimFor($carried, $traceId)) {
+        if ($project === false) {
+            return TraceClaim::withoutClaim($context);
+        }
+
+        if (TraceClaim::covers($context, $traceId, $project, $this->hasOneProject())) {
             return $context;
         }
 
-        $claim = $this->processor?->exports($span, $project) === true ? $traceId : null;
-
-        return $claim === $carried ? $context : self::withClaim($baggage, $claim)->storeInContext($context);
+        return $this->processor?->exports($span, $project) === true
+            ? TraceClaim::minted($context, $project, $traceId)
+            : TraceClaim::withoutClaim($context);
     }
 
-    private static function isClaimFor(mixed $claim, string $traceId): bool
+    private function hasOneProject(): bool
     {
-        return is_string($claim) && strtolower($claim) === $traceId;
-    }
+        /** @var ProjectsConfig $projects */
+        $projects = $this->container->make(ProjectsConfig::class);
 
-    /**
-     * The baggage claiming the trace for a Langfuse root, or claiming none.
-     */
-    private static function withClaim(BaggageInterface $baggage, ?string $traceId): BaggageInterface
-    {
-        $builder = $baggage->toBuilder();
-
-        return ($traceId === null
-            ? $builder->remove(LangfuseSpanProcessor::TRACE_ID_BAGGAGE_KEY)
-            : $builder->set(LangfuseSpanProcessor::TRACE_ID_BAGGAGE_KEY, $traceId)
-        )->build();
+        return $projects->names() === [ProjectsConfig::DEFAULT];
     }
 
     /**
@@ -359,6 +351,14 @@ final class LangfuseTracing
         }
 
         return $this->processor?->forceFlushProject($project) ?? true;
+    }
+
+    /**
+     * Whether Langfuse is turned on, whatever the state of OpenTelemetry.
+     */
+    public function isLangfuseEnabled(): bool
+    {
+        return $this->recordsEverything || $this->config->enabled;
     }
 
     /**

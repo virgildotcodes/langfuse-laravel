@@ -42,7 +42,11 @@ use VirgilDotCodes\Langfuse\Tracing\W3cTraceContext;
  * The request is traced into the Langfuse project in use where the middleware
  * is entered - the default project, unless it runs inside another project's
  * observation - and the route runs in that project's frame. What the caller
- * sends never chooses the project.
+ * sends never chooses the project. While the default project is the only one,
+ * a caller's baggage claim on the trace keeps the root from being the
+ * application's; with several, it does not, and only a root that is sent
+ * claims the trace for the jobs and requests the route sends on (see
+ * TraceClaim).
  */
 class LangfuseMiddleware
 {
