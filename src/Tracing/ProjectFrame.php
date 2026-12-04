@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace VirgilDotCodes\Langfuse\Tracing;
 
+use Closure;
 use OpenTelemetry\API\Trace\Span;
 use OpenTelemetry\API\Trace\SpanContextInterface;
 use OpenTelemetry\Context\Context;
@@ -19,6 +20,12 @@ use OpenTelemetry\Context\ContextKeyInterface;
  * A frame a queued job restores over the worker's own span keeps that span
  * as its boundary: what starts directly under it, inside the frame, takes the
  * frame's project, whatever project the worker's span went to.
+ *
+ * The package's own requests to Langfuse run in a delivery context: like a
+ * suppressed frame, what starts in it reaches no project (a span the host's
+ * HTTP instrumentation records for the request would otherwise be sent in
+ * the next batch, whose delivery records another), but it leaves the project
+ * in use as it is.
  */
 final class ProjectFrame
 {
@@ -30,6 +37,9 @@ final class ProjectFrame
 
     /** @var ContextKeyInterface<SpanContextInterface>|null */
     private static ?ContextKeyInterface $boundaryKey = null;
+
+    /** @var ContextKeyInterface<true>|null */
+    private static ?ContextKeyInterface $deliveryKey = null;
 
     /**
      * @param string|self::SUPPRESSED $project
@@ -59,6 +69,34 @@ final class ProjectFrame
     }
 
     /**
+     * Runs a delivery to Langfuse in a delivery context over the current one,
+     * restored however the delivery ends.
+     *
+     * @template T
+     * @param Closure(): T $delivery
+     * @return T
+     */
+    public static function delivering(Closure $delivery): mixed
+    {
+        $scope = Context::getCurrent()->with(self::deliveryKey(), true)->activate();
+
+        try {
+            return $delivery();
+        } finally {
+            $scope->detach();
+        }
+    }
+
+    /**
+     * Whether what starts in the context reaches no project: a suppressed
+     * frame or a delivery to Langfuse.
+     */
+    public static function isSuppressed(ContextInterface $context): bool
+    {
+        return self::from($context) === self::SUPPRESSED || $context->get(self::deliveryKey()) === true;
+    }
+
+    /**
      * The context's project, SUPPRESSED for a suppressed frame, null when the
      * context has no frame.
      */
@@ -81,5 +119,13 @@ final class ProjectFrame
     private static function boundaryKey(): ContextKeyInterface
     {
         return self::$boundaryKey ??= Context::createKey('langfuse.project.boundary');
+    }
+
+    /**
+     * @return ContextKeyInterface<true>
+     */
+    private static function deliveryKey(): ContextKeyInterface
+    {
+        return self::$deliveryKey ??= Context::createKey('langfuse.delivery');
     }
 }

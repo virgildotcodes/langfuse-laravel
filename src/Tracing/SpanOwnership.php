@@ -18,7 +18,8 @@ use WeakMap;
  * Langfuse - and kept by its span context, which the copy a span hands to
  * processors when it ends shares. False is no project at all.
  *
- * In order: nothing under a span that goes nowhere or in a suppressed frame;
+ * In order: nothing under a span that goes nowhere, in a suppressed frame or
+ * in the package's own delivery to Langfuse (see ProjectFrame::delivering());
  * the project a package span was traced for (none for a project that is not
  * configured); its parent's project - except under the boundary span of a
  * queued job's frame (see ProjectFrame::retaining()); its context's frame; the
@@ -70,9 +71,8 @@ final class SpanOwnership
     private function ownerAtStart(ReadableSpanInterface $span, ContextInterface $parentContext): string|false
     {
         $parent = $this->parentProject($parentContext);
-        $frame = ProjectFrame::from($parentContext);
 
-        if ($parent === false || $frame === ProjectFrame::SUPPRESSED) {
+        if ($parent === false || ProjectFrame::isSuppressed($parentContext)) {
             return false;
         }
 
@@ -82,7 +82,17 @@ final class SpanOwnership
             return $this->configured($traced);
         }
 
-        return $parent ?? $this->configured($frame ?? ProjectsConfig::DEFAULT);
+        return $parent ?? $this->framed($parentContext);
+    }
+
+    /**
+     * The project of the context's frame, the default project outside one.
+     */
+    private function framed(ContextInterface $parentContext): string|false
+    {
+        $frame = ProjectFrame::from($parentContext);
+
+        return $this->configured(is_string($frame) ? $frame : ProjectsConfig::DEFAULT);
     }
 
     /**

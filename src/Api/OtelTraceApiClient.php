@@ -11,6 +11,7 @@ use VirgilDotCodes\Langfuse\Api\Concerns\ReadsFailedResponses;
 use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
 use VirgilDotCodes\Langfuse\Contracts\OtelTraceApiClientInterface;
 use VirgilDotCodes\Langfuse\Dto\OtelExportResult;
+use VirgilDotCodes\Langfuse\Tracing\ProjectFrame;
 
 /**
  * Posts OTLP/JSON to `/api/public/otel/v1/traces`.
@@ -39,11 +40,13 @@ class OtelTraceApiClient implements OtelTraceApiClientInterface
      */
     public function send(string $json, int $spanCount): OtelExportResult
     {
-        try {
-            return $this->post($json, $spanCount);
-        } catch (\Throwable $throwable) {
-            return $this->transportError($throwable, $spanCount);
-        }
+        return ProjectFrame::delivering(function () use ($json, $spanCount): OtelExportResult {
+            try {
+                return $this->post($json, $spanCount);
+            } catch (\Throwable $throwable) {
+                return $this->transportError($throwable, $spanCount);
+            }
+        });
     }
 
     private function transportError(\Throwable $throwable, int $spanCount): OtelExportResult
