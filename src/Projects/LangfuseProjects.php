@@ -1,0 +1,112 @@
+<?php
+
+declare(strict_types=1);
+
+namespace VirgilDotCodes\Langfuse\Projects;
+
+use Illuminate\Contracts\Container\Container;
+use InvalidArgumentException;
+use VirgilDotCodes\Langfuse\Batch\NullScoreBatcher;
+use VirgilDotCodes\Langfuse\Batch\QueuedScoreBatcher;
+use VirgilDotCodes\Langfuse\Batch\ScoreBatcher;
+use VirgilDotCodes\Langfuse\Config\ProjectsConfig;
+use VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\ScoreBatcherInterface;
+use VirgilDotCodes\Langfuse\Contracts\TraceContextResolverInterface;
+use VirgilDotCodes\Langfuse\LangfuseClient;
+use VirgilDotCodes\Langfuse\Testing\LangfuseFake;
+use VirgilDotCodes\Langfuse\Tracing\LangfuseTracing;
+
+/**
+ * The client of each Langfuse project used in one unit of work - a request or
+ * a job attempt. The default project's is the container's own client, so a
+ * client injected by constructor and the facade's root are the same one;
+ * another project's is built here the first time it is asked for, with its
+ * own score buffer, open observations and pending prompt, and lives as long
+ * as the unit.
+ *
+ * While Langfuse is faked, every project is the fake's project of that name.
+ */
+final class LangfuseProjects
+{
+    /** @var array<string, LangfuseClientInterface> */
+    private array $clients = [];
+
+    public function __construct(
+        private readonly Container $container,
+        private readonly ?LangfuseFake $fake = null,
+    ) {}
+
+    /**
+     * The client that sends to the named project.
+     *
+     * @throws InvalidArgumentException for a project that is not configured
+     */
+    public function project(string $name): LangfuseClientInterface
+    {
+        if ($this->fake !== null) {
+            return $this->fake->project($name);
+        }
+
+        if ($name === ProjectsConfig::DEFAULT) {
+            /** @var LangfuseClientInterface */
+            return $this->container->make(LangfuseClientInterface::class);
+        }
+
+        return $this->clients[$name] ??= $this->build($name);
+    }
+
+    /**
+     * The project calls that name none use: the default project.
+     */
+    public function current(): LangfuseClientInterface
+    {
+        return $this->project(ProjectsConfig::DEFAULT);
+    }
+
+    private function build(string $name): LangfuseClientInterface
+    {
+        /** @var ProjectServices $services */
+        $services = $this->container->make(ProjectServices::class);
+        /** @var LangfuseTracing $tracing */
+        $tracing = $this->container->make(LangfuseTracing::class);
+        /** @var TraceContextResolverInterface $contextResolver */
+        $contextResolver = $this->container->make(TraceContextResolverInterface::class);
+
+        return new LangfuseClient(
+            batcher: $this->scoreBatcher($services, $name),
+            tracing: $tracing,
+            config: $services->config($name),
+            promptManager: $services->promptManager($name),
+            scoreApiClient: $services->scoreApiClient($name),
+            promptApiClient: $services->promptApiClient($name),
+            observationApiClient: $services->observationApiClient($name),
+            metricsApiClient: $services->metricsApiClient($name),
+            datasetApiClient: $services->datasetApiClient($name),
+            datasetItemApiClient: $services->datasetItemApiClient($name),
+            experimentApiClient: $services->experimentApiClient($name),
+            contextResolver: $contextResolver,
+            projectApiClient: $services->projectApiClient($name),
+            project: $name,
+        );
+    }
+
+    /**
+     * Buffers the project's scores as the default project's are buffered:
+     * nowhere while Langfuse is disabled, on the queue when one is set.
+     */
+    private function scoreBatcher(ProjectServices $services, string $name): ScoreBatcherInterface
+    {
+        $config = $services->config($name);
+
+        if (! $config->enabled) {
+            return new NullScoreBatcher();
+        }
+
+        if ($config->queue !== null) {
+            return new QueuedScoreBatcher($config);
+        }
+
+        return new ScoreBatcher($services->scoreApiClient($name), $config);
+    }
+}

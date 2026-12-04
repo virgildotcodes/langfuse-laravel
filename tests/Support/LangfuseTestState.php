@@ -21,6 +21,7 @@ use VirgilDotCodes\Langfuse\Contracts\ScoreApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\ScoreBatcherInterface;
 use VirgilDotCodes\Langfuse\LangfuseFacade;
 use VirgilDotCodes\Langfuse\Objects\OpenObservationRegistry;
+use VirgilDotCodes\Langfuse\Projects\LangfuseProjects;
 use VirgilDotCodes\Langfuse\Projects\ProjectServices;
 use VirgilDotCodes\Langfuse\Prompt\CurrentPromptRegistry;
 use VirgilDotCodes\Langfuse\Prompt\PromptManager;
@@ -42,6 +43,7 @@ final class LangfuseTestState
             LangfuseConfig::class,
             ProjectsConfig::class,
             ProjectServices::class,
+            LangfuseProjects::class,
             LangfuseTracing::class,
             LangfuseClientInterface::class,
             ScoreBatcherInterface::class,
@@ -67,8 +69,9 @@ final class LangfuseTestState
     }
 
     /**
-     * A new request or job on the same worker: scoped state is dropped, as the
-     * queue worker and Octane do, while the worker-lifetime tracing owner stays.
+     * A new request or job on the same worker: scoped state - the projects'
+     * clients included - is dropped, as the queue worker and Octane do, while
+     * the worker-lifetime tracing owner and project services stay.
      */
     public static function newUnitOfWork(Application $app): void
     {

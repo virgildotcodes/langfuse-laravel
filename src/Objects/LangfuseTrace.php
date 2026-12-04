@@ -8,6 +8,7 @@ use Illuminate\Container\Container;
 use Illuminate\Support\Facades\Log;
 use OpenTelemetry\Context\Context;
 use OpenTelemetry\Context\ContextInterface;
+use VirgilDotCodes\Langfuse\Config\ProjectsConfig;
 use VirgilDotCodes\Langfuse\Contracts\EndsOnShutdownInterface;
 use VirgilDotCodes\Langfuse\Contracts\ScoreBatcherInterface;
 use VirgilDotCodes\Langfuse\Dto\EventBody;
@@ -44,6 +45,8 @@ class LangfuseTrace implements EndsOnShutdownInterface
 
     protected ?OpenObservationRegistry $registry;
 
+    protected string $project = ProjectsConfig::DEFAULT;
+
     protected ObservationSpan $root;
 
     protected string $id;
@@ -62,14 +65,16 @@ class LangfuseTrace implements EndsOnShutdownInterface
         LangfuseTracing $tracing,
         ScoreBatcherInterface $batcher,
         ?OpenObservationRegistry $registry = null,
+        string $project = ProjectsConfig::DEFAULT,
     ) {
         $this->body = $body;
         $this->tracing = $tracing;
         $this->batcher = $batcher;
         $this->registry = $registry;
+        $this->project = $project;
         $this->attributes = new ObservationAttributes();
 
-        $this->root = ObservationSpan::root($tracing->tracer(), $body->name, $body->id, $body->timestamp);
+        $this->root = ObservationSpan::root($tracing->tracer($project), $body->name, $body->id, $body->timestamp);
         // With tracing disabled the root has no valid trace id; the trace still
         // needs one of its own, so its scores keep pointing at it alone.
         $this->id = $this->root->hasValidIds() ? $this->root->traceId() : ($body->id ?? IdGenerator::traceId());
@@ -95,6 +100,14 @@ class LangfuseTrace implements EndsOnShutdownInterface
     public function getBody(): TraceBody
     {
         return $this->body;
+    }
+
+    /**
+     * The Langfuse project the trace, its observations and its scores go to.
+     */
+    public function project(): string
+    {
+        return $this->project;
     }
 
     /**
@@ -172,10 +185,10 @@ class LangfuseTrace implements EndsOnShutdownInterface
         $body = $event->withEnvironment($this->body->environment);
 
         // Recorded through a handle kept past a manual shutdown, it is still work the unit's end flushes.
-        $this->tracing->markInUse(Container::getInstance());
+        $this->tracing->markInUse(Container::getInstance(), $this->project);
 
         ObservationSpan::event(
-            $this->tracing->tracer(),
+            $this->tracing->tracer($this->project),
             $this->root,
             $body,
             (new ObservationAttributes())->forObservation($body, $this->body, $this->getRootObservationId()),
@@ -185,7 +198,7 @@ class LangfuseTrace implements EndsOnShutdownInterface
     public function score(ScoreBody $score): void
     {
         // Scoring after a manual shutdown is still work the unit's end flushes.
-        $this->tracing->markInUse(Container::getInstance());
+        $this->tracing->markInUse(Container::getInstance(), $this->project);
         $this->batcher->enqueueScore(
             $score->withTraceId($this->getId())->withEnvironment($this->body->environment),
         );

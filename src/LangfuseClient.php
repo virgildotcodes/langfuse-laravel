@@ -89,6 +89,7 @@ class LangfuseClient implements LangfuseClientInterface
         private readonly CurrentPromptRegistry $promptRegistry = new CurrentPromptRegistry(),
         private readonly TraceContextResolverInterface $contextResolver = new NullTraceContextResolver(),
         ?ProjectApiClientInterface $projectApiClient = null,
+        private readonly string $project = ProjectsConfig::DEFAULT,
     ) {
         $this->projectApiClient = $projectApiClient ?? new ProjectApiClient($this->config);
         $this->currentTrace = new NullLangfuseTrace();
@@ -101,7 +102,7 @@ class LangfuseClient implements LangfuseClientInterface
 
     public function trace(TraceBody $body): LangfuseTrace
     {
-        $this->tracing->markInUse(Container::getInstance());
+        $this->tracing->markInUse(Container::getInstance(), $this->project);
 
         return new LangfuseTrace(
             body: $this->applyTraceContext(
@@ -110,6 +111,7 @@ class LangfuseClient implements LangfuseClientInterface
             tracing: $this->tracing,
             batcher: $this->batcher,
             registry: $this->registry,
+            project: $this->project,
         );
     }
 
@@ -200,7 +202,7 @@ class LangfuseClient implements LangfuseClientInterface
 
     public function score(ScoreBody $body): void
     {
-        $this->tracing->markInUse(Container::getInstance());
+        $this->tracing->markInUse(Container::getInstance(), $this->project);
 
         $this->batcher->enqueueScore($body->withEnvironment($this->config->environment));
     }
@@ -290,20 +292,22 @@ class LangfuseClient implements LangfuseClientInterface
     }
 
     /**
-     * Exports the spans that have ended so far and sends the buffered scores.
+     * Exports the client's project's spans that have ended so far and sends
+     * its buffered scores. Other projects' are left buffered.
      */
     public function flush(): void
     {
-        $this->tracing->forceFlush();
+        $this->tracing->forceFlush($this->project);
         $this->batcher->flush();
     }
 
     /**
-     * Ends every open observation - as an ERROR when the unit of work failed -
-     * flushes spans and scores, and restores the context that was current
-     * before any active observation started. One step failing does not stop
-     * the next, and a shutdown started from inside one (an export job run
-     * inline, say) returns at once.
+     * Ends every observation the client opened that is still open - as an
+     * ERROR when the unit of work failed - flushes its project's spans and
+     * scores, and restores the context that was current before any of its
+     * active observations started. Other projects' work is left as it is. One
+     * step failing does not stop the next, and a shutdown started from inside
+     * one (an export job run inline, say) returns at once.
      */
     public function shutdown(bool $failed = false): void
     {
@@ -315,7 +319,7 @@ class LangfuseClient implements LangfuseClientInterface
 
         try {
             $this->registry->endAll($failed);
-            $this->attempt('spans', fn(): bool => $this->tracing->forceFlush());
+            $this->attempt('spans', fn(): bool => $this->tracing->forceFlush($this->project));
             $this->attempt('scores', fn() => $this->batcher->flush());
         } finally {
             $this->restoreContext();
@@ -326,7 +330,7 @@ class LangfuseClient implements LangfuseClientInterface
             $this->registry->reset();
             $this->currentTrace = new NullLangfuseTrace();
             $this->promptRegistry->clear();
-            $this->tracing->clearInUse(Container::getInstance());
+            $this->tracing->clearInUse(Container::getInstance(), $this->project);
             $this->shuttingDown = false;
         }
     }
@@ -356,7 +360,7 @@ class LangfuseClient implements LangfuseClientInterface
 
     public function authCheck(): bool
     {
-        return $this->projectApiClient->authCheck(ProjectsConfig::DEFAULT);
+        return $this->projectApiClient->authCheck($this->project);
     }
 
     public function prompt(

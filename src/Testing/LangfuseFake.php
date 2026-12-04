@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace VirgilDotCodes\Langfuse\Testing;
 
 use Closure;
+use InvalidArgumentException;
 use OpenTelemetry\SDK\Trace\SpanDataInterface;
 use OpenTelemetry\SDK\Trace\SpanExporter\InMemoryExporter;
 use PHPUnit\Framework\Assert;
 use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
+use VirgilDotCodes\Langfuse\Config\ProjectsConfig;
 use VirgilDotCodes\Langfuse\Config\TracingConfig;
 use VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\PromptInterface;
@@ -79,11 +81,19 @@ class LangfuseFake implements LangfuseClientInterface
     /** @var array<CreatePromptBody> */
     private array $createdPrompts = [];
 
+    /** @var array<string, self> the fakes of other projects, by name */
+    private array $projects = [];
+
+    /** The fake whose project() created this one, which keeps every project's fake. */
+    private ?self $origin = null;
+
     /**
      * @param (Closure(): ((callable(mixed): mixed)|null))|null $mask reads a mask to apply to exported()
      *     when none was set on the fake itself, such as the application's Langfuse::mask()
-     * @param (Closure(): void)|null $markInUse marks the application as using Langfuse whenever the fake traces or scores
-     * @param (Closure(): void)|null $clearInUse clears that mark when the fake shuts down
+     * @param (Closure(string): void)|null $markInUse marks the application as using the fake's project whenever the fake
+     *     traces or scores, given the project's name
+     * @param (Closure(string): void)|null $clearInUse clears that mark when the fake shuts down
+     * @param string $project the Langfuse project the fake stands in for
      */
     public function __construct(
         private readonly CurrentPromptRegistry $promptRegistry = new CurrentPromptRegistry(),
@@ -92,6 +102,7 @@ class LangfuseFake implements LangfuseClientInterface
         private readonly ?Closure $mask = null,
         private readonly ?Closure $markInUse = null,
         private readonly ?Closure $clearInUse = null,
+        private readonly string $project = ProjectsConfig::DEFAULT,
     ) {
         $this->batcher = new RecordingScoreBatcher();
         $this->observationRegistry = new OpenObservationRegistry();
@@ -287,7 +298,7 @@ class LangfuseFake implements LangfuseClientInterface
             $this->promptRegistry->clear();
 
             if ($this->clearInUse !== null) {
-                ($this->clearInUse)();
+                ($this->clearInUse)($this->project);
             }
 
             $this->shuttingDown = false;
@@ -297,8 +308,48 @@ class LangfuseFake implements LangfuseClientInterface
     private function markInUse(): void
     {
         if ($this->markInUse !== null) {
-            ($this->markInUse)();
+            ($this->markInUse)($this->project);
         }
+    }
+
+    /**
+     * The fake of the named Langfuse project - this fake for its own project,
+     * otherwise one created on first use with its own recordings, prompts and
+     * credentials check. Any well-formed name is accepted: the projects need
+     * not be configured.
+     *
+     * @throws InvalidArgumentException for a name a project cannot have
+     */
+    public function project(string $name): self
+    {
+        if ($this->origin !== null) {
+            return $this->origin->project($name);
+        }
+
+        if ($name === $this->project) {
+            return $this;
+        }
+
+        if (preg_match(ProjectsConfig::NAME_PATTERN, $name) !== 1) {
+            throw new InvalidArgumentException(sprintf('"%s" is not a valid Langfuse project name.', $name));
+        }
+
+        return $this->projects[$name] ??= $this->fakeOf($name);
+    }
+
+    private function fakeOf(string $project): self
+    {
+        $fake = new self(
+            config: $this->config,
+            contextResolver: $this->contextResolver,
+            mask: $this->mask,
+            markInUse: $this->markInUse,
+            clearInUse: $this->clearInUse,
+            project: $project,
+        );
+        $fake->origin = $this;
+
+        return $fake;
     }
 
     public function isEnabled(): bool

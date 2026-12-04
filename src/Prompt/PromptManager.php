@@ -12,10 +12,14 @@ use VirgilDotCodes\Langfuse\Exceptions\PromptNotFoundException;
 
 class PromptManager
 {
+    /**
+     * @param string $keyPrefix put before every cache key, so projects sharing one cache keep their prompts apart
+     */
     public function __construct(
         private readonly PromptApiClientInterface $apiClient,
         private readonly PromptCacheInterface $cache,
         private readonly int $cacheTtl = 60,
+        private readonly string $keyPrefix = '',
     ) {}
 
     /**
@@ -92,7 +96,7 @@ class PromptManager
 
     private function buildCacheKey(string $name, ?int $version, ?string $label): string
     {
-        return implode(':', array_filter([
+        return $this->keyPrefix . implode(':', array_filter([
             'prompt',
             $name,
             $version !== null ? "v{$version}" : null,

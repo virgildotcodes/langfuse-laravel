@@ -40,7 +40,8 @@ use WeakMap;
  * Owns the OpenTelemetry pieces that carry spans to Langfuse for the lifetime of
  * the worker: resolved once when the application boots, so Octane's per-request
  * clones share it. The only request state it holds is which containers - the
- * application, or each Octane clone - have used Langfuse in their unit of work.
+ * application, or each Octane clone - have used which Langfuse projects in
+ * their unit of work.
  *
  * Nothing is built until first used. The span processor routes each span to
  * its Langfuse project's pipeline, built when the project's first span ends.
@@ -82,7 +83,7 @@ final class LangfuseTracing
     /** @var (callable(mixed): mixed)|null */
     private $mask = null;
 
-    /** @var WeakMap<Container, true> */
+    /** @var WeakMap<Container, array<string, true>> */
     private WeakMap $inUse;
 
     /**
@@ -255,22 +256,49 @@ final class LangfuseTracing
     }
 
     /**
-     * Records that Langfuse was used in the container's current unit of work,
-     * so the end of that unit shuts its client down.
+     * Records that a Langfuse project was used in the container's current
+     * unit of work, so the end of that unit shuts its client down.
      */
-    public function markInUse(Container $container): void
+    public function markInUse(Container $container, string $project = ProjectsConfig::DEFAULT): void
     {
-        $this->inUse[$container] = true;
+        $projects = $this->inUse[$container] ?? [];
+        $projects[$project] = true;
+        $this->inUse[$container] = $projects;
     }
 
+    /**
+     * Whether any project was used in the container's current unit of work.
+     */
     public function isInUse(Container $container): bool
     {
         return isset($this->inUse[$container]);
     }
 
-    public function clearInUse(Container $container): void
+    /**
+     * The projects used in the container's current unit of work.
+     *
+     * @return list<string>
+     */
+    public function projectsInUse(Container $container): array
     {
-        unset($this->inUse[$container]);
+        return array_map(strval(...), array_keys($this->inUse[$container] ?? []));
+    }
+
+    /**
+     * Clears the mark of one project, leaving the others' in place.
+     */
+    public function clearInUse(Container $container, string $project = ProjectsConfig::DEFAULT): void
+    {
+        $projects = $this->inUse[$container] ?? [];
+        unset($projects[$project]);
+
+        if ($projects === []) {
+            unset($this->inUse[$container]);
+
+            return;
+        }
+
+        $this->inUse[$container] = $projects;
     }
 
     /**

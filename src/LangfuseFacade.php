@@ -10,6 +10,7 @@ use OpenTelemetry\SDK\Trace\SpanProcessorInterface;
 use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
 use VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\TraceContextResolverInterface;
+use VirgilDotCodes\Langfuse\Projects\LangfuseProjects;
 use VirgilDotCodes\Langfuse\Prompt\CurrentPromptRegistry;
 use VirgilDotCodes\Langfuse\Testing\LangfuseFake;
 use VirgilDotCodes\Langfuse\Tracing\LangfuseTracing;
@@ -59,7 +60,7 @@ class LangfuseFacade extends Facade
      * application as using Langfuse - when it is installed and whenever it
      * traces or scores - and its shutdown clears the mark, so the end of a
      * request or job attempt shuts the fake down only when that unit of work
-     * used it.
+     * used it. While faked, project() gives each project a fake of its own.
      */
     public static function fake(): LangfuseFake
     {
@@ -71,14 +72,28 @@ class LangfuseFacade extends Facade
             app(LangfuseConfig::class),
             app(TraceContextResolverInterface::class),
             mask: static fn(): ?callable => $tracing->currentMask(),
-            markInUse: static fn() => $tracing->markInUse($app),
-            clearInUse: static fn() => $tracing->clearInUse($app),
+            markInUse: static fn(string $project) => $tracing->markInUse($app, $project),
+            clearInUse: static fn(string $project) => $tracing->clearInUse($app, $project),
         );
 
         static::swap($fake);
+        $app->instance(LangfuseProjects::class, new LangfuseProjects($app, $fake));
         $tracing->markInUse($app);
 
         return $fake;
+    }
+
+    /**
+     * The client of a Langfuse project: `default` is the client every other
+     * facade call uses; another is one configured under `projects`, sending
+     * with that project's keys to its base URL. While faked, the fake of that
+     * project.
+     *
+     * @throws \InvalidArgumentException for a project that is not configured
+     */
+    public static function project(string $name): LangfuseClientInterface
+    {
+        return app(LangfuseProjects::class)->project($name);
     }
 
     /**

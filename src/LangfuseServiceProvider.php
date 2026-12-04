@@ -50,6 +50,7 @@ use VirgilDotCodes\Langfuse\Contracts\TraceContextResolverInterface;
 use VirgilDotCodes\Langfuse\Jobs\SendOtelBatchJob;
 use VirgilDotCodes\Langfuse\Jobs\SendScoresBatchJob;
 use VirgilDotCodes\Langfuse\Objects\OpenObservationRegistry;
+use VirgilDotCodes\Langfuse\Projects\LangfuseProjects;
 use VirgilDotCodes\Langfuse\Projects\ProjectServices;
 use VirgilDotCodes\Langfuse\Prompt\CurrentPromptRegistry;
 use VirgilDotCodes\Langfuse\Prompt\PromptManager;
@@ -73,6 +74,7 @@ class LangfuseServiceProvider extends ServiceProvider
 
         $this->app->singleton(TraceContextResolverInterface::class, AuthTraceContextResolver::class);
         $this->app->scoped(LangfuseClientInterface::class, LangfuseClient::class);
+        $this->app->scoped(LangfuseProjects::class, fn(Application $app) => new LangfuseProjects($app));
     }
 
     public function boot(): void
@@ -203,9 +205,9 @@ class LangfuseServiceProvider extends ServiceProvider
     }
 
     /**
-     * Shuts down the container's client when its unit of work used Langfuse.
-     * Otherwise nothing is constructed: spans other libraries traced through
-     * an already built span processor are flushed, and that is all.
+     * Shuts down the client of each project the container's unit of work
+     * used. Otherwise nothing is constructed: spans other libraries traced
+     * through an already built span processor are flushed, and that is all.
      */
     private function endUnitOfWork(Container $container, bool $failed = false): void
     {
@@ -218,9 +220,12 @@ class LangfuseServiceProvider extends ServiceProvider
             return;
         }
 
-        /** @var LangfuseClientInterface $langfuse */
-        $langfuse = $container->make(LangfuseClientInterface::class);
-        $langfuse->shutdown($failed);
+        /** @var LangfuseProjects $projects */
+        $projects = $container->make(LangfuseProjects::class);
+
+        foreach ($tracing->projectsInUse($container) as $project) {
+            $projects->project($project)->shutdown($failed);
+        }
     }
 
     private function registerConfig(): void
