@@ -18,12 +18,13 @@ The SDK listens to Laravel AI's event system:
 
 - **Agent prompts** - each `prompt()` or `stream()` call creates a trace and generation with model name, token usage, input, and output
 - **Tool invocations** - each tool call creates a span under the agent's trace with arguments and results, marked with the `tool` observation type
+- **Failures** - `AgentFailed` ends the run's generation as an `ERROR` with the exception's message (a trace the integration created gets the error in its metadata), and `ToolFailed` ends the tool's span as an `ERROR`; with provider failover, `AgentFailedOver` does the same for the failed attempt. See [Trace lifecycle](#trace-lifecycle)
 
 ## Users and sessions
 
 Agent traces are tagged with `userId` and `sessionId` so the Langfuse Users and Sessions views can group them. Both come from Laravel AI's own conversation state, so nothing needs to be implemented on the agent:
 
-- **`sessionId`** is the conversation id of an agent that uses `RemembersConversations`. A brand new conversation only gets its id after the first run, so the trace is tagged when the run completes.
+- **`sessionId`** is the conversation id of an agent that uses `RemembersConversations`. A brand new conversation only gets its id after the first run, so the trace and the run's generation are tagged when the run completes, just before they end.
 - **`userId`** is the conversation participant passed to `forUser()`, `continue()` or `continueLastConversation()`. This also works for queued agent runs, where no authenticated user exists. Agents without a participant fall back to the [package-wide default](../configuration.md#users-and-sessions), the authenticated user.
 
 ```php
@@ -38,13 +39,18 @@ $response = (new SupportAgent)->forUser($user)->prompt('Hi');
 
 When agent calls nest under a request trace from `LangfuseMiddleware` or a manual trace, the session and user are added to that trace as well. Its output is left alone: only traces the integration created itself receive the agent's response text as output.
 
+Only the agent's public `currentConversation()` and `conversationParticipant()` methods are read. Private or protected helpers with those names are never called, and if reading the conversation throws, the trace is simply left untagged: tracing never replaces the exception your application sees.
+
 Set `LANGFUSE_SESSION_TRACING=false` or `LANGFUSE_USER_TRACING=false` to stop forwarding either identifier. For a session that is not a Laravel AI conversation (a support ticket, a checkout), bind a custom `TraceContextResolverInterface` as described in the configuration docs.
 
 ## Trace lifecycle
 
 Since 0.4.0 an observation is only sent when it ends, so the integration ends what it creates:
 
-- The generation and every tool span end as soon as their event fires.
+- The generation opens when the agent starts (`PromptingAgent`, or `StreamingAgent` once a stream is first iterated), so its start time is the real start of the run, and ends when the agent answers (`AgentPrompted`, `AgentStreamed`). It is explicitly parented under the trace; it is not made the active OpenTelemetry span, so spans started by other libraries during the run do not nest under it.
+- A failed run ends its generation as an `ERROR` with the exception's message. Tool spans still open when the agent fails mid-tool end as `ERROR` with the same message. A run that failed in agent middleware before it started is still recorded as an `ERROR` generation.
+- Every tool span ends as soon as its `ToolInvoked` or `ToolFailed` event fires.
+- With provider failover, each attempt gets its own generation in the same trace. When an attempt fails and Laravel AI retries the next provider (`AgentFailedOver`), the failed attempt's generation and open tool spans end as `ERROR`, under that attempt's model and prompt, before the retry opens its own generation. A stream that never finishes and never fails is ended by `Langfuse::shutdown()` as a `WARNING`.
 - A trace the integration created itself is ended when the invocation completes, and the current trace is reset, so the next invocation starts a fresh trace.
 - A trace it adopted - from `LangfuseMiddleware` or from your own `setCurrentTrace()` - is never ended by the integration. It stays open for its owner, who ends it or relies on the application shutdown hook.
 

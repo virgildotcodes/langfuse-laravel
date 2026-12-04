@@ -33,11 +33,21 @@ it('keeps a free-form score id, which is not an otlp id', function () {
     expect((new ScoreBody(name: 'accuracy', id: 'score-1'))->id)->toBe('score-1');
 });
 
-it('normalises the trace id and the observation id', function () {
+it('normalises the trace id and sends the observation id as given', function () {
     $score = new ScoreBody(name: 'accuracy', traceId: 'trace-1', observationId: 'gen-1');
 
     expect($score->traceId)->toBe(IdGenerator::traceIdFromSeed('trace-1'))
-        ->and($score->observationId)->toBe(IdGenerator::spanIdFromSeed('gen-1'));
+        ->and($score->observationId)->toBe('gen-1')
+        ->and($score->toArray()['observationId'])->toBe('gen-1');
+});
+
+it('fixes its timestamp at creation when given an empty one, and keeps it through every copy', function () {
+    $score = new ScoreBody(name: 'accuracy', timestamp: '');
+
+    expect($score->timestamp)->toMatch('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/')
+        ->and($score->toArray()['timestamp'])->toBe($score->timestamp)
+        ->and($score->withTraceId(SCORE_TRACE_ID)->timestamp)->toBe($score->timestamp)
+        ->and($score->withEnvironment('production')->timestamp)->toBe($score->timestamp);
 });
 
 it('can be constructed with all fields', function () {

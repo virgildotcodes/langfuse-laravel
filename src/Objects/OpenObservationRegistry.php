@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace VirgilDotCodes\Langfuse\Objects;
 
+use Closure;
+use Illuminate\Support\Facades\Log;
+use Throwable;
 use VirgilDotCodes\Langfuse\Contracts\EndsOnShutdownInterface;
 
 /**
@@ -19,6 +22,9 @@ class OpenObservationRegistry
     /** @var array<int, EndsOnShutdownInterface> */
     private array $all = [];
 
+    /** @var array<int, list<Closure(): void>> */
+    private array $whenEnded = [];
+
     public function register(EndsOnShutdownInterface $observation): void
     {
         $key = spl_object_id($observation);
@@ -27,19 +33,48 @@ class OpenObservationRegistry
         $this->all[$key] = $observation;
     }
 
+    /**
+     * Runs the callback once the observation ends, however it ends: what an
+     * active observation uses to restore the context it replaced.
+     *
+     * @param Closure(): void $callback
+     */
+    public function whenEnded(EndsOnShutdownInterface $observation, Closure $callback): void
+    {
+        $this->whenEnded[spl_object_id($observation)][] = $callback;
+    }
+
     public function unregister(EndsOnShutdownInterface $observation): void
     {
-        unset($this->open[spl_object_id($observation)]);
+        $key = spl_object_id($observation);
+        $callbacks = $this->whenEnded[$key] ?? [];
+
+        unset($this->open[$key], $this->whenEnded[$key]);
+
+        foreach ($callbacks as $callback) {
+            $callback();
+        }
     }
 
     /**
      * Ends children before their traces, so a root observation still covers the
-     * work nested inside it.
+     * work nested inside it. One that fails to end is logged and the rest are
+     * still ended.
      */
-    public function endAll(): void
+    public function endAll(bool $failed = false): void
     {
         foreach (array_reverse($this->open, true) as $observation) {
-            $observation->endOnShutdown();
+            try {
+                // Skips one ended along with one ended before it in this loop.
+                if (! $observation->hasEnded()) {
+                    $observation->endOnShutdown($failed);
+                }
+            } catch (Throwable $throwable) {
+                Log::warning('Langfuse observation could not be ended by shutdown', [
+                    'observation' => $observation::class,
+                    'message' => $throwable->getMessage(),
+                ]);
+            }
         }
 
         $this->open = [];
@@ -77,5 +112,6 @@ class OpenObservationRegistry
     {
         $this->open = [];
         $this->all = [];
+        $this->whenEnded = [];
     }
 }

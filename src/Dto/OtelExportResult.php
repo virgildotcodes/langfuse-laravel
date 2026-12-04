@@ -7,6 +7,9 @@ namespace VirgilDotCodes\Langfuse\Dto;
 /**
  * Outcome of one OTLP export. The synchronous batcher only logs; the queue job
  * uses `retryable` and `retryAfterSeconds` to decide whether to retry.
+ *
+ * For a failed response the client has already clamped `retryAfterSeconds` to
+ * 1-300 and cut `errorMessage` to at most 2 KiB of the body.
  */
 readonly class OtelExportResult
 {

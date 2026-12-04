@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace VirgilDotCodes\Langfuse\Objects;
 
+use OpenTelemetry\Context\ContextInterface;
 use VirgilDotCodes\Langfuse\Dto\EventBody;
 use VirgilDotCodes\Langfuse\Dto\GenerationBody;
+use VirgilDotCodes\Langfuse\Dto\ScoreBody;
 use VirgilDotCodes\Langfuse\Dto\SpanBody;
 use VirgilDotCodes\Langfuse\Enums\ObservationLevel;
 
@@ -18,9 +20,9 @@ class NullLangfuseSpan extends LangfuseSpan
         return '';
     }
 
-    public function getTraceId(): ?string
+    public function getTraceId(): string
     {
-        return null;
+        return '';
     }
 
     public function getBody(): SpanBody
@@ -31,6 +33,13 @@ class NullLangfuseSpan extends LangfuseSpan
     public function hasEnded(): bool
     {
         return true;
+    }
+
+    public function update(SpanBody $body): void {}
+
+    public function storeInContext(ContextInterface $context): ContextInterface
+    {
+        return $context;
     }
 
     public function span(SpanBody $span): LangfuseSpan
@@ -45,6 +54,8 @@ class NullLangfuseSpan extends LangfuseSpan
 
     public function event(EventBody $event): void {}
 
+    public function score(ScoreBody $score): void {}
+
     public function end(
         ?string $endTime = null,
         mixed $output = null,
@@ -52,5 +63,5 @@ class NullLangfuseSpan extends LangfuseSpan
         ?ObservationLevel $level = null,
     ): void {}
 
-    public function endOnShutdown(): void {}
+    public function endOnShutdown(bool $failed = false): void {}
 }

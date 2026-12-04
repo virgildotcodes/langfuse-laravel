@@ -14,19 +14,56 @@ function otelPayload(): array
     return ['resourceSpans' => [['scopeSpans' => [['spans' => [['name' => 'work']]]]]]];
 }
 
-it('exports the payload through the otlp client', function () {
+it('sends an array payload through the otlp client as json', function () {
     $apiClient = Mockery::mock(OtelTraceApiClientInterface::class);
-    $apiClient->shouldReceive('exportRaw')
+    $apiClient->shouldReceive('send')
         ->once()
-        ->with(otelPayload())
+        ->with('{"resourceSpans":[{"scopeSpans":[{"spans":[{"name":"work"}]}]}]}', 1)
         ->andReturn(OtelExportResult::success());
 
     (new SendOtelBatchJob(otelPayload(), 1))->handle($apiClient);
 });
 
+it('sends an encoded json payload byte for byte', function () {
+    $json = '{"resourceSpans":[{"scopeSpans":[{"spans":[{"name":"caf\u00e9 \\"q\\" \\/","traceId":"0192f1b42c7e7a1b8d3e9f0a1b2c3d4e"}]}]}]}';
+
+    $apiClient = Mockery::mock(OtelTraceApiClientInterface::class);
+    $apiClient->shouldReceive('send')
+        ->once()
+        ->with($json, 3)
+        ->andReturn(OtelExportResult::success());
+
+    (new SendOtelBatchJob($json, 3))->handle($apiClient);
+});
+
+it('sends a job queued by 0.5.0 with its original payload, span count and queue', function () {
+    $job = unserialize(file_get_contents(__DIR__ . '/../../Fixtures/Queue/send-otel-batch-job-0.5.0.txt'));
+
+    expect($job)->toBeInstanceOf(SendOtelBatchJob::class)
+        ->and($job->spanCount)->toBe(2)
+        ->and($job->queue)->toBe('langfuse-traces');
+
+    $apiClient = Mockery::mock(OtelTraceApiClientInterface::class);
+    $apiClient->shouldReceive('send')
+        ->once()
+        ->with(
+            '{"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"my-app"}}]},'
+            . '"scopeSpans":[{"scope":{"name":"langfuse-laravel","version":"0.5.0"},"spans":['
+            . '{"traceId":"0192f1b42c7e7a1b8d3e9f0a1b2c3d4e","spanId":"0192f1b42c7e7a1b","name":"queued-work","kind":1,'
+            . '"startTimeUnixNano":"1704067200000000000","endTimeUnixNano":"1704067201000000000",'
+            . '"attributes":[{"key":"langfuse.observation.input","value":{"stringValue":"café \\"quoted\\" / path"}}]},'
+            . '{"traceId":"0192f1b42c7e7a1b8d3e9f0a1b2c3d4e","spanId":"0192f1b42c7e7a1c","parentSpanId":"0192f1b42c7e7a1b",'
+            . '"name":"child","kind":1,"startTimeUnixNano":"1704067200100000000","endTimeUnixNano":"1704067200900000000"}]}]}]}',
+            2,
+        )
+        ->andReturn(OtelExportResult::success());
+
+    $job->handle($apiClient);
+});
+
 it('does not retry a partial success, which the otlp spec forbids', function () {
     $apiClient = Mockery::mock(OtelTraceApiClientInterface::class);
-    $apiClient->shouldReceive('exportRaw')->once()->andReturn(OtelExportResult::partial(1, 'one span rejected'));
+    $apiClient->shouldReceive('send')->once()->andReturn(OtelExportResult::partial(1, 'one span rejected'));
 
     (new SendOtelBatchJob(otelPayload(), 1))->handle($apiClient);
 
@@ -41,7 +78,7 @@ it('drops a non-retryable batch and logs it', function () {
         }));
 
     $apiClient = Mockery::mock(OtelTraceApiClientInterface::class);
-    $apiClient->shouldReceive('exportRaw')
+    $apiClient->shouldReceive('send')
         ->once()
         ->andReturn(OtelExportResult::failed(status: 400, retryable: false, errorMessage: 'bad payload'));
 
@@ -50,7 +87,7 @@ it('drops a non-retryable batch and logs it', function () {
 
 it('throws so the worker retries a retryable status', function () {
     $apiClient = Mockery::mock(OtelTraceApiClientInterface::class);
-    $apiClient->shouldReceive('exportRaw')
+    $apiClient->shouldReceive('send')
         ->once()
         ->andReturn(OtelExportResult::failed(status: 503, retryable: true, errorMessage: 'unavailable'));
 
@@ -59,14 +96,14 @@ it('throws so the worker retries a retryable status', function () {
 
 it('throws so the worker retries a transport error', function () {
     $apiClient = Mockery::mock(OtelTraceApiClientInterface::class);
-    $apiClient->shouldReceive('exportRaw')->once()->andReturn(OtelExportResult::transportError('connection reset'));
+    $apiClient->shouldReceive('send')->once()->andReturn(OtelExportResult::transportError('connection reset'));
 
     (new SendOtelBatchJob(otelPayload(), 1))->handle($apiClient);
 })->throws(LangfuseExportRetryException::class);
 
 it('releases the job for the given Retry-After instead of throwing', function () {
     $apiClient = Mockery::mock(OtelTraceApiClientInterface::class);
-    $apiClient->shouldReceive('exportRaw')
+    $apiClient->shouldReceive('send')
         ->once()
         ->andReturn(OtelExportResult::failed(status: 429, retryable: true, retryAfterSeconds: 30));
 

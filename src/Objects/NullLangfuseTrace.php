@@ -4,15 +4,17 @@ declare(strict_types=1);
 
 namespace VirgilDotCodes\Langfuse\Objects;
 
+use OpenTelemetry\Context\ContextInterface;
 use VirgilDotCodes\Langfuse\Dto\EventBody;
 use VirgilDotCodes\Langfuse\Dto\GenerationBody;
 use VirgilDotCodes\Langfuse\Dto\ScoreBody;
 use VirgilDotCodes\Langfuse\Dto\SpanBody;
 use VirgilDotCodes\Langfuse\Dto\TraceBody;
-use VirgilDotCodes\Langfuse\Tracing\TraceContext;
+use VirgilDotCodes\Langfuse\Enums\ObservationLevel;
 
 /**
- * The "no current trace" sentinel: it registers nothing and exports nothing.
+ * The "no current trace" sentinel: it starts no span, registers nothing and
+ * exports nothing.
  */
 class NullLangfuseTrace extends LangfuseTrace
 {
@@ -33,9 +35,9 @@ class NullLangfuseTrace extends LangfuseTrace
         return new TraceBody();
     }
 
-    public function getContext(): TraceContext
+    public function storeInContext(ContextInterface $context): ContextInterface
     {
-        return new TraceContext(new TraceBody());
+        return $context;
     }
 
     public function hasEnded(): bool
@@ -59,7 +61,12 @@ class NullLangfuseTrace extends LangfuseTrace
 
     public function score(ScoreBody $score): void {}
 
-    public function end(?string $endTime = null, mixed $output = null): void {}
+    public function end(
+        ?string $endTime = null,
+        mixed $output = null,
+        ?string $statusMessage = null,
+        ?ObservationLevel $level = null,
+    ): void {}
 
-    public function endOnShutdown(): void {}
+    public function endOnShutdown(bool $failed = false): void {}
 }

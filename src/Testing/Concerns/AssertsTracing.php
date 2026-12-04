@@ -12,12 +12,11 @@ use VirgilDotCodes\Langfuse\Objects\LangfuseGeneration;
 use VirgilDotCodes\Langfuse\Objects\LangfuseSpan;
 use VirgilDotCodes\Langfuse\Objects\LangfuseTrace;
 use VirgilDotCodes\Langfuse\Objects\OpenObservationRegistry;
-use VirgilDotCodes\Langfuse\Testing\RecordingEventBatcher;
-use VirgilDotCodes\Langfuse\Tracing\CompletedObservation;
+use VirgilDotCodes\Langfuse\Testing\RecordedObservation;
 
 /**
- * Assertions on the v4 lifecycle: an object is "created" as soon as it exists,
- * and "ended" once it has been handed to the batcher for export.
+ * Assertions on the tracing lifecycle: an object is "created" as soon as it
+ * exists, and "ended" once its span has ended and been recorded for export.
  */
 trait AssertsTracing
 {
@@ -54,24 +53,6 @@ trait AssertsTracing
         return $generations;
     }
 
-    /**
-     * Everything a flush would export.
-     *
-     * @return array<int, CompletedObservation>
-     */
-    public function observations(): array
-    {
-        return $this->recorder()->observations();
-    }
-
-    /**
-     * @return array<int, ScoreBody>
-     */
-    public function scores(): array
-    {
-        return $this->recorder()->scores();
-    }
-
     public function assertTraceCreated(?string $name = null): self
     {
         return $this->assertCreated($this->traces(), $name, 'trace');
@@ -104,12 +85,15 @@ trait AssertsTracing
 
     public function assertEventCreated(?string $name = null): self
     {
-        $events = $this->recorder()->observationsOfType(ObservationType::Event);
+        $events = array_filter(
+            $this->observations(),
+            fn(RecordedObservation $observation): bool => $observation->type() === ObservationType::Event,
+        );
 
         Assert::assertNotEmpty($events, 'Expected at least one event to be created, but none were.');
 
         if ($name !== null) {
-            $names = array_map(fn(CompletedObservation $o): string => $o->name(), $events);
+            $names = array_map(fn(RecordedObservation $o): string => $o->name(), $events);
             Assert::assertContains($name, $names, "Expected an event named '{$name}' but none was found.");
         }
 
@@ -118,7 +102,7 @@ trait AssertsTracing
 
     public function assertScoreCreated(?string $name = null): self
     {
-        $scores = $this->recorder()->scores();
+        $scores = $this->scores();
 
         Assert::assertNotEmpty($scores, 'Expected at least one score to be created, but none were.');
 
@@ -139,37 +123,36 @@ trait AssertsTracing
 
         Assert::assertSame(
             0,
-            $this->recorder()->count(),
-            'Expected nothing to be recorded, but ' . $this->recorder()->count() . ' items were.',
+            $this->recordedCount(),
+            'Expected nothing to be recorded, but ' . $this->recordedCount() . ' items were.',
         );
 
         return $this;
     }
 
     /**
-     * Counts what a flush would send: exported observations and events plus
-     * queued scores. Unlike v3 there is no create/update double counting, and an
-     * observation that never ended is not counted.
+     * Counts what a flush would send: ended observations and events plus
+     * scores. An observation that never ended is not counted.
      */
     public function assertEventCount(int $expected): self
     {
         Assert::assertSame(
             $expected,
-            $this->recorder()->count(),
-            'Expected ' . $expected . ' recorded items but found ' . $this->recorder()->count() . '.',
+            $this->recordedCount(),
+            'Expected ' . $expected . ' recorded items but found ' . $this->recordedCount() . '.',
         );
 
         return $this;
     }
 
     /**
-     * @param  callable(CompletedObservation): bool  $predicate
+     * @param  callable(RecordedObservation): bool  $predicate
      */
     public function assertObservationHas(string $name, callable $predicate): self
     {
         $matching = array_filter(
-            $this->recorder()->observations(),
-            fn(CompletedObservation $o): bool => $o->name() === $name,
+            $this->observations(),
+            fn(RecordedObservation $o): bool => $o->name() === $name,
         );
 
         Assert::assertNotEmpty($matching, "Expected an exported observation named '{$name}' but none was found.");
@@ -225,7 +208,22 @@ trait AssertsTracing
         ));
     }
 
+    private function recordedCount(): int
+    {
+        return count($this->observations()) + count($this->scores());
+    }
+
     abstract public function registry(): OpenObservationRegistry;
 
-    abstract public function recorder(): RecordingEventBatcher;
+    /**
+     * Every observation that has ended.
+     *
+     * @return list<RecordedObservation>
+     */
+    abstract public function observations(): array;
+
+    /**
+     * @return list<ScoreBody>
+     */
+    abstract public function scores(): array;
 }

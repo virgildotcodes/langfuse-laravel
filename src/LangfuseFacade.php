@@ -5,16 +5,24 @@ declare(strict_types=1);
 namespace VirgilDotCodes\Langfuse;
 
 use Illuminate\Support\Facades\Facade;
+use OpenTelemetry\API\Trace\TracerProviderInterface;
+use OpenTelemetry\SDK\Trace\SpanProcessorInterface;
 use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
 use VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\TraceContextResolverInterface;
 use VirgilDotCodes\Langfuse\Prompt\CurrentPromptRegistry;
 use VirgilDotCodes\Langfuse\Testing\LangfuseFake;
+use VirgilDotCodes\Langfuse\Tracing\LangfuseTracing;
 
 /**
  * @method static \VirgilDotCodes\Langfuse\Objects\LangfuseTrace trace(\VirgilDotCodes\Langfuse\Dto\TraceBody $body)
+ * @method static string createTraceId(?string $seed = null)
  * @method static \VirgilDotCodes\Langfuse\Objects\LangfuseTrace currentTrace()
  * @method static void setCurrentTrace(\VirgilDotCodes\Langfuse\Objects\LangfuseTrace $trace)
+ * @method static mixed observe(string $name, callable $fn, \VirgilDotCodes\Langfuse\Enums\ObservationType $asType = \VirgilDotCodes\Langfuse\Enums\ObservationType::Span)
+ * @method static \VirgilDotCodes\Langfuse\Objects\LangfuseSpan|\VirgilDotCodes\Langfuse\Objects\LangfuseGeneration startActiveObservation(string $name, \VirgilDotCodes\Langfuse\Enums\ObservationType $asType = \VirgilDotCodes\Langfuse\Enums\ObservationType::Span)
+ * @method static \VirgilDotCodes\Langfuse\Objects\LangfuseSpan|\VirgilDotCodes\Langfuse\Objects\LangfuseGeneration|null currentObservation()
+ * @method static mixed propagateAttributes(array<string, mixed> $attributes, callable $fn)
  * @method static void score(\VirgilDotCodes\Langfuse\Dto\ScoreBody $body)
  * @method static \VirgilDotCodes\Langfuse\Dto\ScoreResponse|null getScore(string $scoreId)
  * @method static \VirgilDotCodes\Langfuse\Dto\ScoreListResponse|null getScores(?\VirgilDotCodes\Langfuse\Dto\ScoreQuery $query = null)
@@ -33,7 +41,7 @@ use VirgilDotCodes\Langfuse\Testing\LangfuseFake;
  * @method static \VirgilDotCodes\Langfuse\Dto\ExperimentItemListResponse|null listExperimentItems(\VirgilDotCodes\Langfuse\Dto\ExperimentItemQuery $query)
  * @method static \VirgilDotCodes\Langfuse\Dto\ExperimentResponse|null getExperiment(string $experimentId, string $fromStartTime, ?string $toStartTime = null)
  * @method static void flush()
- * @method static void shutdown()
+ * @method static void shutdown(bool $failed = false)
  * @method static bool isEnabled()
  * @method static \VirgilDotCodes\Langfuse\Contracts\PromptInterface prompt(string $name, ?int $version = null, ?string $label = null, string|array<int, array<string, mixed>>|null $fallback = null)
  * @method static \VirgilDotCodes\Langfuse\Contracts\PromptInterface|null createPrompt(\VirgilDotCodes\Langfuse\Dto\CreatePromptBody $body)
@@ -43,17 +51,71 @@ use VirgilDotCodes\Langfuse\Testing\LangfuseFake;
  */
 class LangfuseFacade extends Facade
 {
+    /**
+     * Swaps the client for a fake that records instead of sending. The fake
+     * traces through its own in-memory setup; the application's mask still
+     * applies to what it exports. As the real client does, the fake marks the
+     * application as using Langfuse - when it is installed and whenever it
+     * traces or scores - and its shutdown clears the mark, so the end of a
+     * request or job attempt shuts the fake down only when that unit of work
+     * used it.
+     */
     public static function fake(): LangfuseFake
     {
+        $tracing = self::tracing();
+        $app = app();
+
         $fake = new LangfuseFake(
             app(CurrentPromptRegistry::class),
             app(LangfuseConfig::class),
             app(TraceContextResolverInterface::class),
+            mask: static fn(): ?callable => $tracing->currentMask(),
+            markInUse: static fn() => $tracing->markInUse($app),
+            clearInUse: static fn() => $tracing->clearInUse($app),
         );
 
         static::swap($fake);
+        $tracing->markInUse($app);
 
         return $fake;
+    }
+
+    /**
+     * The processor that exports spans to Langfuse, for adding to the
+     * application's own tracer provider. Tracing-level: it belongs to the
+     * worker's tracing owner, not the client, so fake() leaves it untouched.
+     */
+    public static function spanProcessor(): SpanProcessorInterface
+    {
+        return self::tracing()->spanProcessor();
+    }
+
+    /**
+     * Traces through the application's own provider, which then carries
+     * spanProcessor(), instead of one the package owns. Tracing-level, like
+     * spanProcessor(): fake() leaves it untouched.
+     */
+    public static function useTracerProvider(TracerProviderInterface $provider): void
+    {
+        self::tracing()->useTracerProvider($provider);
+    }
+
+    /**
+     * Masks span content before it is sent to Langfuse: the callback receives
+     * each input, output, metadata value and GenAI message and returns what to
+     * send instead; null stops masking. Tracing-level, like spanProcessor():
+     * fake() leaves it untouched.
+     *
+     * @param (callable(mixed): mixed)|null $mask
+     */
+    public static function mask(?callable $mask): void
+    {
+        self::tracing()->mask($mask);
+    }
+
+    private static function tracing(): LangfuseTracing
+    {
+        return app(LangfuseTracing::class);
     }
 
     protected static function getFacadeAccessor(): string

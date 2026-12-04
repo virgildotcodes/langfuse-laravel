@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Prism\Prism\PrismManager;
+use Tests\Support\LangfuseTestState;
 use VirgilDotCodes\Langfuse\Prism\TracingPrismManager;
 
 it('does not wrap PrismManager when disabled', function () {
@@ -17,10 +18,7 @@ it('wraps PrismManager when enabled', function () {
     config(['langfuse.prism_enabled' => true]);
 
     // Re-bootstrap with prism enabled
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Config\LangfuseConfig::class);
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface::class);
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\EventBatcherInterface::class);
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Prompt\PromptManager::class);
+    LangfuseTestState::freshConfig($this->app);
 
     // Manually call the prism integration registration
     $provider = new \VirgilDotCodes\Langfuse\LangfuseServiceProvider($this->app);
@@ -39,10 +37,7 @@ it('does not wrap PrismManager when only Laravel AI tracing is enabled', functio
     ]);
 
     // Re-bootstrap with Laravel AI enabled
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Config\LangfuseConfig::class);
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface::class);
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\EventBatcherInterface::class);
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Prompt\PromptManager::class);
+    LangfuseTestState::freshConfig($this->app);
 
     // Manually call the prism integration registration
     $provider = new \VirgilDotCodes\Langfuse\LangfuseServiceProvider($this->app);

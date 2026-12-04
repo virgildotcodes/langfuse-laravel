@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use Illuminate\Support\Facades\Http;
+use Tests\Support\LangfuseTestState;
+use Tests\Support\OtlpWire;
 use VirgilDotCodes\Langfuse\Dto\EventBody;
 use VirgilDotCodes\Langfuse\Dto\GenerationBody;
 use VirgilDotCodes\Langfuse\Dto\IdGenerator;
@@ -26,24 +28,20 @@ beforeEach(function () {
         'langfuse.service_name' => 'e2e-app',
     ]);
 
-    // Reset singletons with new config
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Config\LangfuseConfig::class);
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\EventBatcherInterface::class);
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\OtelTraceApiClientInterface::class);
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\ScoreApiClientInterface::class);
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface::class);
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Objects\OpenObservationRegistry::class);
+    LangfuseTestState::freshConfig($this->app);
 });
 
 /**
- * @return array<int, array<string, mixed>>
+ * Every span of one posted request, across its resources and scopes.
+ *
+ * @return list<array<string, mixed>>
  */
 function sentSpans(\Illuminate\Http\Client\Request $request): array
 {
     /** @var array<string, mixed> $body */
     $body = json_decode($request->body(), true);
 
-    return $body['resourceSpans'][0]['scopeSpans'][0]['spans'];
+    return OtlpWire::spansOf($body);
 }
 
 /**
@@ -52,13 +50,7 @@ function sentSpans(\Illuminate\Http\Client\Request $request): array
  */
 function sentAttributes(array $span): array
 {
-    $attributes = [];
-
-    foreach ($span['attributes'] as $attribute) {
-        $attributes[$attribute['key']] = array_values($attribute['value'])[0];
-    }
-
-    return $attributes;
+    return OtlpWire::attributes($span);
 }
 
 it('sends the complete trace with nested observations to the otlp endpoint on flush', function () {
@@ -73,13 +65,11 @@ it('sends the complete trace with nested observations to the otlp endpoint on fl
     ));
 
     $span = $trace->span(new SpanBody(
-        id: 'span-e2e',
         name: 'processing',
         startTime: '2024-01-01T00:00:00Z',
     ));
 
     $generation = $span->generation(new GenerationBody(
-        id: 'gen-e2e',
         name: 'chat-completion',
         model: 'gpt-4',
         input: [['role' => 'user', 'content' => 'Hello']],
@@ -147,8 +137,8 @@ it('copies the trace-level attributes onto every span', function () {
         foreach (sentSpans($request) as $span) {
             $attributes = sentAttributes($span);
 
-            if (($attributes['langfuse.user.id'] ?? null) !== 'user-1'
-                || ($attributes['langfuse.session.id'] ?? null) !== 'session-1'
+            if (($attributes['user.id'] ?? null) !== 'user-1'
+                || ($attributes['session.id'] ?? null) !== 'session-1'
                 || ($attributes['langfuse.trace.name'] ?? null) !== 'attrs') {
                 return false;
             }
@@ -166,7 +156,7 @@ it('sends an event to otlp and a score to the scores endpoint', function () {
 
     $trace = LangfuseFacade::trace(new TraceBody(id: 'trace-events', name: 'event-test'));
 
-    $trace->event(new EventBody(id: 'event-1', name: 'user-action', input: ['action' => 'click']));
+    $trace->event(new EventBody(name: 'user-action', input: ['action' => 'click']));
 
     $trace->score(new ScoreBody(
         id: 'score-1',
@@ -232,7 +222,8 @@ it('validates the payload structure matches the otlp contract', function () {
         return $resourceSpan['scopeSpans'][0]['scope']['name'] === 'langfuse-laravel'
             && $span['traceId'] === IdGenerator::traceIdFromSeed('trace-structure')
             && preg_match('/^[0-9a-f]{16}$/', $span['spanId']) === 1
-            && ! isset($span['parentSpanId'])
+            && preg_match('/^[0-9a-f]{16}$/', $span['parentSpanId']) === 1
+            && $attributes['langfuse.internal.as_root'] === true
             && $span['kind'] === 1
             && is_string($span['startTimeUnixNano'])
             && is_string($span['endTimeUnixNano'])
@@ -248,8 +239,8 @@ it('handles deeply nested spans', function () {
 
     $trace = LangfuseFacade::trace(new TraceBody(id: 'trace-nested'));
 
-    $parentSpan = $trace->span(new SpanBody(id: 'span-parent', name: 'parent'));
-    $childSpan = $parentSpan->span(new SpanBody(id: 'span-child', name: 'child'));
+    $parentSpan = $trace->span(new SpanBody(name: 'parent'));
+    $childSpan = $parentSpan->span(new SpanBody(name: 'child'));
 
     $childSpan->end(output: 'child done');
     $parentSpan->end(output: 'parent done');
@@ -257,14 +248,14 @@ it('handles deeply nested spans', function () {
 
     LangfuseFacade::flush();
 
-    Http::assertSent(function ($request) {
+    Http::assertSent(function ($request) use ($trace, $parentSpan, $childSpan) {
         $spans = collect(sentSpans($request))->keyBy('name');
 
         return $spans['child']['parentSpanId'] === $spans['parent']['spanId']
-            && $spans['parent']['parentSpanId'] !== $spans['parent']['spanId']
+            && $spans['parent']['parentSpanId'] === $trace->getRootObservationId()
             && $spans['child']['traceId'] === IdGenerator::traceIdFromSeed('trace-nested')
-            && $spans['parent']['spanId'] === IdGenerator::spanIdFromSeed('span-parent')
-            && $spans['child']['spanId'] === IdGenerator::spanIdFromSeed('span-child');
+            && $spans['parent']['spanId'] === $parentSpan->getId()
+            && $spans['child']['spanId'] === $childSpan->getId();
     });
 });
 

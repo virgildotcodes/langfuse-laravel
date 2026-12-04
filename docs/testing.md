@@ -4,7 +4,7 @@
 
 ## Using fakes
 
-The SDK provides a fake that records observations without making HTTP calls:
+The SDK provides a fake that records observations without making HTTP calls. It traces through its own in-memory OpenTelemetry setup - the same tracer provider, attribute mapping and span processor as the real client - so every observation is recorded the moment it ends, exactly as it would be sent:
 
 ```php
 use VirgilDotCodes\Langfuse\Dto\GenerationBody;
@@ -37,48 +37,72 @@ The v4 lifecycle separates the two, and so do the assertions:
 | `assertTraceEnded(?string $name)` | the trace reached `end()` |
 | `assertSpanEnded(?string $name)` | the span reached `end()` |
 | `assertGenerationEnded(?string $name)` | the generation reached `end()` |
-| `assertEventCreated(?string $name)` | an event was recorded (events export immediately) |
+| `assertEventCreated(?string $name)` | an event was recorded (an event ends as it is created) |
 | `assertScoreCreated(?string $name)` | a score was enqueued |
 | `assertScoreDeleted(?string $scoreId)` | a score was deleted |
 | `assertPromptCreated(?string $name)` | a prompt was created |
 | `assertNothingSent()` | nothing was created and nothing recorded |
 | `assertEventCount(int)` | counts what a flush would send |
+| `assertObservationHas(string $name, callable $predicate)` | an ended observation of that name matches the predicate |
 
-> **`assertEventCount()` changed in 0.4.0.** It counts exported observations plus
-> queued scores, so a trace with one generation is `2`, not the `3` create/update
-> events v3 sent. An observation that never ended is not counted at all.
+`assertEventCount()` counts ended observations - the trace's root included - plus
+queued scores, so a trace with one generation is `2`. An observation that never ended
+is not counted at all.
 
 ### Inspecting what was recorded
 
 ```php
-use VirgilDotCodes\Langfuse\Tracing\CompletedObservation;
+use VirgilDotCodes\Langfuse\Testing\RecordedObservation;
 
-// The objects that were created, ended or not
+// The handles that were created, ended or not
 $fake->traces();
 $fake->spans();
 $fake->generations();
 
 // What a flush would send
-$fake->observations();  // CompletedObservation[]
+$fake->observations();  // RecordedObservation[], in the order they ended
 $fake->scores();        // ScoreBody[]
 
-// Assert on the contents of one exported observation
-$fake->assertObservationHas('chat', function (CompletedObservation $observation): bool {
-    return $observation->body->model === 'gpt-4'
-        && $observation->context->body()->userId === 'user-1';
+// Assert on the contents of one ended observation
+$fake->assertObservationHas('chat', function (RecordedObservation $observation): bool {
+    return $observation->attribute('langfuse.observation.model.name') === 'gpt-4'
+        && $observation->attribute('user.id') === 'user-1';
 });
 
-// The OTLP request bodies a flush would post, for payload-level tests
+// The OTLP request bodies a flush would post, decoded, for payload-level tests
 $fake->exported();
 ```
+
+A `RecordedObservation` reads one ended span as Langfuse would receive it:
+
+| Method | Returns |
+|---|---|
+| `name()`, `type()` | the observation's name and `ObservationType` |
+| `level()`, `statusMessage()` | its `ObservationLevel` and status message, when set |
+| `isRoot()` | whether it is the trace's root observation in this process, including the local root of a trace continued from an incoming request or queued job |
+| `traceId()`, `spanId()`, `parentSpanId()` | its OpenTelemetry ids |
+| `input()`, `output()` | as sent: a string as given, anything else as JSON |
+| `metadata()` | its own metadata, or the trace's on the root |
+| `attributes()`, `attribute(string $key)` | every span attribute, or one (`user.id`, `session.id`, `langfuse.*`, `gen_ai.*`) |
+| `span()` | the OpenTelemetry `SpanDataInterface` itself |
+
+`exported()` encodes what was recorded the way the real exporter does, with the
+configured environment and release added and content masked by the application's
+`Langfuse::mask()` - or by `$fake->mask()`, which masks only what the fake exports.
+
+`Langfuse::spanProcessor()`, `Langfuse::useTracerProvider()` and `Langfuse::mask()`
+belong to the worker's tracing engine rather than the client, so `Langfuse::fake()`
+leaves them in place: the fake records through its own setup, not through a provider
+you handed over.
 
 ### Testing the shutdown path
 
 `Langfuse::shutdown()` on the fake behaves like the real client: it ends every
-observation that is still open, flushes, and resets the current trace and the
-pending prompt. The fake keeps what it recorded, so assertions still see it. The
-application terminate hook and the end of every queue job attempt call it for
-you, so a job run by a worker in your test is ended the same way.
+observation that is still open (as `ERROR` with `shutdown(failed: true)`, `WARNING`
+otherwise), flushes, restores the context active observations replaced, and resets
+the current trace and the pending prompt. The fake keeps what it recorded, so assertions still see it. The
+application terminate hook and the end of every queue job attempt that used
+the fake call it for you, so a job run by a worker in your test is ended the same way.
 
 ```php
 $trace = Langfuse::trace(new TraceBody(name: 'job'));
@@ -155,7 +179,7 @@ return `null`, matching the resilient behaviour of the real clients.
 
 ## Disabling tracing in tests
 
-Set `LANGFUSE_ENABLED=false` in `.env.testing`. The SDK swaps in a no-op batcher - observations are still built but nothing is queued and nothing is sent, no code changes needed.
+Set `LANGFUSE_ENABLED=false` in `.env.testing`. The package then traces through OpenTelemetry's no-op tracer - handles still work but nothing is recorded, queued or sent - and drops scores, no code changes needed.
 
 ---
 

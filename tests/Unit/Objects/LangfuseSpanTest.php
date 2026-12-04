@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Illuminate\Support\Facades\Log;
+use Tests\Support\InMemoryTracing;
 use VirgilDotCodes\Langfuse\Dto\EventBody;
 use VirgilDotCodes\Langfuse\Dto\GenerationBody;
 use VirgilDotCodes\Langfuse\Dto\SpanBody;
@@ -11,155 +12,168 @@ use VirgilDotCodes\Langfuse\Enums\ObservationLevel;
 use VirgilDotCodes\Langfuse\Enums\ObservationType;
 use VirgilDotCodes\Langfuse\Objects\LangfuseGeneration;
 use VirgilDotCodes\Langfuse\Objects\LangfuseSpan;
+use VirgilDotCodes\Langfuse\Objects\LangfuseTrace;
 use VirgilDotCodes\Langfuse\Objects\OpenObservationRegistry;
-use VirgilDotCodes\Langfuse\Testing\RecordingEventBatcher;
-use VirgilDotCodes\Langfuse\Tracing\TraceContext;
+use VirgilDotCodes\Langfuse\Testing\RecordingScoreBatcher;
 
-function spanContext(?string $environment = null): TraceContext
-{
-    return new TraceContext(new TraceBody(id: 'trace-1', environment: $environment));
-}
-
-function spanOn(RecordingEventBatcher $batcher, ?SpanBody $body = null, ?OpenObservationRegistry $registry = null, ?TraceContext $context = null): LangfuseSpan
-{
-    $context ??= spanContext();
-
-    return new LangfuseSpan(
-        body: ($body ?? new SpanBody(id: 'span-1'))->withTraceId($context->traceId()),
-        batcher: $batcher,
-        context: $context,
-        registry: $registry,
-    );
-}
-
-it('sends nothing when the span is created', function () {
-    $batcher = new RecordingEventBatcher();
-
-    spanOn($batcher, new SpanBody(id: 'span-1', name: 'test'));
-
-    expect($batcher->observations())->toBeEmpty();
+beforeEach(function () {
+    $this->tracing = new InMemoryTracing();
 });
 
-it('exposes id and trace id', function () {
-    $context = spanContext();
-    $span = spanOn(new RecordingEventBatcher(), null, null, $context);
+function spanOn(InMemoryTracing $tracing, ?SpanBody $body = null, ?OpenObservationRegistry $registry = null, ?string $environment = null): LangfuseSpan
+{
+    $trace = new LangfuseTrace(
+        body: new TraceBody(name: 'trace', environment: $environment),
+        tracing: $tracing->tracing,
+        batcher: new RecordingScoreBatcher(),
+        registry: $registry,
+    );
 
-    expect($span->getId())->toBe((new SpanBody(id: 'span-1'))->id)
-        ->and($span->getTraceId())->toBe($context->traceId());
+    return $trace->span($body ?? new SpanBody(name: 'span'));
+}
+
+it('exports nothing while the span is open', function () {
+    spanOn($this->tracing, new SpanBody(name: 'test'));
+
+    expect($this->tracing->observations())->toBeEmpty();
+});
+
+it('exposes the ids OpenTelemetry gave its span', function () {
+    $span = spanOn($this->tracing);
+    $span->end();
+
+    expect($span->getId())->toBe($this->tracing->named('span')->spanId())
+        ->and($span->getId())->toMatch('/^[0-9a-f]{16}$/')
+        ->and($span->getTraceId())->toBe($this->tracing->named('span')->traceId());
 });
 
 it('stamps a start time at creation', function () {
-    $span = spanOn(new RecordingEventBatcher());
+    $span = spanOn($this->tracing);
 
     expect($span->getBody()->startTime)->toMatch('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/');
 });
 
 it('keeps an explicit start time', function () {
-    $span = spanOn(new RecordingEventBatcher(), new SpanBody(startTime: '2024-01-01T00:00:00Z'));
+    $span = spanOn($this->tracing, new SpanBody(startTime: '2024-01-01T00:00:00Z'));
 
     expect($span->getBody()->startTime)->toBe('2024-01-01T00:00:00Z');
 });
 
-it('exports one completed observation on end', function () {
-    $batcher = new RecordingEventBatcher();
-    $span = spanOn($batcher, new SpanBody(id: 'span-1', name: 'work', startTime: '2024-01-01T00:00:00Z'));
+it('exports its span once, on end', function () {
+    $span = spanOn($this->tracing, new SpanBody(name: 'work', startTime: '2024-01-01T00:00:00Z'));
 
     $span->end(endTime: '2024-01-01T00:00:05Z', output: 'done');
 
-    expect($batcher->observations())->toHaveCount(1);
+    $exported = $this->tracing->named('work');
 
-    $exported = $batcher->observations()[0];
-
-    expect($exported->observationId())->toBe($span->getId())
-        ->and($exported->name())->toBe('work')
+    expect($this->tracing->observations())->toHaveCount(1)
+        ->and($exported->spanId())->toBe($span->getId())
         ->and($exported->type())->toBe(ObservationType::Span)
-        ->and($exported->startTime)->toBe('2024-01-01T00:00:00Z')
-        ->and($exported->endTime)->toBe('2024-01-01T00:00:05Z')
-        ->and($exported->body->output)->toBe('done');
+        ->and($exported->span()->getStartEpochNanos())->toBe(1704067200000000000)
+        ->and($exported->span()->getEndEpochNanos())->toBe(1704067205000000000)
+        ->and($exported->output())->toBe('done');
 });
 
 it('carries the span type override into the exported observation', function () {
-    $batcher = new RecordingEventBatcher();
-    $span = spanOn($batcher, new SpanBody(name: 'search', type: ObservationType::Retriever));
+    $span = spanOn($this->tracing, new SpanBody(name: 'search', type: ObservationType::Retriever));
 
     $span->end();
 
-    expect($batcher->observations()[0]->type())->toBe(ObservationType::Retriever);
+    expect($this->tracing->named('search')->type())->toBe(ObservationType::Retriever);
 });
 
 it('warns and does nothing when a span ends twice', function () {
     Log::shouldReceive('warning')->once()->with('Langfuse span ended twice', Mockery::any());
 
-    $batcher = new RecordingEventBatcher();
-    $span = spanOn($batcher);
+    $span = spanOn($this->tracing);
 
     $span->end();
     $span->end();
 
-    expect($batcher->observations())->toHaveCount(1);
+    expect($this->tracing->observations())->toHaveCount(1);
+});
+
+it('sets an update on the open span, keeping its type', function () {
+    $span = spanOn($this->tracing, new SpanBody(name: 'search', type: ObservationType::Retriever));
+
+    $span->update(new SpanBody(output: 'found', metadata: ['hits' => 3]));
+    $span->end();
+
+    $exported = $this->tracing->named('search');
+
+    expect($exported->output())->toBe('found')
+        ->and($exported->metadata())->toBe(['hits' => 3])
+        ->and($exported->type())->toBe(ObservationType::Retriever);
+});
+
+it('warns and ignores an update after the span ended', function () {
+    Log::shouldReceive('warning')->once()->with('Langfuse span updated after it ended', Mockery::any());
+
+    $span = spanOn($this->tracing);
+    $span->end();
+
+    $span->update(new SpanBody(output: 'late'));
+
+    expect($this->tracing->named('span')->output())->toBeNull();
 });
 
 it('creates nested spans and generations with itself as parent', function () {
-    $batcher = new RecordingEventBatcher();
-    $span = spanOn($batcher);
+    $span = spanOn($this->tracing);
 
     $child = $span->span(new SpanBody(name: 'nested'));
     $generation = $span->generation(new GenerationBody(name: 'gen'));
+    $child->end();
+    $generation->end();
 
     expect($child)->toBeInstanceOf(LangfuseSpan::class)
         ->and($generation)->toBeInstanceOf(LangfuseGeneration::class)
-        ->and($child->getBody()->parentObservationId)->toBe($span->getId())
-        ->and($child->getBody()->traceId)->toBe($span->getTraceId())
-        ->and($generation->getBody()->parentObservationId)->toBe($span->getId());
+        ->and($this->tracing->named('nested')->parentSpanId())->toBe($span->getId())
+        ->and($child->getTraceId())->toBe($span->getTraceId())
+        ->and($this->tracing->named('gen')->parentSpanId())->toBe($span->getId());
 });
 
-it('exports a child event immediately with itself as parent', function () {
-    $batcher = new RecordingEventBatcher();
-    $span = spanOn($batcher);
+it('exports a child event at once with itself as parent', function () {
+    $span = spanOn($this->tracing);
 
     $span->event(new EventBody(name: 'child-event'));
 
-    $events = $batcher->observationsOfType(ObservationType::Event);
-
-    expect($events)->toHaveCount(1)
-        ->and($events[0]->parentId())->toBe($span->getId());
+    expect($this->tracing->named('child-event')->type())->toBe(ObservationType::Event)
+        ->and($this->tracing->named('child-event')->parentSpanId())->toBe($span->getId());
 });
 
-it('propagates the span environment to nested observations and to its own export', function () {
-    $batcher = new RecordingEventBatcher();
-    $span = spanOn($batcher, new SpanBody(environment: 'staging'), null, spanContext('staging'));
+it('propagates the environment to nested observations and to its own export', function () {
+    $span = spanOn($this->tracing, new SpanBody(name: 'span'), null, 'staging');
 
     $nested = $span->span(new SpanBody());
     $generation = $span->generation(new GenerationBody());
-    $span->event(new EventBody());
+    $span->event(new EventBody(name: 'evt'));
     $span->end();
 
     expect($nested->getBody()->environment)->toBe('staging')
         ->and($generation->getBody()->environment)->toBe('staging')
-        ->and($batcher->observations()[0]->body->environment)->toBe('staging')
-        ->and($batcher->observations()[1]->body->environment)->toBe('staging');
+        ->and($this->tracing->named('evt')->attribute('langfuse.environment'))->toBe('staging')
+        ->and($this->tracing->named('span')->attribute('langfuse.environment'))->toBe('staging');
 });
 
 it('registers itself and unregisters when it ends', function () {
     $registry = new OpenObservationRegistry();
-    $batcher = new RecordingEventBatcher();
 
-    $span = spanOn($batcher, null, $registry);
+    $span = spanOn($this->tracing, null, $registry);
 
-    expect($registry->count())->toBe(1);
+    expect($registry->open())->toContain($span);
 
     $span->end();
 
-    expect($registry->count())->toBe(0)
+    expect($registry->open())->not->toContain($span)
+        ->and($registry->all())->toContain($span)
         ->and($span->hasEnded())->toBeTrue();
 });
 
 it('marks a span ended by shutdown with a warning level', function () {
-    $batcher = new RecordingEventBatcher();
-    $span = spanOn($batcher);
+    $span = spanOn($this->tracing);
 
     $span->endOnShutdown();
 
-    expect($batcher->observations()[0]->body->level)->toBe(ObservationLevel::WARNING)
-        ->and($batcher->observations()[0]->body->statusMessage)->toBe('ended by shutdown');
+    expect($this->tracing->named('span')->level())->toBe(ObservationLevel::WARNING)
+        ->and($this->tracing->named('span')->statusMessage())->toBe('ended by shutdown');
 });

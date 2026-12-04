@@ -7,15 +7,17 @@ namespace VirgilDotCodes\Langfuse\Dto;
 use VirgilDotCodes\Langfuse\Contracts\SerializableInterface;
 
 /**
- * The trace's root observation. A custom `id` is normalised into a 32 hex
- * character OTLP trace id, so `$trace->getId()` can differ from what was passed
- * in; use the returned value when linking scores or dataset items.
+ * The trace's root observation. An `id` asks for the trace to carry that id:
+ * it is normalised into a 32 hex character OTLP trace id, so `$trace->getId()`
+ * can differ from what was passed in; use the returned value when linking
+ * scores or dataset items. Without one (null or empty) the id stays null and
+ * the trace takes the id OpenTelemetry gives it.
  *
  * @SuppressWarnings("PHPMD.ExcessiveParameterList")
  */
 readonly class TraceBody implements SerializableInterface
 {
-    public string $id;
+    public ?string $id;
 
     public string $timestamp;
 

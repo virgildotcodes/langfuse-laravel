@@ -300,3 +300,77 @@ it('reads the new v4 keys from array', function () {
 it('defaults the release to null for an empty string', function () {
     expect(LangfuseConfig::fromArray(['release' => ''])->release)->toBeNull();
 });
+
+it('samples every trace by default', function () {
+    expect(LangfuseConfig::fromArray([])->tracing->sampleRate)->toBe(1.0)
+        ->and(LangfuseConfig::fromArray(['tracing' => ['sample_rate' => '']])->tracing->sampleRate)->toBe(1.0)
+        ->and((new LangfuseConfig(publicKey: 'pk', secretKey: 'sk'))->tracing->sampleRate)->toBe(1.0);
+});
+
+it('reads the sample rate from the tracing array', function (mixed $value, float $expected) {
+    expect(LangfuseConfig::fromArray(['tracing' => ['sample_rate' => $value]])->tracing->sampleRate)->toBe($expected);
+})->with([
+    'env string' => ['0.25', 0.25],
+    'zero' => [0, 0.0],
+    'one' => ['1', 1.0],
+    'float' => [0.5, 0.5],
+]);
+
+it('rejects a sample rate outside 0 to 1', function (mixed $value) {
+    LangfuseConfig::fromArray(['tracing' => ['sample_rate' => $value]]);
+})->with([
+    'above one' => ['1.5'],
+    'negative' => [-0.1],
+    'not a number' => ['half'],
+])->throws(InvalidArgumentException::class, 'it must be a number from 0 to 1');
+
+it('exports no extra instrumentation scopes by default', function () {
+    expect(LangfuseConfig::fromArray([])->tracing->exportScopePrefixes)->toBe([])
+        ->and(LangfuseConfig::fromArray(['tracing' => ['export_scope_prefixes' => '']])->tracing->exportScopePrefixes)->toBe([])
+        ->and((new LangfuseConfig(publicKey: 'pk', secretKey: 'sk'))->tracing->exportScopePrefixes)->toBe([]);
+});
+
+it('reads the export scope prefixes from a comma list or an array', function (mixed $value) {
+    expect(LangfuseConfig::fromArray(['tracing' => ['export_scope_prefixes' => $value]])->tracing->exportScopePrefixes)
+        ->toBe(['acme.llm', 'io.vendor.ai']);
+})->with([
+    'env string' => [' acme.llm, ,io.vendor.ai,'],
+    'array' => [['acme.llm', '', ' io.vendor.ai ']],
+]);
+
+it('defaults the byte budgets to 4 MiB per request and 900 KiB per queued job', function () {
+    $config = LangfuseConfig::fromArray([]);
+
+    expect($config->tracing->maxRequestBytes)->toBe(4 * 1024 * 1024)
+        ->and($config->queueMaxPayloadBytes)->toBe(900 * 1024)
+        ->and(LangfuseConfig::fromArray(['tracing' => ['max_request_bytes' => ''], 'queue_max_payload_bytes' => ''])->queueMaxPayloadBytes)->toBe(900 * 1024)
+        ->and((new LangfuseConfig(publicKey: 'pk', secretKey: 'sk'))->tracing->maxRequestBytes)->toBe(4 * 1024 * 1024)
+        ->and((new LangfuseConfig(publicKey: 'pk', secretKey: 'sk'))->queueMaxPayloadBytes)->toBe(900 * 1024);
+});
+
+it('reads the byte budgets from env strings', function () {
+    $config = LangfuseConfig::fromArray([
+        'tracing' => ['max_request_bytes' => '2097152'],
+        'queue_max_payload_bytes' => '262144',
+    ]);
+
+    expect($config->tracing->maxRequestBytes)->toBe(2097152)
+        ->and($config->queueMaxPayloadBytes)->toBe(262144);
+});
+
+it('rejects a request byte budget that is not a positive integer', function (mixed $value) {
+    LangfuseConfig::fromArray(['tracing' => ['max_request_bytes' => $value]]);
+})->with([
+    'zero' => [0],
+    'negative' => ['-1'],
+    'fraction' => ['1.5'],
+    'not a number' => ['lots'],
+])->throws(InvalidArgumentException::class, 'it must be a positive whole number of bytes');
+
+it('rejects a queue byte budget that is not a positive integer', function (mixed $value) {
+    LangfuseConfig::fromArray(['queue_max_payload_bytes' => $value]);
+})->with([
+    'zero' => ['0'],
+    'negative' => [-5],
+    'not a number' => ['big'],
+])->throws(InvalidArgumentException::class, 'it must be a positive whole number of bytes');

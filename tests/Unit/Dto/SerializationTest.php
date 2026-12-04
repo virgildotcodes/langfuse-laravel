@@ -4,20 +4,19 @@ declare(strict_types=1);
 
 use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
 use VirgilDotCodes\Langfuse\Dto\GenerationBody;
+use VirgilDotCodes\Langfuse\Dto\IdGenerator;
 use VirgilDotCodes\Langfuse\Dto\SpanBody;
-use VirgilDotCodes\Langfuse\Dto\Timestamp;
 use VirgilDotCodes\Langfuse\Dto\TraceBody;
 use VirgilDotCodes\Langfuse\Dto\Usage;
-use VirgilDotCodes\Langfuse\Objects\LangfuseTrace;
-use VirgilDotCodes\Langfuse\Otlp\OtlpRequestFactory;
-use VirgilDotCodes\Langfuse\Testing\RecordingEventBatcher;
+use VirgilDotCodes\Langfuse\Testing\LangfuseFake;
 use VirgilDotCodes\Langfuse\Version;
 
 /**
  * The canary payload: one trace with a root span, one generation and one child
- * span, serialised exactly as it goes on the wire to
- * POST /api/public/otel/v1/traces. Keep this in step with what the manual canary
- * run against a real Langfuse project sends.
+ * span, encoded exactly as it goes on the wire to
+ * POST /api/public/otel/v1/traces - through the OpenTelemetry SDK's own JSON
+ * encoding, as the fake's exported() returns it. Keep this in step with what
+ * the manual canary run against a real Langfuse project sends.
  *
  * @return array<string, mixed>
  */
@@ -29,28 +28,28 @@ function canaryPayload(): array
         return $payload;
     }
 
-    $batcher = new RecordingEventBatcher();
+    $fake = new LangfuseFake(config: new LangfuseConfig(
+        publicKey: 'pk-canary',
+        secretKey: 'sk-canary',
+        serviceName: 'canary-app',
+    ));
 
-    $trace = new LangfuseTrace(
-        body: new TraceBody(
-            id: 'canary-trace',
-            name: 'canary',
-            userId: 'user-1',
-            sessionId: 'session-1',
-            release: '1.2.3',
-            version: 'v9',
-            input: 'What is Langfuse?',
-            metadata: ['source' => 'canary'],
-            tags: ['canary', 'v4'],
-            public: false,
-            timestamp: '2024-01-01T00:00:00.000000Z',
-            environment: 'staging',
-        ),
-        batcher: $batcher,
-    );
+    $trace = $fake->trace(new TraceBody(
+        id: 'canary-trace',
+        name: 'canary',
+        userId: 'user-1',
+        sessionId: 'session-1',
+        release: '1.2.3',
+        version: 'v9',
+        input: 'What is Langfuse?',
+        metadata: ['source' => 'canary'],
+        tags: ['canary', 'v4'],
+        public: false,
+        timestamp: '2024-01-01T00:00:00.000000Z',
+        environment: 'staging',
+    ));
 
     $trace->generation(new GenerationBody(
-        id: 'canary-generation',
         name: 'gpt-4',
         startTime: '2024-01-01T00:00:00.500000Z',
         model: 'gpt-4',
@@ -64,7 +63,6 @@ function canaryPayload(): array
     );
 
     $trace->span(new SpanBody(
-        id: 'canary-span',
         name: 'lookup',
         startTime: '2024-01-01T00:00:02.000000Z',
         input: ['query' => 'langfuse'],
@@ -72,13 +70,7 @@ function canaryPayload(): array
 
     $trace->end(endTime: '2024-01-01T00:00:04.000000Z', output: 'An LLM observability platform.');
 
-    $factory = new OtlpRequestFactory(new LangfuseConfig(
-        publicKey: 'pk-canary',
-        secretKey: 'sk-canary',
-        serviceName: 'canary-app',
-    ));
-
-    $payload = $factory->build($batcher->observations())[0]->toArray();
+    $payload = $fake->exported()[0];
 
     return $payload;
 }
@@ -108,22 +100,26 @@ function flatAttributes(array $span): array
     $attributes = [];
 
     foreach ($span['attributes'] as $attribute) {
-        $attributes[$attribute['key']] = array_values($attribute['value'])[0];
+        $value = array_values($attribute['value'])[0];
+        $attributes[$attribute['key']] = array_key_first($attribute['value']) === 'arrayValue'
+            ? array_map(fn(array $item): mixed => array_values($item)[0], $value['values'])
+            : $value;
     }
 
     return $attributes;
 }
 
-it('posts one resourceSpans entry with the resource and the scope', function () {
+it('posts one resourceSpans entry with the SDK resource and the package scope', function () {
     $payload = canaryPayload();
+    $resource = flatAttributes($payload['resourceSpans'][0]['resource']);
 
     expect(array_keys($payload))->toBe(['resourceSpans'])
         ->and($payload['resourceSpans'])->toHaveCount(1)
-        ->and($payload['resourceSpans'][0]['resource']['attributes'])->toBe([
-            ['key' => 'service.name', 'value' => ['stringValue' => 'canary-app']],
-            ['key' => 'telemetry.sdk.name', 'value' => ['stringValue' => 'langfuse-laravel']],
-            ['key' => 'telemetry.sdk.language', 'value' => ['stringValue' => 'php']],
-            ['key' => 'telemetry.sdk.version', 'value' => ['stringValue' => Version::SDK_VERSION]],
+        ->and($resource)->toMatchArray([
+            'service.name' => 'canary-app',
+            'telemetry.sdk.name' => 'opentelemetry',
+            'telemetry.sdk.language' => 'php',
+            'telemetry.sdk.version' => \Composer\InstalledVersions::getPrettyVersion('open-telemetry/sdk'),
         ])
         ->and($payload['resourceSpans'][0]['scopeSpans'][0]['scope'])->toBe([
             'name' => 'langfuse-laravel',
@@ -138,33 +134,35 @@ it('exports the generation, the child span and the root span exactly once each',
         ->and(array_column($spans, 'name'))->toBe(['gpt-4', 'lookup', 'canary']);
 });
 
-it('nests both children under the root span of the trace', function () {
+it('roots the trace a requested id names under a stand-in parent, marked as the root', function () {
     $root = spanNamed('canary');
 
-    expect($root)->not->toHaveKey('parentSpanId')
+    expect($root['traceId'])->toBe(IdGenerator::traceIdFromSeed('canary-trace'))
+        ->and($root['parentSpanId'])->toMatch('/^[0-9a-f]{16}$/')
+        ->and(flatAttributes($root)['langfuse.internal.as_root'])->toBeTrue()
         ->and(spanNamed('gpt-4')['parentSpanId'])->toBe($root['spanId'])
         ->and(spanNamed('lookup')['parentSpanId'])->toBe($root['spanId'])
         ->and(spanNamed('gpt-4')['traceId'])->toBe($root['traceId'])
         ->and(spanNamed('lookup')['traceId'])->toBe($root['traceId']);
 });
 
-it('writes hex ids and nanosecond string edges', function () {
+it('writes hex ids, nanosecond string edges and leaves out the default status', function () {
     $generation = spanNamed('gpt-4');
 
     expect($generation['traceId'])->toMatch('/^[0-9a-f]{32}$/')
         ->and($generation['spanId'])->toMatch('/^[0-9a-f]{16}$/')
         ->and($generation['kind'])->toBe(1)
-        ->and($generation['startTimeUnixNano'])->toBe(Timestamp::toUnixNano('2024-01-01T00:00:00.500000Z'))
-        ->and($generation['endTimeUnixNano'])->toBe(Timestamp::toUnixNano('2024-01-01T00:00:02.000000Z'))
-        ->and($generation['status'])->toBe(['code' => 0, 'message' => '']);
+        ->and($generation['startTimeUnixNano'])->toBe('1704067200500000000')
+        ->and($generation['endTimeUnixNano'])->toBe('1704067202000000000')
+        ->and($generation['status'] ?? [])->toBe([]);
 });
 
 it('puts the trace-level attributes on every span', function () {
     foreach (['canary', 'gpt-4', 'lookup'] as $name) {
         expect(flatAttributes(spanNamed($name)))->toMatchArray([
             'langfuse.trace.name' => 'canary',
-            'langfuse.user.id' => 'user-1',
-            'langfuse.session.id' => 'session-1',
+            'user.id' => 'user-1',
+            'session.id' => 'session-1',
             'langfuse.release' => '1.2.3',
             'langfuse.version' => 'v9',
             'langfuse.environment' => 'staging',
@@ -193,7 +191,7 @@ it('carries the trace input and output on the root observation only', function (
     ]);
 });
 
-it('maps the generation model, usage, cost and prompt link', function () {
+it('maps the generation model, usage, cost and prompt link, integers as strings', function () {
     expect(flatAttributes(spanNamed('gpt-4')))->toMatchArray([
         'langfuse.observation.type' => 'generation',
         'langfuse.observation.model.name' => 'gpt-4',
@@ -201,7 +199,7 @@ it('maps the generation model, usage, cost and prompt link', function () {
         'langfuse.observation.usage_details' => '{"input":10,"output":20,"total":30}',
         'langfuse.observation.cost_details' => '{"total":0.003}',
         'langfuse.observation.prompt.name' => 'movie-critic',
-        'langfuse.observation.prompt.version' => 7,
+        'langfuse.observation.prompt.version' => '7',
         'langfuse.observation.output' => 'An LLM observability platform.',
     ]);
 });

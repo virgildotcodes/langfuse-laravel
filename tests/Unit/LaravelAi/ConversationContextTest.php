@@ -49,3 +49,14 @@ it('can drop either identifier', function () {
         ->and($context->only(session: true, user: false)->userId)->toBeNull()
         ->and($context->only(session: false, user: false)->isEmpty())->toBeTrue();
 });
+
+it('treats a conversation method that throws as no conversation', function () {
+    $agent = new class () {
+        public function currentConversation(): string
+        {
+            throw new RuntimeException('Conversation store offline');
+        }
+    };
+
+    expect(ConversationContext::fromAgent($agent)->isEmpty())->toBeTrue();
+});

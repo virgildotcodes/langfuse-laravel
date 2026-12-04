@@ -5,12 +5,12 @@ declare(strict_types=1);
 use VirgilDotCodes\Langfuse\Dto\ExperimentContext;
 use VirgilDotCodes\Langfuse\Dto\ExperimentItemContext;
 use VirgilDotCodes\Langfuse\Dto\IdGenerator;
+use VirgilDotCodes\Langfuse\Dto\ScoreBody;
 use VirgilDotCodes\Langfuse\Dto\TraceBody;
 
-it('auto-generates a 32 hex trace id when not provided', function () {
-    $trace = new TraceBody();
-
-    expect($trace->id)->toMatch('/^[0-9a-f]{32}$/');
+it('leaves the id null when none is requested, for the trace to take the one OpenTelemetry gives it', function () {
+    expect((new TraceBody())->id)->toBeNull()
+        ->and((new TraceBody(id: ''))->id)->toBeNull();
 });
 
 it('normalises a custom id into a trace id', function () {
@@ -86,7 +86,7 @@ it('serializes to array with camelCase keys', function () {
 
     $array = $trace->toArray();
 
-    expect($array)->toHaveKeys(['id', 'name', 'userId', 'sessionId', 'timestamp'])
+    expect($array)->toHaveKeys(['name', 'userId', 'sessionId', 'timestamp'])
         ->and($array['userId'])->toBe('user-1')
         ->and($array['sessionId'])->toBe('session-1')
         ->and($array['timestamp'])->toBe('2024-01-01T00:00:00.000000Z');
@@ -97,7 +97,7 @@ it('excludes null values from serialization', function () {
 
     $array = $trace->toArray();
 
-    expect($array)->toHaveKey('id')
+    expect($array)->not->toHaveKey('id')
         ->and($array)->toHaveKey('name')
         ->and($array)->toHaveKey('timestamp')
         ->and($array)->not->toHaveKey('userId')
@@ -203,3 +203,35 @@ it('stamps a release only when none is set', function () {
         ->and($body->withRelease(null))->toBe($body)
         ->and($stamped->withRelease('9.9.9'))->toBe($stamped);
 });
+
+it('keeps an id that was not requested null through every copy', function (?string $id) {
+    $body = new TraceBody(id: $id, timestamp: '2024-01-01T00:00:00Z');
+
+    $copies = [
+        $body->withEnvironment('production'),
+        $body->withRelease('v1'),
+        $body->withUserId('user-1'),
+        $body->withSessionId('session-1'),
+        $body->forExperimentItem(new ExperimentContext(id: 'exp-1', name: 'Experiment'), new ExperimentItemContext(itemId: 'item-1')),
+        $body->mergedWith(new TraceBody(id: 'ignored', name: 'renamed')),
+    ];
+
+    expect($body->id)->toBeNull();
+
+    foreach ($copies as $copy) {
+        expect($copy->id)->toBeNull();
+    }
+})->with([null, '']);
+
+it('normalises a trace id and a score trace id the same way', function (?string $given, ?string $expected) {
+    expect((new TraceBody(id: $given))->id)->toBe($expected)
+        ->and((new ScoreBody(name: 'quality', traceId: $given))->traceId)->toBe($expected);
+})->with([
+    'null' => [null, null],
+    'empty' => ['', null],
+    'all-zero hex' => [str_repeat('0', 32), IdGenerator::traceIdFromSeed(str_repeat('0', 32))],
+    'dashed all-zero uuid' => ['00000000-0000-0000-0000-000000000000', IdGenerator::traceIdFromSeed('00000000-0000-0000-0000-000000000000')],
+    'upper-case hex' => [str_repeat('AB', 16), str_repeat('ab', 16)],
+    'uuid' => ['0192F1B4-2C7E-7A1B-8D3E-9F0A1B2C3D4E', '0192f1b42c7e7a1b8d3e9f0a1b2c3d4e'],
+    'seed' => ['order-42', IdGenerator::traceIdFromSeed('order-42')],
+]);

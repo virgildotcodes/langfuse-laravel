@@ -4,12 +4,21 @@ declare(strict_types=1);
 
 namespace VirgilDotCodes\Langfuse;
 
+use Illuminate\Container\Container as IlluminateContainer;
 use Illuminate\Contracts\Config\Repository;
+use Illuminate\Contracts\Container\Container;
 use Illuminate\Contracts\Foundation\Application;
+use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Queue\Events\JobAttempted;
+use Illuminate\Queue\Events\JobProcessing;
+use Illuminate\Queue\Events\JobQueueing;
 use Illuminate\Queue\Jobs\SyncJob;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\ServiceProvider;
+use OpenTelemetry\Context\Context;
+use Psr\Http\Message\RequestInterface;
 use VirgilDotCodes\Langfuse\Api\DatasetApiClient;
 use VirgilDotCodes\Langfuse\Api\DatasetItemApiClient;
 use VirgilDotCodes\Langfuse\Api\ExperimentApiClient;
@@ -18,14 +27,13 @@ use VirgilDotCodes\Langfuse\Api\ObservationApiClient;
 use VirgilDotCodes\Langfuse\Api\OtelTraceApiClient;
 use VirgilDotCodes\Langfuse\Api\PromptApiClient;
 use VirgilDotCodes\Langfuse\Api\ScoreApiClient;
-use VirgilDotCodes\Langfuse\Batch\EventBatcher;
-use VirgilDotCodes\Langfuse\Batch\NullEventBatcher;
-use VirgilDotCodes\Langfuse\Batch\QueuedEventBatcher;
+use VirgilDotCodes\Langfuse\Batch\NullScoreBatcher;
+use VirgilDotCodes\Langfuse\Batch\QueuedScoreBatcher;
+use VirgilDotCodes\Langfuse\Batch\ScoreBatcher;
 use VirgilDotCodes\Langfuse\Cache\PromptCache;
 use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
 use VirgilDotCodes\Langfuse\Contracts\DatasetApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\DatasetItemApiClientInterface;
-use VirgilDotCodes\Langfuse\Contracts\EventBatcherInterface;
 use VirgilDotCodes\Langfuse\Contracts\ExperimentApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\MetricsApiClientInterface;
@@ -34,21 +42,28 @@ use VirgilDotCodes\Langfuse\Contracts\OtelTraceApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\PromptApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\PromptCacheInterface;
 use VirgilDotCodes\Langfuse\Contracts\ScoreApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\ScoreBatcherInterface;
 use VirgilDotCodes\Langfuse\Contracts\TraceContextResolverInterface;
+use VirgilDotCodes\Langfuse\Jobs\SendOtelBatchJob;
+use VirgilDotCodes\Langfuse\Jobs\SendScoresBatchJob;
 use VirgilDotCodes\Langfuse\Objects\OpenObservationRegistry;
 use VirgilDotCodes\Langfuse\Prompt\CurrentPromptRegistry;
 use VirgilDotCodes\Langfuse\Prompt\PromptManager;
 use VirgilDotCodes\Langfuse\Tracing\AuthTraceContextResolver;
+use VirgilDotCodes\Langfuse\Tracing\LangfuseSpanExporter;
+use VirgilDotCodes\Langfuse\Tracing\LangfuseTracing;
+use VirgilDotCodes\Langfuse\Tracing\OtlpJsonEncoder;
+use VirgilDotCodes\Langfuse\Tracing\QueueTraceContext;
+use VirgilDotCodes\Langfuse\Tracing\W3cTraceContext;
 
 class LangfuseServiceProvider extends ServiceProvider
 {
-    private bool $shuttingDown = false;
-
     public function register(): void
     {
         $this->mergeConfigFrom(__DIR__ . '/../config/langfuse.php', 'langfuse');
 
         $this->registerConfig();
+        $this->registerTracing();
         $this->registerApiClients();
         $this->registerPrompts();
 
@@ -62,15 +77,20 @@ class LangfuseServiceProvider extends ServiceProvider
             __DIR__ . '/../config/langfuse.php' => $this->app->configPath('langfuse.php'),
         ], 'langfuse-config');
 
-        // v4 exports an observation only when it ends, so the terminate hook
-        // ends whatever is still open before the final flush.
-        // Resolved from the application being terminated, which under Octane is
-        // the request's sandbox rather than the application that booted.
+        // Resolved on the booted application so Octane's per-request clones
+        // share one tracing owner, and with it one span processor.
+        $this->app->make(LangfuseTracing::class);
+
+        // A span is exported only when it ends, so the terminate hook ends
+        // whatever is still open before the final flush.
+        // The application being terminated is, under Octane, the request's
+        // sandbox rather than the application that booted.
         $this->app->terminating(function (Application $app) {
-            $this->shutdown($app);
+            $this->endUnitOfWork($app);
         });
 
         $this->registerQueueLifecycle();
+        $this->registerOutgoingRequestTracing();
 
         $this->registerPrismIntegration();
         $this->registerLaravelAiIntegration();
@@ -79,39 +99,122 @@ class LangfuseServiceProvider extends ServiceProvider
 
     /**
      * Every attempt of a queued job - completed, failed or released - is a unit
-     * of work, and a worker never terminates between them. A SyncJob runs inside
-     * its caller (dispatchSync, a sync-driver connection of any name), whose
-     * trace must stay open; a job that never resolved the client has nothing to end.
+     * of work, and a worker never terminates between them. It runs under the
+     * trace context the job carries from where it was queued. A SyncJob runs
+     * inside its caller (dispatchSync, a sync-driver connection of any name),
+     * whose trace must stay open. What a failed attempt left open ends as an ERROR.
+     *
+     * Registered once per application, however often it boots, together with
+     * the queue budget warning. Payload hooks
+     * are process-wide and Laravel's test teardown clears them all, so each new
+     * application registers its own; the hook resolves the container current
+     * when a job is queued rather than this application.
      */
     private function registerQueueLifecycle(): void
     {
-        Event::listen(JobAttempted::class, function (JobAttempted $event) {
-            if ($event->job instanceof SyncJob || ! $this->app->resolved(LangfuseClientInterface::class)) {
+        if ($this->app->bound(QueueTraceContext::class)) {
+            return;
+        }
+
+        $traceContext = new QueueTraceContext();
+        $this->app->instance(QueueTraceContext::class, $traceContext);
+
+        Queue::createPayloadUsing($traceContext->payload(...));
+
+        Event::listen(JobProcessing::class, static function (JobProcessing $event) use ($traceContext) {
+            $traceContext->attach($event->job);
+        });
+
+        Event::listen(JobAttempted::class, function (JobAttempted $event) use ($traceContext) {
+            if ($event->job instanceof SyncJob) {
                 return;
             }
 
-            $this->shutdown($this->app);
+            try {
+                $this->endUnitOfWork(IlluminateContainer::getInstance(), failed: ! $event->successful());
+            } finally {
+                $traceContext->detach($event->job);
+            }
+        });
+
+        $this->registerQueueBudgetWarning();
+    }
+
+    /**
+     * `Http::withLangfuseTracing()` sends the W3C trace context of the code
+     * building the request - traceparent, tracestate and baggage, claiming the
+     * trace when its span is sent to Langfuse - so the service it calls
+     * continues the trace. They replace any trace context headers the request
+     * already had, which would name another parent. An application macro of
+     * the same name is left in place.
+     */
+    private function registerOutgoingRequestTracing(): void
+    {
+        if (PendingRequest::hasMacro('withLangfuseTracing')) {
+            return;
+        }
+
+        PendingRequest::macro('withLangfuseTracing', function (): PendingRequest {
+            /** @var LangfuseTracing $tracing */
+            $tracing = IlluminateContainer::getInstance()->make(LangfuseTracing::class);
+            $headers = W3cTraceContext::inject($tracing->claimed(Context::getCurrent()));
+
+            /** @var PendingRequest $this */
+            if ($headers === []) {
+                return $this;
+            }
+
+            return $this->withRequestMiddleware(
+                static fn(RequestInterface $request): RequestInterface => W3cTraceContext::replaceHeaders($request, $headers),
+            );
         });
     }
 
     /**
-     * Guarded against re-entry: a shutdown's own export can run a job inline.
+     * Package jobs are sized before dispatch, but the final payload also holds
+     * what other payload hooks add (a large Laravel Context, say). Where the
+     * queue exposes that payload, one over the budget is logged.
      */
-    private function shutdown(Application $app): void
+    private function registerQueueBudgetWarning(): void
     {
-        if ($this->shuttingDown) {
+        Event::listen(JobQueueing::class, function (JobQueueing $event) {
+            if (! $event->job instanceof SendOtelBatchJob && ! $event->job instanceof SendScoresBatchJob) {
+                return;
+            }
+
+            /** @var LangfuseConfig $config */
+            $config = $this->app->make(LangfuseConfig::class);
+            $bytes = strlen((string) $event->payload);
+
+            if ($bytes > $config->queueMaxPayloadBytes) {
+                Log::warning('Langfuse queued job payload is over the queue budget', [
+                    'job' => $event->job::class,
+                    'bytes' => $bytes,
+                    'budget' => $config->queueMaxPayloadBytes,
+                ]);
+            }
+        });
+    }
+
+    /**
+     * Shuts down the container's client when its unit of work used Langfuse.
+     * Otherwise nothing is constructed: spans other libraries traced through
+     * an already built span processor are flushed, and that is all.
+     */
+    private function endUnitOfWork(Container $container, bool $failed = false): void
+    {
+        /** @var LangfuseTracing $tracing */
+        $tracing = $container->make(LangfuseTracing::class);
+
+        if (! $tracing->isInUse($container)) {
+            $tracing->forceFlush();
+
             return;
         }
 
-        $this->shuttingDown = true;
-
-        try {
-            /** @var LangfuseClientInterface $langfuse */
-            $langfuse = $app->make(LangfuseClientInterface::class);
-            $langfuse->shutdown();
-        } finally {
-            $this->shuttingDown = false;
-        }
+        /** @var LangfuseClientInterface $langfuse */
+        $langfuse = $container->make(LangfuseClientInterface::class);
+        $langfuse->shutdown($failed);
     }
 
     private function registerConfig(): void
@@ -127,6 +230,34 @@ class LangfuseServiceProvider extends ServiceProvider
         });
     }
 
+    private function registerTracing(): void
+    {
+        $this->app->singleton(LangfuseTracing::class, function (Application $app) {
+            /** @var LangfuseConfig $config */
+            $config = $app->make(LangfuseConfig::class);
+
+            return new LangfuseTracing($app, $config);
+        });
+
+        // Built each time the tracing owner builds its span processor, so it
+        // carries the config, API client and mask of that owner.
+        $this->app->bind(LangfuseTracing::SPAN_EXPORTER, function (Application $app) {
+            /** @var LangfuseConfig $config */
+            $config = $app->make(LangfuseConfig::class);
+            $tracing = $app->make(LangfuseTracing::class);
+
+            return new LangfuseSpanExporter(
+                encoder: new OtlpJsonEncoder(
+                    mask: $tracing->currentMask(...),
+                    environment: $config->environment,
+                    release: $config->release,
+                ),
+                client: $app->make(OtelTraceApiClientInterface::class),
+                config: $config,
+            );
+        });
+    }
+
     private function registerApiClients(): void
     {
         $this->app->singleton(OtelTraceApiClientInterface::class, OtelTraceApiClient::class);
@@ -139,19 +270,19 @@ class LangfuseServiceProvider extends ServiceProvider
 
         $this->app->scoped(OpenObservationRegistry::class);
 
-        $this->app->scoped(EventBatcherInterface::class, function () {
+        $this->app->scoped(ScoreBatcherInterface::class, function () {
             /** @var LangfuseConfig $config */
             $config = $this->app->make(LangfuseConfig::class);
 
             if (! $config->enabled) {
-                return new NullEventBatcher();
+                return new NullScoreBatcher();
             }
 
             if ($config->queue !== null) {
-                return $this->app->make(QueuedEventBatcher::class);
+                return $this->app->make(QueuedScoreBatcher::class);
             }
 
-            return $this->app->make(EventBatcher::class);
+            return $this->app->make(ScoreBatcher::class);
         });
     }
 
@@ -204,7 +335,9 @@ class LangfuseServiceProvider extends ServiceProvider
             return;
         }
 
-        $this->app->scoped(NeuronAi\NeuronAiListener::class);
+        // Built without a prompt registry, so an agent that outlives its unit of
+        // work links the prompts of the current one.
+        $this->app->scoped(NeuronAi\NeuronAiListener::class, fn(): NeuronAi\NeuronAiListener => new NeuronAi\NeuronAiListener());
     }
 
     private function registerPrismIntegration(): void

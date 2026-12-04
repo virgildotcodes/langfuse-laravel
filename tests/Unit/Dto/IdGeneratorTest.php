@@ -20,36 +20,31 @@ it('generates a 32 hex character trace id', function () {
     expect(IdGenerator::traceId())->toMatch('/^[0-9a-f]{32}$/');
 });
 
-it('generates a 16 hex character observation id', function () {
-    expect(IdGenerator::spanId())->toMatch('/^[0-9a-f]{16}$/');
-});
-
-it('generates unique trace and span ids', function () {
+it('generates unique trace ids', function () {
     $traceIds = array_map(fn() => IdGenerator::traceId(), range(1, 100));
-    $spanIds = array_map(fn() => IdGenerator::spanId(), range(1, 100));
 
-    expect(array_unique($traceIds))->toHaveCount(100)
-        ->and(array_unique($spanIds))->toHaveCount(100);
+    expect(array_unique($traceIds))->toHaveCount(100);
 });
 
 it('derives stable ids from a seed', function () {
     expect(IdGenerator::traceIdFromSeed('order-42'))->toBe(IdGenerator::traceIdFromSeed('order-42'))
         ->and(IdGenerator::traceIdFromSeed('order-42'))->toMatch('/^[0-9a-f]{32}$/')
-        ->and(IdGenerator::spanIdFromSeed('order-42'))->toBe(IdGenerator::spanIdFromSeed('order-42'))
-        ->and(IdGenerator::spanIdFromSeed('order-42'))->toMatch('/^[0-9a-f]{16}$/')
         ->and(IdGenerator::traceIdFromSeed('order-42'))->not->toBe(IdGenerator::traceIdFromSeed('order-43'));
 });
 
 it('seeds are the first hex characters of the sha256 of the seed', function () {
-    $hash = hash('sha256', 'order-42');
-
-    expect(IdGenerator::traceIdFromSeed('order-42'))->toBe(substr($hash, 0, 32))
-        ->and(IdGenerator::spanIdFromSeed('order-42'))->toBe(substr($hash, 0, 16));
+    expect(IdGenerator::traceIdFromSeed('order-42'))->toBe(substr(hash('sha256', 'order-42'), 0, 32));
 });
 
-it('generates a trace id when none is given', function () {
-    expect(IdGenerator::normalizeTraceId(null))->toMatch('/^[0-9a-f]{32}$/')
-        ->and(IdGenerator::normalizeTraceId(''))->toMatch('/^[0-9a-f]{32}$/');
+it('asks for no trace id when none is given', function () {
+    expect(IdGenerator::normalizeTraceId(null))->toBeNull()
+        ->and(IdGenerator::normalizeTraceId(''))->toBeNull();
+});
+
+it('hashes an all-zero trace id, which OpenTelemetry treats as invalid', function () {
+    expect(IdGenerator::normalizeTraceId(str_repeat('0', 32)))->toBe(IdGenerator::traceIdFromSeed(str_repeat('0', 32)))
+        ->and(IdGenerator::normalizeTraceId('00000000-0000-0000-0000-000000000000'))
+        ->toBe(IdGenerator::traceIdFromSeed('00000000-0000-0000-0000-000000000000'));
 });
 
 it('keeps a 32 hex trace id and lowercases it', function () {
@@ -72,33 +67,10 @@ it('hashes any other trace id', function () {
     expect(IdGenerator::normalizeTraceId('trace-1'))->toBe(IdGenerator::traceIdFromSeed('trace-1'));
 });
 
-it('generates an observation id when none is given', function () {
-    expect(IdGenerator::normalizeObservationId(null))->toMatch('/^[0-9a-f]{16}$/')
-        ->and(IdGenerator::normalizeObservationId(''))->toMatch('/^[0-9a-f]{16}$/');
-});
-
-it('keeps a 16 hex observation id and lowercases it', function () {
-    expect(IdGenerator::normalizeObservationId('0192F1B42C7E7A1B'))->toBe('0192f1b42c7e7a1b');
-});
-
-it('hashes a 32 hex trace id and a uuid into an observation id', function () {
-    $traceId = str_repeat('ab', 16);
-
-    expect(IdGenerator::normalizeObservationId($traceId))->toBe(IdGenerator::spanIdFromSeed($traceId))
-        ->and(IdGenerator::normalizeObservationId('0192f1b4-2c7e-7a1b-8d3e-9f0a1b2c3d4e'))
-        ->toBe(IdGenerator::spanIdFromSeed('0192f1b4-2c7e-7a1b-8d3e-9f0a1b2c3d4e'));
-});
-
-it('hashes any other observation id', function () {
-    expect(IdGenerator::normalizeObservationId('span-1'))->toBe(IdGenerator::spanIdFromSeed('span-1'));
-});
-
 it('normalisation is idempotent', function () {
     $traceId = IdGenerator::normalizeTraceId('trace-1');
-    $spanId = IdGenerator::normalizeObservationId('span-1');
 
-    expect(IdGenerator::normalizeTraceId($traceId))->toBe($traceId)
-        ->and(IdGenerator::normalizeObservationId($spanId))->toBe($spanId);
+    expect(IdGenerator::normalizeTraceId($traceId))->toBe($traceId);
 });
 
 it('generates valid iso 8601 zulu timestamp', function () {

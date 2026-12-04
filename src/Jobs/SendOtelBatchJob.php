@@ -8,11 +8,18 @@ use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Queue\Jobs\SyncJob;
 use Illuminate\Support\Facades\Log;
+use VirgilDotCodes\Langfuse\Api\OtelTraceApiClient;
 use VirgilDotCodes\Langfuse\Contracts\OtelTraceApiClientInterface;
 use VirgilDotCodes\Langfuse\Dto\OtelExportResult;
 use VirgilDotCodes\Langfuse\Exceptions\LangfuseExportRetryException;
 
+/**
+ * Sends one OTLP/JSON body. The span exporter queues the encoded JSON string,
+ * posted byte for byte; an array payload, as the hand-rolled engine and 0.5.0
+ * queue it, is encoded when the job runs.
+ */
 class SendOtelBatchJob implements ShouldQueue
 {
     use Dispatchable;
@@ -22,11 +29,11 @@ class SendOtelBatchJob implements ShouldQueue
     public int $tries = 3;
 
     /**
-     * @param array<string, mixed> $payload
+     * @param string|array<string, mixed> $payload
      * @param int $spanCount Recorded at dispatch so a failure can be logged without walking the payload.
      */
     public function __construct(
-        public readonly array $payload,
+        public readonly string|array $payload,
         public readonly int $spanCount = 0,
     ) {}
 
@@ -40,7 +47,11 @@ class SendOtelBatchJob implements ShouldQueue
 
     public function handle(OtelTraceApiClientInterface $apiClient): void
     {
-        $result = $apiClient->exportRaw($this->payload);
+        $json = is_string($this->payload)
+            ? $this->payload
+            : json_encode($this->payload, OtelTraceApiClient::JSON_FLAGS);
+
+        $result = $apiClient->send($json, $this->spanCount);
 
         // A partial success is already logged by the client and the OTLP spec
         // forbids retrying it.
@@ -70,6 +81,17 @@ class SendOtelBatchJob implements ShouldQueue
 
     private function retry(OtelExportResult $result): void
     {
+        // A sync job's release() only marks it and a throw fails the dispatch,
+        // so the batch cannot come back: say so once instead.
+        if ($this->job instanceof SyncJob) {
+            Log::warning('Langfuse batch dropped: a sync queue cannot retry', [
+                'status' => $result->status,
+                'spans' => $this->spanCount,
+            ]);
+
+            return;
+        }
+
         if ($result->retryAfterSeconds !== null) {
             $this->release($result->retryAfterSeconds);
 

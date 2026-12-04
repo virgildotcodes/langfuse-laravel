@@ -4,17 +4,15 @@ declare(strict_types=1);
 
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Tests\Support\LangfuseTestState;
 use VirgilDotCodes\Langfuse\Api\ScoreApiClient;
-use VirgilDotCodes\Langfuse\Batch\EventBatcher;
+use VirgilDotCodes\Langfuse\Batch\ScoreBatcher;
 use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
-use VirgilDotCodes\Langfuse\Contracts\OtelTraceApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\ScoreApiClientInterface;
+use VirgilDotCodes\Langfuse\Dto\ScoreBody;
 use VirgilDotCodes\Langfuse\Dto\SpanBody;
 use VirgilDotCodes\Langfuse\Dto\TraceBody;
 use VirgilDotCodes\Langfuse\LangfuseFacade;
-use VirgilDotCodes\Langfuse\Otlp\OtlpRequestFactory;
-use VirgilDotCodes\Langfuse\Tracing\CompletedObservation;
-use VirgilDotCodes\Langfuse\Tracing\TraceContext;
 
 beforeEach(function () {
     config([
@@ -24,12 +22,7 @@ beforeEach(function () {
         'langfuse.flush_at' => 100,
     ]);
 
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Config\LangfuseConfig::class);
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\EventBatcherInterface::class);
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\OtelTraceApiClientInterface::class);
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\ScoreApiClientInterface::class);
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface::class);
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Objects\OpenObservationRegistry::class);
+    LangfuseTestState::freshConfig($this->app);
 });
 
 it('handles connection timeout without throwing', function () {
@@ -105,25 +98,17 @@ it('never throws out of shutdown', function () {
     expect(true)->toBeTrue();
 });
 
-it('resets batcher queue after failed flush', function () {
+it('resets the score batcher queue after a failed flush', function () {
     $config = new LangfuseConfig(publicKey: 'pk', secretKey: 'sk', flushAt: 100);
 
-    $otelClient = Mockery::mock(OtelTraceApiClientInterface::class);
-    $otelClient->shouldReceive('export')->once()->andThrow(new RuntimeException('Network error'));
+    $scoreClient = Mockery::mock(ScoreApiClientInterface::class);
+    $scoreClient->shouldReceive('send')->once()->andThrow(new RuntimeException('Network error'));
 
     Log::shouldReceive('warning')->atLeast()->once();
 
-    $batcher = new EventBatcher(
-        otelClient: $otelClient,
-        scoreApiClient: Mockery::mock(ScoreApiClientInterface::class),
-        config: $config,
-        requestFactory: new OtlpRequestFactory($config),
-    );
+    $batcher = new ScoreBatcher(scoreApiClient: $scoreClient, config: $config);
 
-    $context = new TraceContext(new TraceBody(id: 'trace-1'));
-    $body = (new SpanBody(name: 'work'))->withContext($context->traceId(), $context->rootObservationId());
-
-    $batcher->enqueue(CompletedObservation::span($body->completed('2024-01-01T00:00:01Z'), $context));
+    $batcher->enqueueScore(new ScoreBody(traceId: 'abcdefabcdefabcdefabcdefabcdefab', name: 'accuracy', value: 1.0));
 
     expect($batcher->count())->toBe(1);
 

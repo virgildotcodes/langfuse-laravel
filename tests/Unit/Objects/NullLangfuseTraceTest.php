@@ -7,6 +7,7 @@ use VirgilDotCodes\Langfuse\Dto\GenerationBody;
 use VirgilDotCodes\Langfuse\Dto\ScoreBody;
 use VirgilDotCodes\Langfuse\Dto\SpanBody;
 use VirgilDotCodes\Langfuse\Dto\TraceBody;
+use VirgilDotCodes\Langfuse\Enums\ObservationLevel;
 use VirgilDotCodes\Langfuse\Objects\NullLangfuseGeneration;
 use VirgilDotCodes\Langfuse\Objects\NullLangfuseSpan;
 use VirgilDotCodes\Langfuse\Objects\NullLangfuseTrace;
@@ -70,7 +71,7 @@ it('returns an empty root observation id', function () {
 it('end and endOnShutdown are no-ops and it always reports as ended', function () {
     $trace = new NullLangfuseTrace();
 
-    $trace->end(output: 'done');
+    $trace->end(output: 'done', statusMessage: 'boom', level: ObservationLevel::ERROR);
     $trace->endOnShutdown();
 
     expect($trace->hasEnded())->toBeTrue();

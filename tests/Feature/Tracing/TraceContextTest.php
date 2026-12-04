@@ -4,7 +4,8 @@ declare(strict_types=1);
 
 use Illuminate\Auth\GenericUser;
 use Illuminate\Support\Facades\Log;
-use VirgilDotCodes\Langfuse\Contracts\EventBatcherInterface;
+use Tests\Support\LangfuseTestState;
+use VirgilDotCodes\Langfuse\Contracts\ScoreBatcherInterface;
 use VirgilDotCodes\Langfuse\Contracts\TraceContextResolverInterface;
 use VirgilDotCodes\Langfuse\Dto\TraceBody;
 use VirgilDotCodes\Langfuse\LangfuseFacade;
@@ -15,7 +16,7 @@ function recordTraces(): void
 {
     config(['langfuse.public_key' => 'pk', 'langfuse.secret_key' => 'sk']);
 
-    app()->instance(EventBatcherInterface::class, new \VirgilDotCodes\Langfuse\Batch\NullEventBatcher());
+    app()->instance(ScoreBatcherInterface::class, new \VirgilDotCodes\Langfuse\Batch\NullScoreBatcher());
 }
 
 /**
@@ -87,8 +88,7 @@ it('still creates the trace when the resolver throws', function () {
 
 it('respects the user tracing switch', function () {
     config(['langfuse.user_tracing' => false]);
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Config\LangfuseConfig::class);
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface::class);
+    LangfuseTestState::freshConfig($this->app);
     recordTraces();
     $this->actingAs(new GenericUser(['id' => 42]));
 

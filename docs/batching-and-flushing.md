@@ -4,20 +4,37 @@
 
 ## What gets batched
 
-The batcher holds two kinds of item, which go to two different endpoints:
+Spans and scores are batched apart and go to two different endpoints:
 
-| Item | Endpoint |
-|---|---|
-| Completed observations (root spans, spans, generations, events) | `POST /api/public/otel/v1/traces` (OTLP/JSON) |
-| Scores | `POST /api/public/scores` as JSON arrays of up to 100 scores |
+| Item | Batched by | Endpoint |
+|---|---|---|
+| Ended observations (root spans, spans, generations, events) | OpenTelemetry's batch span processor | `POST /api/public/otel/v1/traces` (OTLP/JSON) |
+| Scores | the score batcher | `POST /api/public/scores` as JSON arrays of up to 100 scores |
 
-An observation only reaches the batcher when it ends, so nothing is queued for work that is still in flight.
+An observation only reaches the span processor when it ends, so nothing is queued for work that is still in flight.
 
 ## Auto-flush
 
-The queue flushes when it hits the `LANGFUSE_FLUSH_AT` threshold (default 10). The threshold counts **completed observations and scores**, not raw events: a trace with one generation is two items, not the three create/update events v3 used to send.
+`LANGFUSE_FLUSH_AT` (default 10) sets both batch sizes, counted separately:
 
-The queue also flushes when Laravel terminates and after every queue job attempt - completed, failed or released for retry. Both hooks first end every observation that is still open, so a request or job that forgot to call `end()` still produces complete data, and then reset the current trace and any prompt not yet linked to a generation, so the next unit of work starts clean. A job run inline with `dispatchSync()` or on a `sync`-driver connection is part of its caller's unit of work and leaves the caller's trace open; a job that never used Langfuse costs nothing.
+- **Spans** are exported `LANGFUSE_FLUSH_AT` at a time, as the batch fills. A value below 1 counts as 1, and one above 2048 - the most spans the processor holds - as 2048. A partial batch is exported too, at the next span end once five seconds have passed since its first span ended, so a long-running worker does not hold spans indefinitely. The export runs where that span ends: without `LANGFUSE_QUEUE` the code ending it waits for the HTTP request.
+- **Scores** are sent once `LANGFUSE_FLUSH_AT` scores are buffered.
+
+## Units of work
+
+Each request, and each queue job attempt - completed, failed or released for retry - is a unit of work. When one ends (Laravel terminates, or the worker finishes the attempt), Langfuse:
+
+1. ends every observation that is still open, so a request or job that forgot to call `end()` still produces complete data. They end as `WARNING` with the status message `ended by shutdown`; after a failed job attempt, as `ERROR` with `ended by shutdown after a failure`;
+2. exports the ended spans and sends the buffered scores;
+3. resets the current trace and any prompt not yet linked to a generation, so the next unit of work starts clean.
+
+An observation that throws while being ended is logged as a warning and the others still end; a failed span or score flush is logged and does not stop the other. A shutdown started again from inside one - by an export job that runs inline, say - returns at once.
+
+Only a unit of work that used Langfuse is shut down this way. Creating a trace, opening an observation or sending a score marks the application (under Octane, the request's own sandbox) as using it, the fake marks it the same way and when `Langfuse::fake()` installs it, and the shutdown clears the mark; work after a manual `Langfuse::shutdown()` marks it again. A unit of work that never used Langfuse constructs nothing - no client and no span processor. If other libraries traced spans through a span processor that already exists, those spans are flushed, and that is all.
+
+The span processor and tracer provider live as long as the worker: every unit of work flushes them, none shuts them down, so the next request or job exports through the same ones.
+
+A job run inline with `dispatchSync()` or on a `sync`-driver connection is part of its caller's unit of work: it neither ends nor flushes the caller's trace.
 
 To flush manually:
 
@@ -33,9 +50,9 @@ Langfuse::shutdown();
 
 ## Request size
 
-Langfuse caps an OTLP request at 5 MB. The batcher splits a flush into as many requests as it needs to stay below 4 MB of serialised spans. A single observation larger than that is sent on its own and logged as a warning; the server decides what to do with it. Base64 blobs in `input`/`output` count against that budget.
+Langfuse Cloud caps an OTLP request at 5 MB. A synchronous export is split into as many requests as it needs to stay within `LANGFUSE_OTLP_MAX_REQUEST_BYTES` (4 MiB by default) of encoded spans. A single span larger than that is sent on its own; the server decides what to do with it. Base64 blobs in `input`/`output` count against that budget.
 
-Scores go in arrays of at most 100. A synchronous flush keeps each request below 4 MB and sends an oversized score on its own. Each OTLP request and each score array is sent separately, so one failure does not discard the others.
+Scores go in arrays of at most 100, within the same budget, and an oversized score is sent on its own. Each OTLP request and each score array is sent separately, so one failure does not discard the others.
 
 ## Compression
 
@@ -53,12 +70,15 @@ By default, batches are sent synchronously during the request. To dispatch them 
 LANGFUSE_QUEUE=langfuse
 ```
 
-The SDK then dispatches `SendOtelBatchJob` for the observations and `SendScoresBatchJob` for the scores, onto that queue. You get persistence, retries, and non-blocking flushes from your existing queue infrastructure. Splitting happens before dispatch, so a queued payload stays bounded: OTLP requests below 4 MB, and score arrays sized so the encoded job stays below about 900 KB. A score too large to fit in a job on its own is logged and dropped; the rest of its batch is still queued.
+The SDK then dispatches `SendOtelBatchJob` for the observations and `SendScoresBatchJob` for the scores, onto that queue. You get persistence, retries, and non-blocking flushes from your existing queue infrastructure. Splitting happens before dispatch, so a queued payload stays bounded: spans and score arrays are split so each job fits `LANGFUSE_QUEUE_MAX_PAYLOAD_BYTES` (900 KiB by default, under the 1 MB some queues such as SQS accept). A job is sized as its serialized form inside the queue's JSON payload plus a 2 KiB allowance for the rest of the envelope. A score or span too large to fit in a job on its own is logged and dropped; the rest of its batch is still queued.
+
+What other payload hooks add to every job - a large [Laravel Context](https://laravel.com/docs/context), say - is not known before dispatch and can still push a payload past the budget. Where the queue exposes the final payload when the job is queued (the database, Redis and SQS drivers do), the package logs a warning for a Langfuse job whose payload is over the budget; it is queued all the same.
 
 Both jobs try three times with a `10, 60, 300` second backoff and only retry what may succeed later:
 
-- A `Retry-After` given in seconds releases the job for that delay.
+- A `Retry-After` given in seconds releases the job for that delay, kept between 1 and 300 seconds.
 - `429`, `502`, `503`, `504` and transport errors throw, so the worker retries with the backoff.
+- On a connection with the `sync` driver the job runs inline and cannot be retried: a retryable failure is logged once as `Langfuse batch dropped: a sync queue cannot retry` and the batch is dropped. Retries need a real queue driver.
 - `500`, `400` and friends are logged and dropped - the payload will not become valid.
 - A partial success (an OTLP `partialSuccess`, or a scores `207` listing rejected scores) is logged and never retried.
 
@@ -76,7 +96,7 @@ if (Langfuse::isEnabled()) {
 }
 ```
 
-When tracing is disabled the batcher is a no-op, so observations are built but never sent.
+With `LANGFUSE_ENABLED=false` nothing is built: the package traces through OpenTelemetry's no-op tracer, so handles still work but record nothing, and scores are dropped. `OTEL_SDK_DISABLED=true` turns tracing off the same way, but scores are still sent.
 
 ---
 

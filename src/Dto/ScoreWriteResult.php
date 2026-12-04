@@ -11,7 +11,9 @@ namespace VirgilDotCodes\Langfuse\Dto;
  * `accepted` means the server processed the request and it must not be sent
  * again: a 202, or a 207 that reports which scores it rejected. A failure is
  * `retryable` on 429/502/503/504 and transport errors; the queued job uses it
- * and `retryAfterSeconds` to decide whether to retry.
+ * and `retryAfterSeconds` to decide whether to retry. For a failed response the
+ * client has already clamped `retryAfterSeconds` to 1-300 and cut `errorMessage`
+ * to at most 2 KiB of the body.
  */
 readonly class ScoreWriteResult
 {

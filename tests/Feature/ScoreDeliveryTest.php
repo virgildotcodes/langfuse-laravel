@@ -6,7 +6,10 @@ use Illuminate\Contracts\Bus\Dispatcher;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
+use Tests\Support\LangfuseTestState;
+use Tests\Support\OtlpWire;
 use VirgilDotCodes\Langfuse\Contracts\ScoreApiClientInterface;
+use VirgilDotCodes\Langfuse\Dto\GenerationBody;
 use VirgilDotCodes\Langfuse\Dto\ScoreBody;
 use VirgilDotCodes\Langfuse\Dto\SpanBody;
 use VirgilDotCodes\Langfuse\Dto\TraceBody;
@@ -37,12 +40,7 @@ function useScoreDelivery(?string $queue, int $flushAt = 1000): void
         'langfuse.queue' => $queue,
     ]);
 
-    app()->forgetInstance(\VirgilDotCodes\Langfuse\Config\LangfuseConfig::class);
-    app()->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\EventBatcherInterface::class);
-    app()->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\OtelTraceApiClientInterface::class);
-    app()->forgetInstance(ScoreApiClientInterface::class);
-    app()->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface::class);
-    app()->forgetInstance(\VirgilDotCodes\Langfuse\Objects\OpenObservationRegistry::class);
+    LangfuseTestState::freshConfig(app());
     LangfuseFacade::clearResolvedInstances();
 }
 
@@ -163,6 +161,71 @@ it('sends flushed scores to the scores endpoint as one array', function () {
     ]);
 });
 
+it('scores spans and generations against the span exported for them, and the trace without an observation', function () {
+    Http::fake(['scores.langfuse.com/*' => Http::response('', 200)]);
+
+    $trace = LangfuseFacade::trace(new TraceBody(name: 'scored', environment: 'staging'));
+    $span = $trace->span(new SpanBody(name: 'step'));
+    $generation = $span->generation(new GenerationBody(name: 'llm'));
+    $generation->end();
+    $span->end();
+    $trace->end();
+
+    $generation->score(new ScoreBody(name: 'relevance', id: 'score-generation', value: 0.8));
+    $span->score(new ScoreBody(name: 'latency', id: 'score-span', value: 1.0));
+    $trace->score(new ScoreBody(name: 'quality', id: 'score-trace', value: 0.9));
+    LangfuseFacade::flush();
+
+    $scores = array_column(sentScoreBodies()[0], null, 'id');
+    $llm = OtlpWire::named('llm');
+    $step = OtlpWire::named('step');
+
+    expect($llm['spanId'])->not->toBe($step['spanId'])
+        ->and($scores['score-generation']['traceId'])->toBe($llm['traceId'])
+        ->and($scores['score-generation']['observationId'])->toBe($llm['spanId'])
+        ->and($scores['score-span']['traceId'])->toBe($step['traceId'])
+        ->and($scores['score-span']['observationId'])->toBe($step['spanId'])
+        ->and($scores['score-trace']['traceId'])->toBe(OtlpWire::named('scored')['traceId'])
+        ->and($scores['score-trace'])->not->toHaveKey('observationId')
+        ->and(array_column($scores, 'environment'))->toBe(['staging', 'staging', 'staging']);
+});
+
+it('queues a generation score with the span queued for that generation as its target', function () {
+    Queue::fake();
+    useScoreDelivery(queue: 'langfuse');
+
+    $trace = LangfuseFacade::trace(new TraceBody(name: 'scored'));
+    $generation = $trace->generation(new GenerationBody(name: 'llm'));
+    $generation->end();
+    $trace->end();
+
+    $generation->score(new ScoreBody(name: 'relevance', id: 'score-generation', value: 0.8));
+    LangfuseFacade::flush();
+
+    $queuedSpans = [];
+
+    foreach (Queue::pushed(SendOtelBatchJob::class) as $job) {
+        foreach (OtlpWire::spansOf(json_decode($job->payload, true, flags: JSON_THROW_ON_ERROR)) as $queuedSpan) {
+            $queuedSpans[$queuedSpan['name']] = $queuedSpan;
+        }
+    }
+
+    $score = decodedJobScores(Queue::pushed(SendScoresBatchJob::class)->first())[0];
+
+    expect($score['id'])->toBe('score-generation')
+        ->and($score['traceId'])->toBe($queuedSpans['llm']['traceId'])
+        ->and($score['observationId'])->toBe($queuedSpans['llm']['spanId']);
+});
+
+it('sends an observation id that is not an otlp span id exactly as given', function () {
+    Http::fake(['scores.langfuse.com/*' => Http::response([], 202)]);
+
+    LangfuseFacade::score(new ScoreBody(name: 'quality', id: 'score-1', traceId: SCORE_DELIVERY_TRACE_ID, value: 0.9, observationId: 'gen-1'));
+    LangfuseFacade::flush();
+
+    expect(sentScoreBodies()[0][0]['observationId'])->toBe('gen-1');
+});
+
 it('keeps a historical score timestamp', function () {
     Http::fake(['scores.langfuse.com/*' => Http::response([], 202)]);
 
@@ -198,11 +261,13 @@ it('splits more than 100 scores into separate requests', function () {
         ->and($bodies[1][49]['name'])->toBe('score-150');
 });
 
-it('sends an oversized score on its own when flushing synchronously', function () {
+it('sends a score over the request budget on its own when flushing synchronously', function () {
     Http::fake(['scores.langfuse.com/*' => Http::response([], 202)]);
+    config(['langfuse.tracing.max_request_bytes' => 64 * 1024]);
+    useScoreDelivery(queue: null);
 
     LangfuseFacade::score(new ScoreBody(name: 'before', traceId: SCORE_DELIVERY_TRACE_ID, value: 1.0));
-    LangfuseFacade::score(new ScoreBody(name: 'huge', traceId: SCORE_DELIVERY_TRACE_ID, value: 1.0, metadata: ['blob' => str_repeat('x', 5 * 1024 * 1024)]));
+    LangfuseFacade::score(new ScoreBody(name: 'huge', traceId: SCORE_DELIVERY_TRACE_ID, value: 1.0, metadata: ['blob' => str_repeat('x', 100 * 1024)]));
     LangfuseFacade::score(new ScoreBody(name: 'after', traceId: SCORE_DELIVERY_TRACE_ID, value: 1.0));
     LangfuseFacade::flush();
 
@@ -261,13 +326,14 @@ it('a queued score job sends the same body the synchronous flush sends', functio
         ->and(array_column($queued, 'id'))->toBe([$scores[0]->id, $scores[1]->id]);
 });
 
-it('drops a score too large to queue and still queues its siblings', function () {
+it('drops a score too large for the queue budget and still queues its siblings', function () {
     Queue::fake();
     Log::spy();
+    config(['langfuse.queue_max_payload_bytes' => 64 * 1024]);
     useScoreDelivery(queue: 'langfuse');
 
     LangfuseFacade::score(new ScoreBody(name: 'before', traceId: SCORE_DELIVERY_TRACE_ID, value: 1.0));
-    LangfuseFacade::score(new ScoreBody(name: 'huge', id: 'score-huge', traceId: SCORE_DELIVERY_TRACE_ID, value: 1.0, metadata: ['blob' => str_repeat('x', 1024 * 1024)]));
+    LangfuseFacade::score(new ScoreBody(name: 'huge', id: 'score-huge', traceId: SCORE_DELIVERY_TRACE_ID, value: 1.0, metadata: ['blob' => str_repeat('x', 100 * 1024)]));
     LangfuseFacade::score(new ScoreBody(name: 'after', traceId: SCORE_DELIVERY_TRACE_ID, value: 1.0));
     LangfuseFacade::flush();
 
@@ -388,12 +454,13 @@ it('drops a score whose metadata fails to serialize and still sends its siblings
         ->once();
 });
 
-it('queues two scores that only fit a job separately as two jobs', function () {
+it('queues two scores that only fit the queue budget separately as two jobs', function () {
     Queue::fake();
+    config(['langfuse.queue_max_payload_bytes' => 64 * 1024]);
     useScoreDelivery(queue: 'langfuse');
 
-    LangfuseFacade::score(new ScoreBody(name: 'first', id: 'score-first', traceId: SCORE_DELIVERY_TRACE_ID, value: 1.0, metadata: ['blob' => str_repeat('x', 600 * 1024)]));
-    LangfuseFacade::score(new ScoreBody(name: 'second', id: 'score-second', traceId: SCORE_DELIVERY_TRACE_ID, value: 1.0, metadata: ['blob' => str_repeat('y', 600 * 1024)]));
+    LangfuseFacade::score(new ScoreBody(name: 'first', id: 'score-first', traceId: SCORE_DELIVERY_TRACE_ID, value: 1.0, metadata: ['blob' => str_repeat('x', 40 * 1024)]));
+    LangfuseFacade::score(new ScoreBody(name: 'second', id: 'score-second', traceId: SCORE_DELIVERY_TRACE_ID, value: 1.0, metadata: ['blob' => str_repeat('y', 40 * 1024)]));
     LangfuseFacade::flush();
 
     $jobs = Queue::pushed(SendScoresBatchJob::class);
@@ -486,4 +553,23 @@ it('queues a score whose metadata has protected-property keys from an array cast
     $job->handle(app(ScoreApiClientInterface::class));
 
     expect(Http::recorded()->first()[0]->body())->toContain('"metadata":{"name":"lead","\u0000*\u0000source":"crm"}');
+});
+
+it('reports queued scores a sync queue connection cannot retry when the flush runs them', function () {
+    Log::spy();
+    Http::fake(['scores.langfuse.com/*' => Http::response('slow down', 429)]);
+    config([
+        'queue.connections.inline' => ['driver' => 'sync'],
+        'queue.default' => 'inline',
+    ]);
+    useScoreDelivery(queue: 'langfuse');
+
+    LangfuseFacade::score(new ScoreBody(name: 'quality', traceId: SCORE_DELIVERY_TRACE_ID, value: 0.9));
+    LangfuseFacade::flush();
+
+    Http::assertSentCount(1);
+    Log::shouldHaveReceived('warning')
+        ->with('Langfuse batch dropped: a sync queue cannot retry', ['status' => 429, 'scores' => 1])
+        ->once();
+    Log::shouldNotHaveReceived('warning', ['Langfuse flush error', Mockery::any()]);
 });

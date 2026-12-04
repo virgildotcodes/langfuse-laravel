@@ -8,6 +8,7 @@ use Illuminate\Events\Dispatcher;
 use Illuminate\Support\Collection;
 use Laravel\Ai\Contracts\Agent;
 use Laravel\Ai\Events\AgentFailed;
+use Laravel\Ai\Events\AgentFailedOver;
 use Laravel\Ai\Events\AgentPrompted;
 use Laravel\Ai\Events\AgentStreamed;
 use Laravel\Ai\Events\InvokingTool;
@@ -15,6 +16,7 @@ use Laravel\Ai\Events\PromptingAgent;
 use Laravel\Ai\Events\StreamingAgent;
 use Laravel\Ai\Events\ToolFailed;
 use Laravel\Ai\Events\ToolInvoked;
+use Laravel\Ai\Exceptions\RateLimitedException;
 use Laravel\Ai\Prompts\AgentPrompt;
 use Laravel\Ai\Responses\AgentResponse;
 use Laravel\Ai\Responses\Data\Meta;
@@ -23,10 +25,13 @@ use Laravel\Ai\Responses\StreamedAgentResponse;
 use Laravel\Ai\Streaming\Events\StreamEnd;
 use Laravel\Ai\Streaming\Events\TextDelta;
 use Tests\Fixtures\LaravelAi\ConversationContractTestAgent;
+use Tests\Fixtures\LaravelAi\PrivateConversationTestAgent;
 use Tests\Fixtures\LaravelAi\RememberingTestAgent;
 use Tests\Fixtures\LaravelAi\TestAgent;
+use Tests\Fixtures\LaravelAi\TestFailoverProvider;
 use Tests\Fixtures\LaravelAi\TestTextProvider;
 use Tests\Fixtures\LaravelAi\TestTool;
+use Tests\Support\RecordedObservations;
 use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
 use VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface;
 use VirgilDotCodes\Langfuse\Dto\TextPrompt;
@@ -40,7 +45,7 @@ use VirgilDotCodes\Langfuse\Objects\LangfuseTrace;
 use VirgilDotCodes\Langfuse\Objects\NullLangfuseTrace;
 use VirgilDotCodes\Langfuse\Prompt\CurrentPromptRegistry;
 use VirgilDotCodes\Langfuse\Testing\LangfuseFake;
-use VirgilDotCodes\Langfuse\Tracing\CompletedObservation;
+use VirgilDotCodes\Langfuse\Testing\RecordedObservation;
 
 function makeLangfuseClient(): LangfuseFake
 {
@@ -50,13 +55,24 @@ function makeLangfuseClient(): LangfuseFake
     );
 }
 
+afterEach(function () {
+    Container::setInstance(null);
+});
+
+/**
+ * The subscriber resolves its client from the current container on every
+ * event, so the client is bound there rather than handed to it.
+ */
 function makeSubscriber(
     LangfuseClientInterface $client,
     ?LangfuseConfig $config = null,
     ?CurrentPromptRegistry $registry = null,
 ): LaravelAiSubscriber {
+    $container = new Container();
+    $container->instance(LangfuseClientInterface::class, $client);
+    Container::setInstance($container);
+
     return new LaravelAiSubscriber(
-        $client,
         $config ?? new LangfuseConfig(publicKey: 'pk', secretKey: 'sk'),
         $registry ?? new CurrentPromptRegistry(),
     );
@@ -150,8 +166,8 @@ it('nests the generation under the root observation of the trace', function () {
 
     $trace = $fake->traces()[0];
 
-    expect($fake->generations()[0]->getBody()->parentObservationId)->toBe($trace->getRootObservationId())
-        ->and($fake->generations()[0]->getBody()->traceId)->toBe($trace->getId());
+    expect(RecordedObservations::ofType($fake, ObservationType::Generation)[0]->parentSpanId())->toBe($trace->getRootObservationId())
+        ->and($fake->generations()[0]->getTraceId())->toBe($trace->getId());
 });
 
 /**
@@ -230,7 +246,8 @@ it('captures model name from response meta', function () {
         response: makeAgentResponse(model: 'gpt-4-turbo'),
     ));
 
-    expect(generationBodies($fake)[0]['model'])->toBe('gpt-4-turbo');
+    // The generation opened with the prompt's model; the response's model updates it.
+    expect(exportedGenerations($fake)[0]->attribute('langfuse.observation.model.name'))->toBe('gpt-4-turbo');
 });
 
 it('creates trace with agent class name', function () {
@@ -306,8 +323,8 @@ it('ends the owned trace, so the next invocation starts a new one', function () 
         ->and($fake->generations())->toHaveCount(2)
         ->and($fake->traces()[0]->hasEnded())->toBeTrue()
         ->and($fake->traces()[1]->hasEnded())->toBeTrue()
-        ->and($fake->generations()[0]->getBody()->traceId)->toBe($fake->traces()[0]->getId())
-        ->and($fake->generations()[1]->getBody()->traceId)->toBe($fake->traces()[1]->getId());
+        ->and($fake->generations()[0]->getTraceId())->toBe($fake->traces()[0]->getId())
+        ->and($fake->generations()[1]->getTraceId())->toBe($fake->traces()[1]->getId());
 });
 
 it('resets the current trace once the owned invocation is done', function () {
@@ -454,12 +471,13 @@ it('keeps the prompt captured at invocation start when a nested prompt is resolv
         response: makeAgentResponse(invocationId: 'outer'),
     ));
 
-    [$nested, $outer] = generationBodies($fake);
+    // Generations are exported as they end: the nested one first.
+    [$nested, $outer] = exportedGenerations($fake);
 
-    expect($nested['promptName'])->toBe('summarizer')
-        ->and($nested['promptVersion'])->toBe(2)
-        ->and($outer['promptName'])->toBe('movie-critic')
-        ->and($outer['promptVersion'])->toBe(7);
+    expect($nested->attribute('langfuse.observation.prompt.name'))->toBe('summarizer')
+        ->and($nested->attribute('langfuse.observation.prompt.version'))->toBe(2)
+        ->and($outer->attribute('langfuse.observation.prompt.name'))->toBe('movie-critic')
+        ->and($outer->attribute('langfuse.observation.prompt.version'))->toBe(7);
 });
 
 it('does not leak a prompt from a failed invocation into the next generation', function () {
@@ -473,9 +491,10 @@ it('does not leak a prompt from a failed invocation into the next generation', f
 
     runAgentInvocation($subscriber, 'inv-2');
 
-    [$body] = generationBodies($fake);
+    // inv-1's generation is still open; the only one exported is inv-2's.
+    [$next] = exportedGenerations($fake);
 
-    expect($body)->not->toHaveKey('promptName')
+    expect($next->attribute('langfuse.observation.prompt.name'))->toBeNull()
         ->and($registry->current())->toBeNull();
 });
 
@@ -705,10 +724,10 @@ it('exports the user and session on every span of the trace', function () {
     $subscriber->handlePromptingAgent(new PromptingAgent(invocationId: 'inv-1', prompt: $prompt));
     $subscriber->handleAgentPrompted(new AgentPrompted(invocationId: 'inv-1', prompt: $prompt, response: makeAgentResponse()));
 
-    $generation = $fake->recorder()->observationsOfType(ObservationType::Generation)[0];
+    $generation = RecordedObservations::ofType($fake, ObservationType::Generation)[0];
 
-    expect($generation->context->body()->userId)->toBe('7')
-        ->and($generation->context->body()->sessionId)->toBe('conversation-42');
+    expect($generation->attribute('user.id'))->toBe('7')
+        ->and($generation->attribute('session.id'))->toBe('conversation-42');
 });
 
 /**
@@ -727,11 +746,11 @@ function eventsFor(LaravelAiSubscriber $subscriber): Dispatcher
 }
 
 /**
- * @return array<int, CompletedObservation>
+ * @return array<int, RecordedObservation>
  */
 function exportedGenerations(LangfuseFake $fake): array
 {
-    return $fake->recorder()->observationsOfType(ObservationType::Generation);
+    return RecordedObservations::ofType($fake, ObservationType::Generation);
 }
 
 function agentFailure(string $invocationId, AgentPrompt $prompt, string $message = 'Provider overloaded'): AgentFailed
@@ -741,8 +760,11 @@ function agentFailure(string $invocationId, AgentPrompt $prompt, string $message
 
 function dispatchSuccessfulRun(Dispatcher $events, string $invocationId): void
 {
-    $prompt = makeAgentPrompt();
+    dispatchSuccessfulRunOn($events, $invocationId, makeAgentPrompt());
+}
 
+function dispatchSuccessfulRunOn(Dispatcher $events, string $invocationId, AgentPrompt $prompt): void
+{
     $events->dispatch(new PromptingAgent(invocationId: $invocationId, prompt: $prompt));
     $events->dispatch(new AgentPrompted(
         invocationId: $invocationId,
@@ -764,8 +786,8 @@ it('records an errored generation when an agent fails', function () {
     expect($generations)->toHaveCount(1)
         ->and($generations[0]->level())->toBe(ObservationLevel::ERROR)
         ->and($generations[0]->statusMessage())->toBe('Provider overloaded')
-        ->and($generations[0]->body->model)->toBe('claude-3-opus')
-        ->and($generations[0]->body->input)->toBe('Tell me a joke');
+        ->and($generations[0]->attribute('langfuse.observation.model.name'))->toBe('claude-3-opus')
+        ->and($generations[0]->input())->toBe('Tell me a joke');
 });
 
 it('records the prompt the agent started with when the run fails after middleware revised it', function () {
@@ -784,7 +806,7 @@ it('records the prompt the agent started with when the run fails after middlewar
 
     expect($generations)->toHaveCount(1)
         ->and($generations[0]->level())->toBe(ObservationLevel::ERROR)
-        ->and($generations[0]->body->input)->toBe('redacted');
+        ->and($generations[0]->input())->toBe('redacted');
 });
 
 it('records a failure raised by agent middleware before the agent started', function (bool $applicationTrace) {
@@ -804,7 +826,7 @@ it('records a failure raised by agent middleware before the agent started', func
     expect($generations)->toHaveCount(1)
         ->and($generations[0]->level())->toBe(ObservationLevel::ERROR)
         ->and($generations[0]->statusMessage())->toBe('Rate limited by middleware')
-        ->and($generations[0]->body->model)->toBe('gpt-4');
+        ->and($generations[0]->attribute('langfuse.observation.model.name'))->toBe('gpt-4');
 
     if ($trace !== null) {
         expect($generations[0]->traceId())->toBe($trace->getId())
@@ -874,7 +896,7 @@ it('marks a failed tool invocation as an error', function () {
         time: 3.2,
     ));
 
-    $tools = $fake->recorder()->observationsOfType(ObservationType::Tool);
+    $tools = RecordedObservations::ofType($fake, ObservationType::Tool);
 
     expect($tools)->toHaveCount(1)
         ->and($tools[0]->level())->toBe(ObservationLevel::ERROR)
@@ -907,12 +929,12 @@ test('a failed tool followed by a failed agent records each observation once', f
     ));
     $events->dispatch(agentFailure('inv-1', $prompt, 'Search index offline'));
 
-    $observations = $fake->recorder()->observations();
+    $observations = $fake->observations();
 
     expect($observations)->toHaveCount(3)
-        ->and($fake->recorder()->observationsOfType(ObservationType::Tool))->toHaveCount(1)
+        ->and(RecordedObservations::ofType($fake, ObservationType::Tool))->toHaveCount(1)
         ->and(exportedGenerations($fake))->toHaveCount(1)
-        ->and(array_values(array_filter($observations, fn(CompletedObservation $o): bool => $o->isRoot())))->toHaveCount(1);
+        ->and(array_values(array_filter($observations, fn(RecordedObservation $o): bool => $o->isRoot())))->toHaveCount(1);
 });
 
 it('leaves an adopted trace open when its agent fails', function () {
@@ -948,8 +970,241 @@ test('a failure before the agent starts consumes the pending prompt', function (
     [$failed, $next] = exportedGenerations($fake);
 
     expect($failed->level())->toBe(ObservationLevel::ERROR)
-        ->and($failed->body->promptName)->toBe('movie-critic')
-        ->and($failed->body->promptVersion)->toBe(7)
-        ->and($next->body->promptName)->toBeNull()
+        ->and($failed->attribute('langfuse.observation.prompt.name'))->toBe('movie-critic')
+        ->and($failed->attribute('langfuse.observation.prompt.version'))->toBe(7)
+        ->and($next->attribute('langfuse.observation.prompt.name'))->toBeNull()
         ->and($registry->current())->toBeNull();
+});
+
+function failedOver(string $invocationId, Agent $agent, string $model, string $message = 'Primary rate limited'): AgentFailedOver
+{
+    return new AgentFailedOver(
+        invocationId: $invocationId,
+        agent: $agent,
+        provider: new TestFailoverProvider('primary'),
+        model: $model,
+        exception: new RateLimitedException($message),
+    );
+}
+
+test('a failover to a successful backup records the failed attempt and the backup separately', function () {
+    $fake = makeLangfuseClient();
+    $events = eventsFor(makeSubscriber($fake));
+    $agent = new TestAgent();
+    $primary = makeAgentPrompt('primary-model', $agent)->revise('primary prompt');
+    $backup = makeAgentPrompt('backup-model', $agent)->revise('backup prompt');
+
+    // laravel/ai retries the next provider under the same invocation id.
+    $events->dispatch(new PromptingAgent(invocationId: 'inv-1', prompt: $primary));
+    $events->dispatch(failedOver('inv-1', $agent, 'primary-model'));
+    $events->dispatch(new PromptingAgent(invocationId: 'inv-1', prompt: $backup));
+    $events->dispatch(new AgentPrompted(
+        invocationId: 'inv-1',
+        prompt: $backup,
+        response: makeAgentResponse(text: 'Backup answer', model: 'backup-model'),
+    ));
+
+    $generations = exportedGenerations($fake);
+
+    expect($generations)->toHaveCount(2);
+
+    [$failed, $succeeded] = $generations;
+
+    expect($failed->level())->toBe(ObservationLevel::ERROR)
+        ->and($failed->statusMessage())->toBe('Primary rate limited')
+        ->and($failed->attribute('langfuse.observation.model.name'))->toBe('primary-model')
+        ->and($failed->input())->toBe('primary prompt')
+        ->and($succeeded->level())->not->toBe(ObservationLevel::ERROR)
+        ->and($succeeded->attribute('langfuse.observation.model.name'))->toBe('backup-model')
+        ->and($succeeded->input())->toBe('backup prompt')
+        ->and($succeeded->output())->toBe('Backup answer')
+        ->and($succeeded->traceId())->toBe($failed->traceId());
+});
+
+test('a backup that fails before it starts is recorded with its own model and prompt', function () {
+    $fake = makeLangfuseClient();
+    $events = eventsFor(makeSubscriber($fake));
+    $agent = new TestAgent();
+    $primary = makeAgentPrompt('primary-model', $agent)->revise('primary prompt');
+    $backup = makeAgentPrompt('backup-model', $agent)->revise('backup prompt');
+
+    // The primary stream starts and fails; the backup's middleware throws before
+    // its StreamingAgent, so its AgentFailed is the first event of that attempt.
+    $events->dispatch(new StreamingAgent(invocationId: 'inv-1', prompt: $primary));
+    $events->dispatch(failedOver('inv-1', $agent, 'primary-model'));
+    $events->dispatch(agentFailure('inv-1', $backup, 'Conversation history unavailable'));
+
+    $generations = exportedGenerations($fake);
+
+    expect($generations)->toHaveCount(2);
+
+    [$first, $second] = $generations;
+
+    expect($first->level())->toBe(ObservationLevel::ERROR)
+        ->and($first->statusMessage())->toBe('Primary rate limited')
+        ->and($first->attribute('langfuse.observation.model.name'))->toBe('primary-model')
+        ->and($first->input())->toBe('primary prompt')
+        ->and($second->level())->toBe(ObservationLevel::ERROR)
+        ->and($second->statusMessage())->toBe('Conversation history unavailable')
+        ->and($second->attribute('langfuse.observation.model.name'))->toBe('backup-model')
+        ->and($second->input())->toBe('backup prompt')
+        ->and($fake->currentTrace())->toBeInstanceOf(NullLangfuseTrace::class);
+});
+
+test('a failover attempt that failed before it started is still recorded', function () {
+    $fake = makeLangfuseClient();
+    $events = eventsFor(makeSubscriber($fake));
+    $agent = new TestAgent();
+
+    // Middleware throws a failoverable exception before the primary's PromptingAgent.
+    $events->dispatch(failedOver('inv-1', $agent, 'primary-model'));
+    dispatchSuccessfulRunOn($events, 'inv-1', makeAgentPrompt('backup-model', $agent));
+
+    $generations = exportedGenerations($fake);
+
+    expect($generations)->toHaveCount(2)
+        ->and($generations[0]->level())->toBe(ObservationLevel::ERROR)
+        ->and($generations[0]->attribute('langfuse.observation.model.name'))->toBe('primary-model')
+        ->and($generations[1]->level())->not->toBe(ObservationLevel::ERROR)
+        ->and($generations[1]->traceId())->toBe($generations[0]->traceId());
+});
+
+test('an agent failing mid-tool ends the open tool span at ERROR', function () {
+    $fake = makeLangfuseClient();
+    $events = eventsFor(makeSubscriber($fake));
+    $agent = new TestAgent();
+    $tool = new TestTool();
+    $prompt = makeAgentPrompt(agent: $agent);
+
+    $events->dispatch(new PromptingAgent(invocationId: 'inv-1', prompt: $prompt));
+    $events->dispatch(new InvokingTool(
+        invocationId: 'inv-1',
+        toolInvocationId: 'tool-1',
+        agent: $agent,
+        tool: $tool,
+        arguments: ['query' => 'test'],
+    ));
+    $events->dispatch(agentFailure('inv-1', $prompt, 'Request timed out'));
+
+    $tools = RecordedObservations::ofType($fake, ObservationType::Tool);
+
+    expect($tools)->toHaveCount(1)
+        ->and($tools[0]->level())->toBe(ObservationLevel::ERROR)
+        ->and($tools[0]->statusMessage())->toBe('Request timed out')
+        ->and($fake->spans()[0]->hasEnded())->toBeTrue();
+});
+
+test('a failover ends the failed attempt\'s open tool spans at ERROR before the retry', function () {
+    $fake = makeLangfuseClient();
+    $events = eventsFor(makeSubscriber($fake));
+    $agent = new TestAgent();
+    $tool = new TestTool();
+
+    $events->dispatch(new PromptingAgent(invocationId: 'inv-1', prompt: makeAgentPrompt('primary-model', $agent)));
+    $events->dispatch(new InvokingTool(
+        invocationId: 'inv-1',
+        toolInvocationId: 'tool-1',
+        agent: $agent,
+        tool: $tool,
+        arguments: ['query' => 'test'],
+    ));
+    $events->dispatch(failedOver('inv-1', $agent, 'primary-model', 'Provider overloaded mid-tool'));
+
+    $tools = RecordedObservations::ofType($fake, ObservationType::Tool);
+
+    expect($tools)->toHaveCount(1)
+        ->and($tools[0]->level())->toBe(ObservationLevel::ERROR)
+        ->and($tools[0]->statusMessage())->toBe('Provider overloaded mid-tool')
+        ->and(exportedGenerations($fake))->toHaveCount(1);
+});
+
+test('the generation opens when the agent starts, not when it answers', function () {
+    $fake = makeLangfuseClient();
+    $events = eventsFor(makeSubscriber($fake));
+    $prompt = makeAgentPrompt();
+
+    $events->dispatch(new PromptingAgent(invocationId: 'inv-1', prompt: $prompt));
+
+    $openGenerations = array_filter($fake->generations(), fn(LangfuseGeneration $g): bool => ! $g->hasEnded());
+    $whileRunning = (int) (microtime(true) * 1_000_000_000);
+
+    $events->dispatch(new AgentPrompted(invocationId: 'inv-1', prompt: $prompt, response: makeAgentResponse()));
+
+    $generation = exportedGenerations($fake)[0]->span();
+
+    expect($openGenerations)->toHaveCount(1)
+        ->and($generation->getStartEpochNanos())->toBeLessThanOrEqual($whileRunning)
+        ->and($generation->getEndEpochNanos())->toBeGreaterThanOrEqual($whileRunning);
+});
+
+test('a conversation id learned when the agent answers is set on the root and the open generation', function () {
+    $fake = makeLangfuseClient();
+    $events = eventsFor(makeSubscriber($fake));
+    $agent = new RememberingTestAgent();
+    $prompt = makeAgentPrompt(agent: $agent);
+
+    $events->dispatch(new PromptingAgent(invocationId: 'inv-1', prompt: $prompt));
+
+    // Laravel AI creates the conversation after generation and stamps it on the response.
+    $user = new GenericUser(['id' => 7]);
+    $agent->continue('conversation-new', $user);
+    $response = makeAgentResponse(text: 'Hi')->withinConversation('conversation-new', $user);
+
+    $events->dispatch(new AgentPrompted(invocationId: 'inv-1', prompt: $prompt, response: $response));
+
+    $root = array_values(array_filter($fake->observations(), fn(RecordedObservation $o): bool => $o->isRoot()))[0];
+    $generation = exportedGenerations($fake)[0];
+
+    expect($root->attribute('session.id'))->toBe('conversation-new')
+        ->and($root->attribute('user.id'))->toBe('7')
+        ->and($generation->attribute('session.id'))->toBe('conversation-new')
+        ->and($generation->attribute('user.id'))->toBe('7');
+});
+
+test('an agent\'s non-public conversation helpers are never called and its failure reaches the application unchanged', function (string $failurePoint) {
+    $fake = makeLangfuseClient();
+    $events = eventsFor(makeSubscriber($fake));
+    $agent = new PrivateConversationTestAgent();
+    $prompt = makeAgentPrompt(agent: $agent);
+    $applicationException = new DomainException('Blocked by middleware');
+
+    if ($failurePoint === 'after the agent started') {
+        $events->dispatch(new PromptingAgent(invocationId: 'inv-1', prompt: $prompt));
+    }
+
+    // laravel/ai dispatches AgentFailed from its catch block, then rethrows.
+    $thrown = null;
+
+    try {
+        try {
+            throw $applicationException;
+        } catch (Throwable $exception) {
+            $events->dispatch(new AgentFailed(invocationId: 'inv-1', prompt: $prompt, exception: $exception));
+
+            throw $exception;
+        }
+    } catch (Throwable $caught) {
+        $thrown = $caught;
+    }
+
+    $root = array_values(array_filter($fake->observations(), fn(RecordedObservation $o): bool => $o->isRoot()))[0];
+
+    expect($thrown)->toBe($applicationException)
+        ->and($agent->calls)->toBe([])
+        ->and($root->attribute('session.id'))->toBeNull()
+        ->and(exportedGenerations($fake)[0]->level())->toBe(ObservationLevel::ERROR);
+})->with([
+    'before the agent started' => ['before the agent started'],
+    'after the agent started' => ['after the agent started'],
+]);
+
+test('an agent\'s non-public conversation helpers are not called when it answers', function () {
+    $fake = makeLangfuseClient();
+    $events = eventsFor(makeSubscriber($fake));
+    $agent = new PrivateConversationTestAgent();
+
+    dispatchSuccessfulRunOn($events, 'inv-1', makeAgentPrompt(agent: $agent));
+
+    expect($agent->calls)->toBe([])
+        ->and(exportedGenerations($fake))->toHaveCount(1);
 });

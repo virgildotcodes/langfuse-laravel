@@ -7,10 +7,10 @@ namespace VirgilDotCodes\Langfuse\Api;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use VirgilDotCodes\Langfuse\Api\Concerns\ReadsFailedResponses;
 use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
 use VirgilDotCodes\Langfuse\Contracts\OtelTraceApiClientInterface;
 use VirgilDotCodes\Langfuse\Dto\OtelExportResult;
-use VirgilDotCodes\Langfuse\Dto\Otlp\OtlpExportRequest;
 
 /**
  * Posts OTLP/JSON to `/api/public/otel/v1/traces`.
@@ -21,7 +21,10 @@ use VirgilDotCodes\Langfuse\Dto\Otlp\OtlpExportRequest;
  */
 class OtelTraceApiClient implements OtelTraceApiClientInterface
 {
-    private const JSON_FLAGS = JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES;
+    use ReadsFailedResponses;
+
+    /** How the array payload of a span job queued by 0.5.0 is encoded before it is sent. */
+    public const JSON_FLAGS = JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES;
 
     /** Statuses the OTLP spec says a client may retry. */
     private const RETRYABLE_STATUSES = [429, 502, 503, 504];
@@ -30,31 +33,31 @@ class OtelTraceApiClient implements OtelTraceApiClientInterface
         private readonly LangfuseConfig $config,
     ) {}
 
-    public function export(OtlpExportRequest $request): OtelExportResult
-    {
-        return $this->exportRaw($request->toArray());
-    }
-
     /**
-     * @param array<string, mixed> $payload
+     * Posts an OTLP/JSON body as given, once: retrying is the caller's call.
+     * Every outcome but a plain success is logged once.
      */
-    public function exportRaw(array $payload): OtelExportResult
+    public function send(string $json, int $spanCount): OtelExportResult
     {
         try {
-            return $this->doExport($payload);
+            return $this->post($json, $spanCount);
         } catch (\Throwable $throwable) {
-            Log::warning('Langfuse OTLP export error', ['message' => $throwable->getMessage()]);
-
-            return OtelExportResult::transportError($throwable->getMessage());
+            return $this->transportError($throwable, $spanCount);
         }
     }
 
-    /**
-     * @param array<string, mixed> $payload
-     */
-    private function doExport(array $payload): OtelExportResult
+    private function transportError(\Throwable $throwable, int $spanCount): OtelExportResult
     {
-        $body = json_encode($payload, self::JSON_FLAGS);
+        Log::warning('Langfuse OTLP export error', [
+            'message' => $throwable->getMessage(),
+            'spans' => $spanCount,
+        ]);
+
+        return OtelExportResult::transportError($throwable->getMessage());
+    }
+
+    private function post(string $body, int $spanCount): OtelExportResult
+    {
         $headers = [
             'Authorization' => $this->config->authHeader(),
             'x-langfuse-ingestion-version' => '4',
@@ -75,11 +78,11 @@ class OtelTraceApiClient implements OtelTraceApiClientInterface
             ->post($this->config->otelTracesUrl());
 
         return $response->successful()
-            ? $this->readPartialSuccess($response)
-            : $this->readFailure($response);
+            ? $this->readPartialSuccess($response, $spanCount)
+            : $this->readFailure($response, $spanCount);
     }
 
-    private function readPartialSuccess(Response $response): OtelExportResult
+    private function readPartialSuccess(Response $response, int $spanCount): OtelExportResult
     {
         /** @var array<string, mixed>|null $partial */
         $partial = $response->json('partialSuccess');
@@ -88,48 +91,45 @@ class OtelTraceApiClient implements OtelTraceApiClientInterface
             return OtelExportResult::success();
         }
 
-        return $this->reportPartialSuccess($partial);
+        return $this->reportPartialSuccess($partial, $spanCount);
     }
 
     /**
      * @param array<string, mixed> $partial
      */
-    private function reportPartialSuccess(array $partial): OtelExportResult
+    private function reportPartialSuccess(array $partial, int $spanCount): OtelExportResult
     {
-        $rejected = is_int($partial['rejectedSpans'] ?? null) ? $partial['rejectedSpans'] : 0;
+        // OTLP/JSON writes int64 fields as strings; some servers write numbers.
+        $rejected = is_numeric($partial['rejectedSpans'] ?? null) ? (int) $partial['rejectedSpans'] : 0;
         $message = is_string($partial['errorMessage'] ?? null) ? $partial['errorMessage'] : null;
 
         Log::warning('Langfuse OTLP partial success', [
             'rejectedSpans' => $rejected,
             'errorMessage' => $message,
+            'spans' => $spanCount,
         ]);
 
         return OtelExportResult::partial($rejected, $message);
     }
 
-    private function readFailure(Response $response): OtelExportResult
+    private function readFailure(Response $response, int $spanCount): OtelExportResult
     {
         $status = $response->status();
         $retryable = in_array($status, self::RETRYABLE_STATUSES, true);
+        $body = $this->truncatedBody($response);
 
         Log::warning('Langfuse OTLP export failed', [
             'status' => $status,
             'retryable' => $retryable,
-            'body' => $response->body(),
+            'body' => $body,
+            'spans' => $spanCount,
         ]);
 
         return OtelExportResult::failed(
             status: $status,
             retryable: $retryable,
             retryAfterSeconds: $this->retryAfter($response),
-            errorMessage: $response->body(),
+            errorMessage: $body,
         );
-    }
-
-    private function retryAfter(Response $response): ?int
-    {
-        $header = $response->header('Retry-After');
-
-        return ctype_digit($header) ? (int) $header : null;
     }
 }

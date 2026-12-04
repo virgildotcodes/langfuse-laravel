@@ -3,39 +3,23 @@
 declare(strict_types=1);
 
 use VirgilDotCodes\Langfuse\Dto\GenerationBody;
-use VirgilDotCodes\Langfuse\Dto\IdGenerator;
 use VirgilDotCodes\Langfuse\Dto\PromptFactory;
 use VirgilDotCodes\Langfuse\Dto\TextPrompt;
 use VirgilDotCodes\Langfuse\Dto\Usage;
 use VirgilDotCodes\Langfuse\Enums\ObservationLevel;
 
-const GENERATION_TRACE_ID = 'dddddddddddddddddddddddddddddddd';
-const GENERATION_ID = 'eeeeeeeeeeeeeeee';
-const GENERATION_PARENT_ID = 'ffffffffffffffff';
+it('carries no ids, which OpenTelemetry assigns when the span starts', function () {
+    $gen = new GenerationBody(model: 'gpt-4');
 
-it('auto-generates a 16 hex observation id when not provided', function () {
-    expect((new GenerationBody())->id)->toMatch('/^[0-9a-f]{16}$/');
-});
-
-it('normalises a custom id into an observation id', function () {
-    $gen = new GenerationBody(id: 'gen-1');
-
-    expect($gen->id)->toBe(IdGenerator::spanIdFromSeed('gen-1'))
-        ->and($gen->toArray()['id'])->toBe(IdGenerator::spanIdFromSeed('gen-1'));
-});
-
-it('normalises the trace id and the parent observation id', function () {
-    $gen = new GenerationBody(id: GENERATION_ID, traceId: 'trace-1', parentObservationId: 'parent-1');
-
-    expect($gen->traceId)->toBe(IdGenerator::traceIdFromSeed('trace-1'))
-        ->and($gen->parentObservationId)->toBe(IdGenerator::spanIdFromSeed('parent-1'));
+    expect(property_exists($gen, 'id'))->toBeFalse()
+        ->and(property_exists($gen, 'traceId'))->toBeFalse()
+        ->and(property_exists($gen, 'parentObservationId'))->toBeFalse()
+        ->and($gen->toArray())->toBe(['model' => 'gpt-4']);
 });
 
 it('can be constructed with all fields', function () {
     $usage = new Usage(input: 100, output: 200, total: 300);
     $gen = new GenerationBody(
-        id: GENERATION_ID,
-        traceId: GENERATION_TRACE_ID,
         name: 'chat-completion',
         startTime: '2024-01-01T00:00:00Z',
         endTime: '2024-01-01T00:00:01Z',
@@ -45,7 +29,6 @@ it('can be constructed with all fields', function () {
         metadata: ['provider' => 'openai'],
         level: ObservationLevel::DEFAULT,
         statusMessage: 'Success',
-        parentObservationId: GENERATION_PARENT_ID,
         version: '1',
         model: 'gpt-4',
         modelParameters: ['temperature' => 0.7],
@@ -64,37 +47,8 @@ it('can be constructed with all fields', function () {
         ->and($gen->environment)->toBe('production');
 });
 
-it('creates new instance with trace id via withTraceId', function () {
-    $gen = new GenerationBody(id: GENERATION_ID, name: 'test', model: 'gpt-4');
-    $withTrace = $gen->withTraceId(GENERATION_TRACE_ID);
-
-    expect($withTrace->traceId)->toBe(GENERATION_TRACE_ID)
-        ->and($withTrace->id)->toBe(GENERATION_ID)
-        ->and($withTrace->name)->toBe('test')
-        ->and($withTrace->model)->toBe('gpt-4')
-        ->and($gen->traceId)->toBeNull();
-});
-
-it('preserves new fields through withContext', function () {
-    $gen = new GenerationBody(
-        id: GENERATION_ID,
-        promptName: 'my-prompt',
-        promptVersion: 3,
-        environment: 'staging',
-    );
-
-    $withContext = $gen->withContext(GENERATION_TRACE_ID, GENERATION_PARENT_ID);
-
-    expect($withContext->id)->toBe(GENERATION_ID)
-        ->and($withContext->traceId)->toBe(GENERATION_TRACE_ID)
-        ->and($withContext->parentObservationId)->toBe(GENERATION_PARENT_ID)
-        ->and($withContext->promptName)->toBe('my-prompt')
-        ->and($withContext->promptVersion)->toBe(3)
-        ->and($withContext->environment)->toBe('staging');
-});
-
 it('stamps a start time only when none is set', function () {
-    $gen = new GenerationBody(id: GENERATION_ID);
+    $gen = new GenerationBody();
 
     $started = $gen->startedAt('2024-01-01T00:00:00Z');
 
@@ -104,7 +58,7 @@ it('stamps a start time only when none is set', function () {
 
 it('builds the finished observation with completed', function () {
     $usage = new Usage(input: 10, output: 20, total: 30);
-    $gen = new GenerationBody(id: GENERATION_ID, name: 'chat', model: 'gpt-4', startTime: '2024-01-01T00:00:00Z');
+    $gen = new GenerationBody(name: 'chat', model: 'gpt-4', startTime: '2024-01-01T00:00:00Z');
 
     $done = $gen->completed(
         endTime: '2024-01-01T00:00:02Z',
@@ -113,8 +67,7 @@ it('builds the finished observation with completed', function () {
         statusMessage: 'stop',
     );
 
-    expect($done->id)->toBe(GENERATION_ID)
-        ->and($done->model)->toBe('gpt-4')
+    expect($done->model)->toBe('gpt-4')
         ->and($done->startTime)->toBe('2024-01-01T00:00:00Z')
         ->and($done->endTime)->toBe('2024-01-01T00:00:02Z')
         ->and($done->output)->toBe('answer')
@@ -124,8 +77,6 @@ it('builds the finished observation with completed', function () {
 
 it('serializes to array with nested usage', function () {
     $gen = new GenerationBody(
-        id: GENERATION_ID,
-        traceId: GENERATION_TRACE_ID,
         model: 'gpt-4',
         usage: new Usage(input: 100, output: 200),
     );
@@ -137,11 +88,11 @@ it('serializes to array with nested usage', function () {
 });
 
 it('excludes null values from serialization', function () {
-    $gen = new GenerationBody(id: GENERATION_ID, model: 'gpt-4');
+    $gen = new GenerationBody(model: 'gpt-4');
 
     $array = $gen->toArray();
 
-    expect($array)->toBe(['id' => GENERATION_ID, 'model' => 'gpt-4'])
+    expect($array)->toBe(['model' => 'gpt-4'])
         ->and($array)->not->toHaveKey('usage')
         ->and($array)->not->toHaveKey('completionStartTime')
         ->and($array)->not->toHaveKey('promptName')
@@ -149,14 +100,13 @@ it('excludes null values from serialization', function () {
 });
 
 it('serializes level enum as string', function () {
-    $gen = new GenerationBody(id: GENERATION_ID, level: ObservationLevel::ERROR);
+    $gen = new GenerationBody(level: ObservationLevel::ERROR);
 
     expect($gen->toArray()['level'])->toBe('ERROR');
 });
 
 it('includes new fields in serialization', function () {
     $gen = new GenerationBody(
-        id: GENERATION_ID,
         promptName: 'my-prompt',
         promptVersion: 2,
         environment: 'production',
@@ -170,31 +120,30 @@ it('includes new fields in serialization', function () {
 });
 
 it('implements SerializableInterface', function () {
-    expect(new GenerationBody(id: GENERATION_ID))
+    expect(new GenerationBody())
         ->toBeInstanceOf(\VirgilDotCodes\Langfuse\Contracts\SerializableInterface::class);
 });
 
 it('includes empty usage in serialization when explicitly set', function () {
-    $gen = new GenerationBody(id: GENERATION_ID, usage: new Usage());
+    $gen = new GenerationBody(usage: new Usage());
 
     expect($gen->toArray())->toHaveKey('usage')
         ->and($gen->toArray()['usage'])->toBe([]);
 });
 
 it('stamps an environment only when none is set', function () {
-    $body = new GenerationBody(id: GENERATION_ID, traceId: GENERATION_TRACE_ID, promptName: 'p', promptVersion: 1);
+    $body = new GenerationBody(promptName: 'p', promptVersion: 1);
 
     $stamped = $body->withEnvironment('production');
 
     expect($stamped->environment)->toBe('production')
-        ->and($stamped->traceId)->toBe(GENERATION_TRACE_ID)
         ->and($stamped->promptName)->toBe('p')
         ->and($body->withEnvironment(null))->toBe($body)
         ->and($stamped->withEnvironment('staging'))->toBe($stamped);
 });
 
 it('links a managed prompt only when not already linked', function () {
-    $body = new GenerationBody(id: GENERATION_ID, environment: 'production');
+    $body = new GenerationBody(environment: 'production');
     $prompt = new TextPrompt(name: 'movie-critic', version: 7, prompt: 'text');
 
     $linked = $body->withPrompt($prompt);
@@ -207,7 +156,7 @@ it('links a managed prompt only when not already linked', function () {
 });
 
 it('never links fallback prompts', function () {
-    $body = new GenerationBody(id: GENERATION_ID);
+    $body = new GenerationBody();
 
     expect($body->withPrompt(PromptFactory::fallbackText('movie-critic', 'text')))->toBe($body);
 });

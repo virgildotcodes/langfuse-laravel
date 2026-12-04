@@ -15,13 +15,17 @@ use Prism\Prism\Testing\TextResponseFake;
 use Prism\Prism\Text\Request as TextRequest;
 use Prism\Prism\Text\Response as TextResponse;
 use Prism\Prism\ValueObjects\Usage;
+use Tests\Support\LangfuseTestState;
+use Tests\Support\OtlpWire;
 use VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface;
 use VirgilDotCodes\Langfuse\Dto\PromptFactory;
 use VirgilDotCodes\Langfuse\Dto\TextPrompt;
 use VirgilDotCodes\Langfuse\Dto\TraceBody;
+use VirgilDotCodes\Langfuse\Exceptions\PromptNotFoundException;
 use VirgilDotCodes\Langfuse\LangfuseFacade;
 use VirgilDotCodes\Langfuse\Objects\LangfuseGeneration;
 use VirgilDotCodes\Langfuse\Objects\NullLangfuseTrace;
+use VirgilDotCodes\Langfuse\Objects\OpenObservationRegistry;
 
 const PRISM_SCOPE_OTEL_URL = 'https://prism-scope.langfuse.com/api/public/otel/v1/traces';
 
@@ -37,13 +41,7 @@ beforeEach(function () {
         'langfuse.prism_enabled' => true,
     ]);
 
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Config\LangfuseConfig::class);
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\EventBatcherInterface::class);
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\OtelTraceApiClientInterface::class);
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Contracts\PromptApiClientInterface::class);
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Prompt\PromptManager::class);
-    $this->app->forgetInstance(LangfuseClientInterface::class);
-    $this->app->forgetInstance(PrismManager::class);
+    LangfuseTestState::freshConfig($this->app);
 
     $provider = new \VirgilDotCodes\Langfuse\LangfuseServiceProvider($this->app);
     $provider->register();
@@ -114,23 +112,32 @@ function prismScopeExportsSince(int $offset): array
             continue;
         }
 
-        foreach (json_decode($request->body(), true)['resourceSpans'][0]['scopeSpans'][0]['spans'] as $span) {
-            $attributes = [];
-
-            foreach ($span['attributes'] as $attribute) {
-                $attributes[$attribute['key']] = array_values($attribute['value'])[0];
-            }
-
-            $spans[$span['name']] = $attributes;
+        foreach (OtlpWire::spansOf(json_decode($request->body(), true)) as $span) {
+            $spans[$span['name']] = OtlpWire::attributes($span);
         }
     }
 
     return $spans;
 }
 
+/**
+ * The models of the generations a scope's client recorded. Every scope exports
+ * through the worker's one span processor, so which client owns a call shows
+ * in the observation registry of its scope, not on the wire.
+ *
+ * @return list<string|null>
+ */
+function prismScopeModels(OpenObservationRegistry $registry): array
+{
+    return array_values(array_map(
+        fn(LangfuseGeneration $generation): ?string => $generation->getBody()->model,
+        array_filter($registry->all(), fn(object $observation): bool => $observation instanceof LangfuseGeneration),
+    ));
+}
+
 it('records Prism calls on the client of the current scope after a scope reset', function () {
     $provider = $this->app->make(PrismManager::class)->resolve('scoped');
-    $staleClient = $this->app->make(LangfuseClientInterface::class);
+    $staleRegistry = $this->app->make(OpenObservationRegistry::class);
 
     $provider->text(scopedTextRequest('before-reset-model'));
 
@@ -139,14 +146,10 @@ it('records Prism calls on the client of the current scope after a scope reset',
     $provider->text(scopedTextRequest('after-reset-model'));
 
     $this->app->make(LangfuseClientInterface::class)->flush();
-    $currentExport = prismScopeExportsSince(0);
 
-    $sent = count(Http::recorded());
-    $staleClient->flush();
-    $staleExport = prismScopeExportsSince($sent);
-
-    expect($currentExport)->toHaveKey('after-reset-model')
-        ->and($staleExport)->not->toHaveKey('after-reset-model');
+    expect(prismScopeModels($this->app->make(OpenObservationRegistry::class)))->toBe(['after-reset-model'])
+        ->and(prismScopeModels($staleRegistry))->toBe(['before-reset-model'])
+        ->and(prismScopeExportsSince(0))->toHaveKeys(['before-reset-model', 'after-reset-model']);
 });
 
 it('each terminated application exports its own Prism generation', function () {
@@ -172,7 +175,7 @@ it('each terminated application exports its own Prism generation', function () {
 });
 
 it('a stream keeps the client it started with', function () {
-    $startingClient = $this->app->make(LangfuseClientInterface::class);
+    $startingRegistry = $this->app->make(OpenObservationRegistry::class);
 
     foreach (Prism::text()->using('scoped', 'stream-model')->withPrompt('Hello')->asStream() as $event) {
         if ($event instanceof TextDeltaEvent && $event->id === '1') {
@@ -181,14 +184,23 @@ it('a stream keeps the client it started with', function () {
     }
 
     $this->app->make(LangfuseClientInterface::class)->flush();
-    $currentExport = prismScopeExportsSince(0);
 
-    $sent = count(Http::recorded());
-    $startingClient->flush();
-    $startingExport = prismScopeExportsSince($sent);
+    expect(prismScopeModels($startingRegistry))->toBe(['stream-model'])
+        ->and(prismScopeModels($this->app->make(OpenObservationRegistry::class)))->toBe([])
+        ->and(prismScopeExportsSince(0))->toHaveKey('stream-model');
+});
 
-    expect($startingExport)->toHaveKey('stream-model')
-        ->and($currentExport)->not->toHaveKey('stream-model');
+it('a stream records on the client of the scope it was created in, even when first iterated in another', function () {
+    $creatingRegistry = $this->app->make(OpenObservationRegistry::class);
+    $stream = $this->app->make(PrismManager::class)->resolve('scoped')->stream(scopedTextRequest('created-stream-model'));
+
+    LangfuseTestState::newUnitOfWork($this->app);
+    $iteratingRegistry = $this->app->make(OpenObservationRegistry::class);
+
+    iterator_to_array($stream, false);
+
+    expect(prismScopeModels($creatingRegistry))->toBe(['created-stream-model'])
+        ->and(prismScopeModels($iteratingRegistry))->toBe([]);
 });
 
 it('a fallback prompt clears the pending prompt link', function () {
@@ -236,6 +248,47 @@ it('a seeded fallback prompt clears the pending prompt link on the fake', functi
 
     expect($generations)->toHaveCount(1)
         ->and($generations[0]->getBody()->promptName)->toBeNull();
+});
+
+it('a prompt that cannot be found clears the pending prompt link', function () {
+    LangfuseFacade::prompt('first-prompt');
+    Prism::text()->using('scoped', 'linked-model')->withPrompt('Hello')->asText();
+
+    LangfuseFacade::prompt('first-prompt');
+    expect(fn() => LangfuseFacade::prompt('missing-prompt'))->toThrow(PromptNotFoundException::class);
+    Prism::text()->using('scoped', 'unlinked-model')->withPrompt('Hello')->asText();
+
+    LangfuseFacade::flush();
+    $export = prismScopeExportsSince(0);
+
+    expect($export)->toHaveKeys(['linked-model', 'unlinked-model'])
+        ->and($export['linked-model']['langfuse.observation.prompt.name'])->toBe('first-prompt')
+        ->and($export['linked-model']['langfuse.observation.prompt.version'])->toBe(1)
+        ->and($export['unlinked-model'])->not->toHaveKey('langfuse.observation.prompt.name')
+        ->and($export['unlinked-model'])->not->toHaveKey('langfuse.observation.prompt.version');
+});
+
+it('a prompt that cannot be found clears the pending prompt link on the fake', function () {
+    $fake = LangfuseFacade::fake();
+    $fake->withPrompt(new TextPrompt(name: 'first-prompt', version: 1, prompt: 'First'));
+
+    LangfuseFacade::prompt('first-prompt');
+    Prism::text()->using('scoped', 'linked-model')->withPrompt('Hello')->asText();
+
+    LangfuseFacade::prompt('first-prompt');
+    expect(fn() => LangfuseFacade::prompt('missing-prompt'))->toThrow(PromptNotFoundException::class);
+    Prism::text()->using('scoped', 'unlinked-model')->withPrompt('Hello')->asText();
+
+    $byName = [];
+    foreach ($fake->observations() as $observation) {
+        $byName[$observation->name()] = $observation;
+    }
+
+    expect($byName)->toHaveKeys(['linked-model', 'unlinked-model'])
+        ->and($byName['linked-model']->attribute('langfuse.observation.prompt.name'))->toBe('first-prompt')
+        ->and($byName['linked-model']->attribute('langfuse.observation.prompt.version'))->toBe(1)
+        ->and($byName['unlinked-model']->attributes())->not->toHaveKey('langfuse.observation.prompt.name')
+        ->and($byName['unlinked-model']->attributes())->not->toHaveKey('langfuse.observation.prompt.version');
 });
 
 it('shutdown resets the current trace and pending prompt', function () {

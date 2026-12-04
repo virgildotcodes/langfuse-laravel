@@ -4,48 +4,83 @@ declare(strict_types=1);
 
 namespace VirgilDotCodes\Langfuse\Objects;
 
+use Illuminate\Container\Container;
 use Illuminate\Support\Facades\Log;
+use OpenTelemetry\Context\Context;
+use OpenTelemetry\Context\ContextInterface;
 use VirgilDotCodes\Langfuse\Contracts\EndsOnShutdownInterface;
-use VirgilDotCodes\Langfuse\Contracts\EventBatcherInterface;
+use VirgilDotCodes\Langfuse\Contracts\ScoreBatcherInterface;
 use VirgilDotCodes\Langfuse\Dto\EventBody;
 use VirgilDotCodes\Langfuse\Dto\GenerationBody;
 use VirgilDotCodes\Langfuse\Dto\IdGenerator;
 use VirgilDotCodes\Langfuse\Dto\ScoreBody;
 use VirgilDotCodes\Langfuse\Dto\SpanBody;
 use VirgilDotCodes\Langfuse\Dto\TraceBody;
-use VirgilDotCodes\Langfuse\Tracing\CompletedObservation;
-use VirgilDotCodes\Langfuse\Tracing\TraceContext;
+use VirgilDotCodes\Langfuse\Enums\ObservationLevel;
+use VirgilDotCodes\Langfuse\Tracing\Attributes\AttributeEncoder;
+use VirgilDotCodes\Langfuse\Tracing\Attributes\ObservationAttributes;
+use VirgilDotCodes\Langfuse\Tracing\LangfuseTracing;
+use VirgilDotCodes\Langfuse\Tracing\ObservationSpan;
+use VirgilDotCodes\Langfuse\Tracing\PropagatedAttributes;
 
 /**
- * The root observation of a trace. Nothing is sent when the trace is created:
- * v4 is append-only, so the root span is assembled in memory and exported once,
- * when `end()` runs or the application terminates.
+ * A trace and its root observation: an OpenTelemetry span started when the
+ * trace is created and exported when it ends. Its trace id is the one the
+ * body asks for or, without one, that of the active span it nests under, or a
+ * new one.
+ *
+ * The trace's fields go on its root and on every child as the child starts, so
+ * an update reaches the root and the children started after it.
+ *
+ * @phpstan-import-type AttributeMap from AttributeEncoder
  */
 class LangfuseTrace implements EndsOnShutdownInterface
 {
-    protected TraceContext $context;
+    protected TraceBody $body;
 
-    protected EventBatcherInterface $batcher;
+    protected LangfuseTracing $tracing;
+
+    protected ScoreBatcherInterface $batcher;
 
     protected ?OpenObservationRegistry $registry;
 
+    protected ObservationSpan $root;
+
+    protected string $id;
+
+    protected ObservationAttributes $attributes;
+
     protected bool $ended = false;
+
+    /**
+     * @var AttributeMap the user and session the root carries
+     */
+    protected array $identity = [];
 
     public function __construct(
         TraceBody $body,
-        EventBatcherInterface $batcher,
+        LangfuseTracing $tracing,
+        ScoreBatcherInterface $batcher,
         ?OpenObservationRegistry $registry = null,
     ) {
-        $this->context = new TraceContext($body);
+        $this->body = $body;
+        $this->tracing = $tracing;
         $this->batcher = $batcher;
         $this->registry = $registry;
+        $this->attributes = new ObservationAttributes();
+
+        $this->root = ObservationSpan::root($tracing->tracer(), $body->name, $body->id, $body->timestamp);
+        // With tracing disabled the root has no valid trace id; the trace still
+        // needs one of its own, so its scores keep pointing at it alone.
+        $this->id = $this->root->hasValidIds() ? $this->root->traceId() : ($body->id ?? IdGenerator::traceId());
+        $this->setRootAttributes();
 
         $this->registry?->register($this);
     }
 
     public function getId(): string
     {
-        return $this->context->traceId();
+        return $this->id;
     }
 
     /**
@@ -54,17 +89,22 @@ class LangfuseTrace implements EndsOnShutdownInterface
      */
     public function getRootObservationId(): string
     {
-        return $this->context->rootObservationId();
+        return $this->root->spanId();
     }
 
     public function getBody(): TraceBody
     {
-        return $this->context->body();
+        return $this->body;
     }
 
-    public function getContext(): TraceContext
+    /**
+     * The context with the trace's root span as the active one.
+     *
+     * @internal what a job queued while the trace is current carries to the worker
+     */
+    public function storeInContext(ContextInterface $context): ContextInterface
     {
-        return $this->context;
+        return $this->root->storeInContext($context);
     }
 
     public function hasEnded(): bool
@@ -73,8 +113,22 @@ class LangfuseTrace implements EndsOnShutdownInterface
     }
 
     /**
-     * Folds the given fields into the in-memory trace. Nothing is sent here; the
-     * values reach Langfuse when the batch is serialised.
+     * The user and session the trace's spans carry: what its root carries -
+     * the body's, under what Langfuse::propagateAttributes() carried where
+     * the root was last set - under what it carries where this is asked.
+     *
+     * @internal what an update of one of the trace's observations sets on it
+     *
+     * @return AttributeMap
+     */
+    public function identity(): array
+    {
+        return array_merge($this->identity, self::identityOf(PropagatedAttributes::from(Context::getCurrent())));
+    }
+
+    /**
+     * Folds the given fields into the trace: onto its root, and onto the
+     * children started from now on. Children that already ended keep theirs.
      */
     public function update(TraceBody $body): void
     {
@@ -84,17 +138,19 @@ class LangfuseTrace implements EndsOnShutdownInterface
             return;
         }
 
-        $this->context->merge($body);
+        $this->body = $this->body->mergedWith($body);
+        $this->root->rename($body->name);
+        $this->setRootAttributes();
     }
 
     public function span(SpanBody $span): LangfuseSpan
     {
         return new LangfuseSpan(
-            body: $span
-                ->withContext($this->context->traceId(), $this->parentFor($span->parentObservationId))
-                ->withEnvironment($this->context->environment()),
+            body: $span->withEnvironment($this->body->environment),
+            tracing: $this->tracing,
             batcher: $this->batcher,
-            context: $this->context,
+            trace: $this,
+            parent: $this->root,
             registry: $this->registry,
         );
     }
@@ -102,36 +158,49 @@ class LangfuseTrace implements EndsOnShutdownInterface
     public function generation(GenerationBody $generation): LangfuseGeneration
     {
         return new LangfuseGeneration(
-            body: $generation
-                ->withContext($this->context->traceId(), $this->parentFor($generation->parentObservationId))
-                ->withEnvironment($this->context->environment()),
+            body: $generation->withEnvironment($this->body->environment),
+            tracing: $this->tracing,
             batcher: $this->batcher,
-            context: $this->context,
+            trace: $this,
+            parent: $this->root,
             registry: $this->registry,
         );
     }
 
     public function event(EventBody $event): void
     {
-        $body = $event
-            ->withContext($this->context->traceId(), $this->parentFor($event->parentObservationId))
-            ->withEnvironment($this->context->environment());
+        $body = $event->withEnvironment($this->body->environment);
 
-        $this->batcher->enqueue(CompletedObservation::event($body, $this->context));
+        // Recorded through a handle kept past a manual shutdown, it is still work the unit's end flushes.
+        $this->tracing->markInUse(Container::getInstance());
+
+        ObservationSpan::event(
+            $this->tracing->tracer(),
+            $this->root,
+            $body,
+            (new ObservationAttributes())->forObservation($body, $this->body, $this->getRootObservationId()),
+        );
     }
 
     public function score(ScoreBody $score): void
     {
+        // Scoring after a manual shutdown is still work the unit's end flushes.
+        $this->tracing->markInUse(Container::getInstance());
         $this->batcher->enqueueScore(
-            $score->withTraceId($this->getId())->withEnvironment($this->context->environment()),
+            $score->withTraceId($this->getId())->withEnvironment($this->body->environment),
         );
     }
 
     /**
-     * Exports the root span. A second call is ignored.
+     * Ends the root span with the output, level and status given here. A
+     * second call is ignored.
      */
-    public function end(?string $endTime = null, mixed $output = null): void
-    {
+    public function end(
+        ?string $endTime = null,
+        mixed $output = null,
+        ?string $statusMessage = null,
+        ?ObservationLevel $level = null,
+    ): void {
         if ($this->ended) {
             Log::warning('Langfuse trace ended twice', ['traceId' => $this->getId()]);
 
@@ -139,28 +208,46 @@ class LangfuseTrace implements EndsOnShutdownInterface
         }
 
         if ($output !== null) {
-            $this->context->merge(new TraceBody(id: $this->getId(), output: $output));
+            $this->body = $this->body->mergedWith(new TraceBody(output: $output));
         }
 
         $this->ended = true;
         $this->registry?->unregister($this);
 
-        $this->batcher->enqueue(CompletedObservation::root(
-            $this->context,
-            $endTime ?? IdGenerator::timestamp(),
-        ));
-    }
-
-    public function endOnShutdown(): void
-    {
-        $this->end();
+        $this->root->setAttributes($this->attributes->forEnd($output, $level, $statusMessage));
+        $this->root->end($endTime ?? IdGenerator::timestamp(), $level, $statusMessage);
     }
 
     /**
-     * Children nest under the root observation unless they chose their own parent.
+     * The trace's fields on its root, under what Langfuse::propagateAttributes()
+     * carries where they are set: that wins on the root as it does on every
+     * child, whose propagated attributes are stamped when it starts.
      */
-    private function parentFor(?string $parentObservationId): string
+    private function setRootAttributes(): void
     {
-        return $parentObservationId ?? $this->context->rootObservationId();
+        $attributes = array_merge(
+            $this->attributes->forRoot($this->body, $this->getRootObservationId()),
+            PropagatedAttributes::from(Context::getCurrent()),
+        );
+
+        $this->identity = self::identityOf($attributes);
+        $this->root->setAttributes($attributes);
+    }
+
+    /**
+     * @param AttributeMap $attributes
+     * @return AttributeMap
+     */
+    private static function identityOf(array $attributes): array
+    {
+        return array_intersect_key($attributes, ['user.id' => true, 'session.id' => true]);
+    }
+
+    public function endOnShutdown(bool $failed = false): void
+    {
+        $this->end(
+            statusMessage: $failed ? 'ended by shutdown after a failure' : 'ended by shutdown',
+            level: $failed ? ObservationLevel::ERROR : ObservationLevel::WARNING,
+        );
     }
 }

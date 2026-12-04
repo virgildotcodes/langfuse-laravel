@@ -2,6 +2,11 @@
 
 declare(strict_types=1);
 
+use OpenTelemetry\API\Baggage\Baggage;
+use OpenTelemetry\API\Trace\Span;
+use OpenTelemetry\API\Trace\SpanContext;
+use OpenTelemetry\API\Trace\TraceFlags;
+use OpenTelemetry\Context\Context;
 use Tests\Fixtures\ExperimentFixtures;
 use Tests\Fixtures\ObservationFixtures;
 use Tests\Fixtures\ScoreFixtures;
@@ -30,10 +35,13 @@ use VirgilDotCodes\Langfuse\Dto\SpanBody;
 use VirgilDotCodes\Langfuse\Dto\TextPrompt;
 use VirgilDotCodes\Langfuse\Dto\TraceBody;
 use VirgilDotCodes\Langfuse\Dto\Usage;
+use VirgilDotCodes\Langfuse\Enums\ObservationLevel;
+use VirgilDotCodes\Langfuse\Enums\ObservationType;
 use VirgilDotCodes\Langfuse\Exceptions\PromptNotFoundException;
 use VirgilDotCodes\Langfuse\Prompt\CurrentPromptRegistry;
 use VirgilDotCodes\Langfuse\Testing\LangfuseFake;
-use VirgilDotCodes\Langfuse\Tracing\CompletedObservation;
+use VirgilDotCodes\Langfuse\Testing\RecordedObservation;
+use VirgilDotCodes\Langfuse\Tracing\LangfuseSpanProcessor;
 
 it('records traces as soon as they are created', function () {
     $fake = new LangfuseFake();
@@ -136,9 +144,124 @@ it('exposes the exported observations', function () {
     $fake->score(new ScoreBody(traceId: 'abcdefabcdefabcdefabcdefabcdefab', name: 'quality'));
 
     expect($fake->observations())->toHaveCount(1)
-        ->and($fake->observations()[0])->toBeInstanceOf(CompletedObservation::class)
+        ->and($fake->observations()[0])->toBeInstanceOf(RecordedObservation::class)
         ->and($fake->observations()[0]->name())->toBe('chat')
         ->and($fake->scores())->toHaveCount(1);
+});
+
+it('reads each recorded observation as Langfuse receives it', function () {
+    $fake = new LangfuseFake();
+
+    $trace = $fake->trace(new TraceBody(name: 'test', metadata: ['tenant' => 'acme']));
+    $trace->generation(new GenerationBody(name: 'chat', input: ['q' => 'hi'], metadata: ['attempt' => 2]))
+        ->end(output: 'answer', statusMessage: 'slow', level: ObservationLevel::WARNING);
+    $trace->end();
+
+    [$generation, $root] = $fake->observations();
+
+    expect($generation->type())->toBe(ObservationType::Generation)
+        ->and($generation->level())->toBe(ObservationLevel::WARNING)
+        ->and($generation->statusMessage())->toBe('slow')
+        ->and($generation->isRoot())->toBeFalse()
+        ->and($generation->traceId())->toBe($trace->getId())
+        ->and($generation->parentSpanId())->toBe($trace->getRootObservationId())
+        ->and($generation->input())->toBe('{"q":"hi"}')
+        ->and($generation->output())->toBe('answer')
+        ->and($generation->metadata())->toBe(['attempt' => 2])
+        ->and($generation->attributes())->toHaveKey('langfuse.trace.name', 'test')
+        ->and($root->isRoot())->toBeTrue()
+        ->and($root->spanId())->toBe($trace->getRootObservationId())
+        ->and($root->parentSpanId())->toBeNull()
+        ->and($root->level())->toBeNull()
+        ->and($root->metadata())->toBe(['tenant' => 'acme']);
+});
+
+it('reads the local root of a trace continued from a remote parent as the root, with the trace\'s metadata', function (bool $claimed) {
+    $traceId = '0af7651916cd43dd8448eb211c80319c';
+    $context = Span::wrap(SpanContext::createFromRemoteParent($traceId, 'b7ad6b7169203331', TraceFlags::SAMPLED))
+        ->storeInContext(Context::getRoot());
+
+    if ($claimed) {
+        $context = Baggage::getBuilder()
+            ->set(LangfuseSpanProcessor::TRACE_ID_BAGGAGE_KEY, $traceId)
+            ->build()
+            ->storeInContext($context);
+    }
+
+    $scope = $context->activate();
+
+    try {
+        $fake = new LangfuseFake();
+        $trace = $fake->trace(new TraceBody(name: 'continued', metadata: ['queue' => 'default']));
+        $trace->end();
+    } finally {
+        $scope->detach();
+    }
+
+    $root = array_values(array_filter(
+        $fake->observations(),
+        fn(RecordedObservation $observation): bool => $observation->spanId() === $trace->getRootObservationId(),
+    ));
+
+    expect($root)->toHaveCount(1)
+        ->and($root[0]->traceId())->toBe($traceId)
+        ->and($root[0]->isRoot())->toBeTrue()
+        ->and($root[0]->metadata())->toBe(['queue' => 'default']);
+})->with([
+    'unclaimed' => false,
+    'claimed by the baggage for its trace' => true,
+]);
+
+it('keeps what it recorded after shutdown', function () {
+    $fake = new LangfuseFake();
+
+    $fake->trace(new TraceBody(name: 'test'))->span(new SpanBody(name: 'work'))->end();
+    $fake->score(new ScoreBody(name: 'quality', value: 1.0));
+
+    $fake->shutdown();
+
+    expect($fake->observations())->toHaveCount(2)
+        ->and($fake->scores())->toHaveCount(1);
+
+    $fake->assertTraceEnded('test')->assertSpanEnded('work');
+});
+
+it('masks what it exports with its own mask', function () {
+    $fake = new LangfuseFake();
+    $fake->mask(fn(mixed $value): string => '[redacted]');
+
+    $fake->trace(new TraceBody(name: 'test', input: 'secret'))->end();
+
+    $span = $fake->exported()[0]['resourceSpans'][0]['scopeSpans'][0]['spans'][0];
+    $input = array_values(array_filter($span['attributes'], fn(array $a): bool => $a['key'] === 'langfuse.observation.input'));
+
+    expect($input[0]['value']['stringValue'])->toBe('[redacted]');
+});
+
+it('drops a span its mask throws on and still exports the clean sibling, outside a Laravel application', function () {
+    $fake = new LangfuseFake();
+    $fake->mask(function (mixed $value): string {
+        if ($value === 'unmaskable') {
+            throw new RuntimeException('mask failed');
+        }
+
+        return '[redacted]';
+    });
+
+    $trace = $fake->trace(new TraceBody(name: 'test'));
+    $trace->span(new SpanBody(name: 'broken', input: 'unmaskable'))->end();
+    $trace->span(new SpanBody(name: 'clean', input: 'secret'))->end();
+
+    $names = array_column($fake->exported()[0]['resourceSpans'][0]['scopeSpans'][0]['spans'], 'name');
+
+    expect($names)->toBe(['clean']);
+});
+
+it('creates trace ids like the real client', function () {
+    $fake = new LangfuseFake();
+
+    expect($fake->createTraceId())->toMatch('/^[0-9a-f]{32}$/')
+        ->and($fake->createTraceId('order-42'))->toBe(IdGenerator::traceIdFromSeed('order-42'));
 });
 
 it('asserts on the contents of an exported observation', function () {
@@ -147,9 +270,9 @@ it('asserts on the contents of an exported observation', function () {
     $trace = $fake->trace(new TraceBody(name: 'test', userId: 'user-1'));
     $trace->generation(new GenerationBody(name: 'chat', model: 'gpt-4'))->end(output: 'answer');
 
-    $fake->assertObservationHas('chat', function (CompletedObservation $observation): bool {
-        return $observation->body->model === 'gpt-4'
-            && $observation->context->body()->userId === 'user-1';
+    $fake->assertObservationHas('chat', function (RecordedObservation $observation): bool {
+        return $observation->attribute('langfuse.observation.model.name') === 'gpt-4'
+            && $observation->attribute('user.id') === 'user-1';
     });
 });
 
@@ -252,6 +375,21 @@ it('supports full trace flow', function () {
         ->assertGenerationEnded('llm-call')
         ->assertScoreCreated('quality')
         ->assertEventCreated('user-action');
+});
+
+it('records a generation score against the span recorded for that generation', function () {
+    $fake = new LangfuseFake();
+
+    $trace = $fake->trace(new TraceBody(name: 'scored'));
+    $generation = $trace->generation(new GenerationBody(name: 'llm'));
+    $generation->end();
+    $generation->score(new ScoreBody(name: 'relevance', value: 0.8));
+
+    $recorded = array_values(array_filter($fake->observations(), fn(RecordedObservation $observation): bool => $observation->name() === 'llm'))[0];
+
+    expect($fake->scores())->toHaveCount(1)
+        ->and($fake->scores()[0]->traceId)->toBe($recorded->traceId())
+        ->and($fake->scores()[0]->observationId)->toBe($recorded->spanId());
 });
 
 it('chains assertions fluently', function () {

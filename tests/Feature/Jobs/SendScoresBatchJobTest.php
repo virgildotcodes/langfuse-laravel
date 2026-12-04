@@ -4,8 +4,13 @@ declare(strict_types=1);
 
 use Illuminate\Contracts\Queue\Job as QueueJobContract;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Queue\WorkerOptions;
+use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Queue;
+use Tests\Support\LangfuseTestState;
 use VirgilDotCodes\Langfuse\Contracts\ScoreApiClientInterface;
 use VirgilDotCodes\Langfuse\Exceptions\LangfuseExportRetryException;
 use VirgilDotCodes\Langfuse\Jobs\SendScoresBatchJob;
@@ -17,10 +22,11 @@ beforeEach(function () {
         'langfuse.public_key' => 'pk-queued',
         'langfuse.secret_key' => 'sk-queued',
         'langfuse.base_url' => 'https://queued-scores.langfuse.com',
+        // A sync connection under a name of its own, so nothing can rely on it being called "sync".
+        'queue.connections.inline' => ['driver' => 'sync'],
     ]);
 
-    $this->app->forgetInstance(\VirgilDotCodes\Langfuse\Config\LangfuseConfig::class);
-    $this->app->forgetInstance(ScoreApiClientInterface::class);
+    LangfuseTestState::freshConfig($this->app);
 });
 
 /**
@@ -98,6 +104,36 @@ it('honours Retry-After seconds', function () {
 
     attemptScoresJob($job);
 });
+
+it('releases a rate-limited score batch on a database queue for at most five minutes', function () {
+    $this->loadLaravelMigrations();
+    $this->travelTo('2026-12-03 12:00:00');
+    Log::spy();
+    Http::fake([QUEUED_SCORES_URL => Http::response('slow down', 429, ['Retry-After' => '86400'])]);
+
+    Queue::connection('database')->push(new SendScoresBatchJob(encodedQueuedScoreItems()));
+    app('queue.worker')->runNextJob('database', 'default', new WorkerOptions());
+
+    $row = DB::table('jobs')->sole();
+
+    expect((int) $row->attempts)->toBe(1)
+        ->and((int) $row->available_at)->toBe(now()->getTimestamp() + 300);
+});
+
+it('reports a score batch a sync queue cannot retry instead of throwing', function (array $headers) {
+    Log::spy();
+    Http::fake([QUEUED_SCORES_URL => Http::response('slow down', 429, $headers)]);
+
+    Bus::dispatch((new SendScoresBatchJob(encodedQueuedScoreItems()))->onConnection('inline'));
+
+    Log::shouldHaveReceived('warning')
+        ->with('Langfuse batch dropped: a sync queue cannot retry', ['status' => 429, 'scores' => 2])
+        ->once();
+    Log::shouldNotHaveReceived('warning', ['Langfuse score batch failed permanently', Mockery::any()]);
+})->with([
+    'with Retry-After' => [['Retry-After' => '30']],
+    'without Retry-After' => [[]],
+]);
 
 it('does not retry on 500, 4xx or 207', function (int $status, mixed $body) {
     Log::spy();
