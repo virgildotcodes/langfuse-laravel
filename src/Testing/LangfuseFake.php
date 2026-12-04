@@ -71,6 +71,8 @@ class LangfuseFake implements LangfuseClientInterface
 
     private bool $shuttingDown = false;
 
+    private bool $authCheckPasses = true;
+
     /** @var array<PromptInterface> */
     private array $promptResponses = [];
 
@@ -302,6 +304,24 @@ class LangfuseFake implements LangfuseClientInterface
     public function isEnabled(): bool
     {
         return true;
+    }
+
+    /**
+     * True, like a real client with valid keys, until failAuthCheck().
+     */
+    public function authCheck(): bool
+    {
+        return $this->authCheckPasses;
+    }
+
+    /**
+     * Makes authCheck() return false, like a real client whose keys Langfuse rejects.
+     */
+    public function failAuthCheck(): self
+    {
+        $this->authCheckPasses = false;
+
+        return $this;
     }
 
     public function prompt(

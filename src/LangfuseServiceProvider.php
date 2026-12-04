@@ -25,6 +25,7 @@ use VirgilDotCodes\Langfuse\Api\ExperimentApiClient;
 use VirgilDotCodes\Langfuse\Api\MetricsApiClient;
 use VirgilDotCodes\Langfuse\Api\ObservationApiClient;
 use VirgilDotCodes\Langfuse\Api\OtelTraceApiClient;
+use VirgilDotCodes\Langfuse\Api\ProjectApiClient;
 use VirgilDotCodes\Langfuse\Api\PromptApiClient;
 use VirgilDotCodes\Langfuse\Api\ScoreApiClient;
 use VirgilDotCodes\Langfuse\Batch\NullScoreBatcher;
@@ -40,6 +41,7 @@ use VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\MetricsApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\ObservationApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\OtelTraceApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\ProjectApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\PromptApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\PromptCacheInterface;
 use VirgilDotCodes\Langfuse\Contracts\ScoreApiClientInterface;
@@ -275,6 +277,7 @@ class LangfuseServiceProvider extends ServiceProvider
         $this->app->singleton(DatasetApiClientInterface::class, DatasetApiClient::class);
         $this->app->singleton(DatasetItemApiClientInterface::class, DatasetItemApiClient::class);
         $this->app->singleton(ExperimentApiClientInterface::class, ExperimentApiClient::class);
+        $this->app->singleton(ProjectApiClientInterface::class, ProjectApiClient::class);
 
         $this->app->scoped(OpenObservationRegistry::class);
 

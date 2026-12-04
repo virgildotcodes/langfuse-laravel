@@ -10,6 +10,37 @@ The package writes observations to the OTLP endpoint
 `POST /api/public/otel/v1/traces` and, since 0.5.0, scores to
 `POST /api/public/scores`. It no longer uses the deprecated ingestion endpoint.
 
+### Check your keys first
+
+`Langfuse::authCheck()` asks Langfuse (`GET /api/public/projects`) whether the
+configured keys belong to a project. Run it from `php artisan tinker`:
+
+```php
+VirgilDotCodes\Langfuse\LangfuseFacade::authCheck(); // true: the keys and LANGFUSE_BASE_URL are right
+```
+
+It never throws. `false` without a request means Langfuse is disabled
+(`LANGFUSE_ENABLED=false`). Otherwise it logs one warning saying why, never the
+keys:
+
+```
+[2026-12-04] local.WARNING: Langfuse auth check failed {"project":"default","status":401}
+```
+
+- `"status":401` or `403` - the keys are wrong, or belong to another region or
+  instance than `LANGFUSE_BASE_URL`.
+- `"status":3xx` or `404` - `LANGFUSE_BASE_URL` does not point at Langfuse; redirects
+  are not followed.
+- `"failure":"missing_credentials"` - `LANGFUSE_PUBLIC_KEY` or `LANGFUSE_SECRET_KEY`
+  is empty (often a cached config: run `php artisan config:clear`).
+- `"failure":"connection"` or `"timeout"` - Langfuse could not be reached within
+  `LANGFUSE_REQUEST_TIMEOUT`.
+- `"failure":"invalid_response"` - something answered 2xx but did not name a
+  project, such as a proxy or a login page.
+
+Every call sends one request, uncached, so use it to diagnose a setup or in a
+deploy check, not on every request. `OTEL_SDK_DISABLED` does not affect it.
+
 ### Nothing appears in Langfuse
 
 **In v4 an observation is only sent when it ends.** Nothing is queued while the

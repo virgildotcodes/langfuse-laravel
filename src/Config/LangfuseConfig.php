@@ -143,6 +143,11 @@ readonly class LangfuseConfig
         return rtrim($this->baseUrl, '/') . '/api/public/otel/v1/traces';
     }
 
+    public function projectsUrl(): string
+    {
+        return rtrim($this->baseUrl, '/') . '/api/public/projects';
+    }
+
     public function scoresUrl(?string $scoreId = null): string
     {
         $url = rtrim($this->baseUrl, '/') . '/api/public/scores';

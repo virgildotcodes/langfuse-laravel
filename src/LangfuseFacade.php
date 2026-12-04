@@ -43,6 +43,7 @@ use VirgilDotCodes\Langfuse\Tracing\LangfuseTracing;
  * @method static void flush()
  * @method static void shutdown(bool $failed = false)
  * @method static bool isEnabled()
+ * @method static bool authCheck()
  * @method static \VirgilDotCodes\Langfuse\Contracts\PromptInterface prompt(string $name, ?int $version = null, ?string $label = null, string|array<int, array<string, mixed>>|null $fallback = null)
  * @method static \VirgilDotCodes\Langfuse\Contracts\PromptInterface|null createPrompt(\VirgilDotCodes\Langfuse\Dto\CreatePromptBody $body)
  * @method static \VirgilDotCodes\Langfuse\Dto\PromptListResponse|null listPrompts(?string $name = null, ?string $label = null, ?int $page = null, ?int $limit = null)

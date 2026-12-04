@@ -171,6 +171,15 @@ interface LangfuseClientInterface
     public function isEnabled(): bool;
 
     /**
+     * Asks Langfuse whether the keys are valid: true only when they name a
+     * project. Every call sends one request, so use it to diagnose a setup
+     * rather than on every request. Never throws: a rejection, an unexpected
+     * answer or a network failure returns false and logs one warning. False
+     * without a request when Langfuse is disabled or a key is missing.
+     */
+    public function authCheck(): bool;
+
+    /**
      * @param string|array<int, array<string, mixed>>|null $fallback
      */
     public function prompt(

@@ -8,13 +8,16 @@ use Closure;
 use Illuminate\Container\Container;
 use Illuminate\Support\Facades\Log;
 use Throwable;
+use VirgilDotCodes\Langfuse\Api\ProjectApiClient;
 use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
+use VirgilDotCodes\Langfuse\Config\ProjectsConfig;
 use VirgilDotCodes\Langfuse\Contracts\DatasetApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\DatasetItemApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\ExperimentApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\MetricsApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\ObservationApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\ProjectApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\PromptApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\PromptInterface;
 use VirgilDotCodes\Langfuse\Contracts\ScoreApiClientInterface;
@@ -68,6 +71,8 @@ class LangfuseClient implements LangfuseClientInterface
 
     private readonly ActiveObservations $activeObservations;
 
+    private readonly ProjectApiClientInterface $projectApiClient;
+
     public function __construct(
         private readonly ScoreBatcherInterface $batcher,
         private readonly LangfuseTracing $tracing,
@@ -83,7 +88,9 @@ class LangfuseClient implements LangfuseClientInterface
         private readonly OpenObservationRegistry $registry = new OpenObservationRegistry(),
         private readonly CurrentPromptRegistry $promptRegistry = new CurrentPromptRegistry(),
         private readonly TraceContextResolverInterface $contextResolver = new NullTraceContextResolver(),
+        ?ProjectApiClientInterface $projectApiClient = null,
     ) {
+        $this->projectApiClient = $projectApiClient ?? new ProjectApiClient($this->config);
         $this->currentTrace = new NullLangfuseTrace();
         $this->activeObservations = new ActiveObservations(
             $this->registry,
@@ -345,6 +352,11 @@ class LangfuseClient implements LangfuseClientInterface
     public function isEnabled(): bool
     {
         return $this->config->enabled;
+    }
+
+    public function authCheck(): bool
+    {
+        return $this->projectApiClient->authCheck(ProjectsConfig::DEFAULT);
     }
 
     public function prompt(

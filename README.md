@@ -75,6 +75,16 @@ LANGFUSE_PUBLIC_KEY=pk-lf-...
 LANGFUSE_SECRET_KEY=sk-lf-...
 ```
 
+Check them, from `php artisan tinker` say:
+
+```php
+use VirgilDotCodes\Langfuse\LangfuseFacade as Langfuse;
+
+Langfuse::authCheck(); // true when Langfuse accepts the keys
+```
+
+It never throws: `false` comes with a `Langfuse auth check failed` warning in the log saying why. It sends a request every time, so keep it out of your request path.
+
 Already running OpenTelemetry? Add `Langfuse::spanProcessor()` to your own tracer provider and hand it over with `Langfuse::useTracerProvider($provider)` - see [Using your own OpenTelemetry provider](docs/tracing.md#using-your-own-opentelemetry-provider).
 
 Upgrading from 0.5? See [Upgrading to 0.6](docs/upgrade-to-0.6.md).
