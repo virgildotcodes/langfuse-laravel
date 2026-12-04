@@ -22,15 +22,15 @@ An observation only reaches the span processor when it ends, so nothing is queue
 
 ## Units of work
 
-Each request, and each queue job attempt - completed, failed or released for retry - is a unit of work. When one ends (Laravel terminates, or the worker finishes the attempt), Langfuse:
+Each request, and each queue job attempt - completed, failed or released for retry - is a unit of work. When one ends (Laravel terminates, or the worker finishes the attempt), Langfuse, for every [project](tracing.md#several-projects) the unit of work used, at once:
 
-1. ends every observation that is still open, so a request or job that forgot to call `end()` still produces complete data. They end as `WARNING` with the status message `ended by shutdown`; after a failed job attempt, as `ERROR` with `ended by shutdown after a failure`;
-2. exports the ended spans and sends the buffered scores;
-3. resets the current trace and any prompt not yet linked to a generation, so the next unit of work starts clean.
+1. ends every observation that is still open, each once, most recently opened first across projects, so a request or job that forgot to call `end()` still produces complete data. They end as `WARNING` with the status message `ended by shutdown`; after a failed job attempt, as `ERROR` with `ended by shutdown after a failure`;
+2. sends each project's buffered scores, then exports the ended spans of every project in one flush;
+3. restores the context active observations replaced, and resets each project's current trace and any prompt not yet linked to a generation, so the next unit of work starts clean.
 
-An observation that throws while being ended is logged as a warning and the others still end; a failed span or score flush is logged and does not stop the other. A shutdown started again from inside one - by an export job that runs inline, say - returns at once.
+An observation that throws while being ended is logged as a warning and the others still end; a failed span or score flush is logged and does not stop the others, so one project's failure does not keep another's data from being sent. A shutdown started again from inside one - by an export job that runs inline, say - returns at once.
 
-Only a unit of work that used Langfuse is shut down this way. Creating a trace, opening an observation or sending a score marks the application (under Octane, the request's own sandbox) as using it, the fake marks it the same way and when `Langfuse::fake()` installs it, and the shutdown clears the mark; work after a manual `Langfuse::shutdown()` marks it again. A unit of work that never used Langfuse constructs nothing - no client and no span processor. If other libraries traced spans through a span processor that already exists, those spans are flushed, and that is all.
+Only a unit of work that used Langfuse is shut down this way, and only the projects it used. Creating a trace, opening an observation or sending a score marks the application (under Octane, the request's own sandbox) as using that project, the fake marks it the same way and when `Langfuse::fake()` installs it, and the shutdown clears the mark; work after a manual `Langfuse::shutdown()` marks it again. A unit of work that never used Langfuse constructs nothing - no client and no span processor - and a project nothing used builds no client, exporter or API client. If other libraries traced spans through a span processor that already exists, those spans are flushed, and that is all.
 
 The span processor and tracer provider live as long as the worker: every unit of work flushes them, none shuts them down, so the next request or job exports through the same ones.
 
@@ -47,6 +47,8 @@ To end everything still open and then flush - what those hooks do, and what a lo
 ```php
 Langfuse::shutdown();
 ```
+
+Both act on one project: the [project in use](tracing.md#the-project-in-use), or the one you select. `Langfuse::project('team-eu')->flush()` exports `team-eu`'s ended spans and sends its buffered scores, leaving every other project's buffered. `Langfuse::project('team-eu')->shutdown()` ends the observations `team-eu`'s client opened, flushes `team-eu` and restores the context its own active observations replaced; other projects' observations, and the contexts they made current, stay as they are until they end or the unit of work does. With several projects, a long-running command calls `shutdown()` on each project it used.
 
 ## Request size
 
@@ -70,7 +72,7 @@ By default, batches are sent synchronously during the request. To dispatch them 
 LANGFUSE_QUEUE=langfuse
 ```
 
-The SDK then dispatches `SendOtelBatchJob` for the observations and `SendScoresBatchJob` for the scores, onto that queue. You get persistence, retries, and non-blocking flushes from your existing queue infrastructure. Splitting happens before dispatch, so a queued payload stays bounded: spans and score arrays are split so each job fits `LANGFUSE_QUEUE_MAX_PAYLOAD_BYTES` (900 KiB by default, under the 1 MB some queues such as SQS accept). A job is sized as its serialized form inside the queue's JSON payload plus a 2 KiB allowance for the rest of the envelope. A score or span too large to fit in a job on its own is logged and dropped; the rest of its batch is still queued.
+The SDK then dispatches `SendOtelBatchJob` for the observations and `SendScoresBatchJob` for the scores, onto that queue. Each job carries the name of its [project](configuration.md#several-projects), never its keys: the worker sends it with the keys and base URL that project has in the worker's own config. A job queued before 0.7, with no name, is the default project's. You get persistence, retries, and non-blocking flushes from your existing queue infrastructure. Splitting happens before dispatch, so a queued payload stays bounded: spans and score arrays are split so each job fits `LANGFUSE_QUEUE_MAX_PAYLOAD_BYTES` (900 KiB by default, under the 1 MB some queues such as SQS accept). A job is sized as its serialized form inside the queue's JSON payload plus a 2 KiB allowance for the rest of the envelope. A score or span too large to fit in a job on its own is logged and dropped; the rest of its batch is still queued.
 
 What other payload hooks add to every job - a large [Laravel Context](https://laravel.com/docs/context), say - is not known before dispatch and can still push a payload past the budget. Where the queue exposes the final payload when the job is queued (the database, Redis and SQS drivers do), the package logs a warning for a Langfuse job whose payload is over the budget; it is queued all the same.
 
@@ -83,6 +85,8 @@ Both jobs try three times with a `10, 60, 300` second backoff and only retry wha
 - A partial success (an OTLP `partialSuccess`, or a scores `207` listing rejected scores) is logged and never retried.
 
 A retried score job resends the same score ids and timestamps, so it overwrites rather than duplicates.
+
+A job whose project the worker's config no longer names is dropped with one warning - `Langfuse OTLP batch dropped: its project is not configured` with `project` and `spans`, or `Langfuse score batch dropped: its project is not configured` with `project` and `scores` - without a request, a retry or a failed job.
 
 ## Failure handling
 

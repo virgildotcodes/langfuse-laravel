@@ -14,5 +14,5 @@ final class Version
 
     public const SDK_LANGUAGE = 'php';
 
-    public const SDK_VERSION = '0.6.0';
+    public const SDK_VERSION = '0.7.0';
 }

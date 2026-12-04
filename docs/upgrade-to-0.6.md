@@ -309,4 +309,4 @@ After deploying, check one real trace in the Langfuse UI:
 
 ---
 
-Previous: [Upgrading to 0.4](upgrade-to-0.4.md)
+Previous: [Upgrading to 0.4](upgrade-to-0.4.md) | Next: [Upgrading to 0.7](upgrade-to-0.7.md)

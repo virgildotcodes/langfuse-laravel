@@ -5,6 +5,87 @@ All notable changes to `virgildotcodes/langfuse-laravel` are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0] - Unreleased
+
+One application can send to several Langfuse projects, each with its own keys and
+base URL, and `authCheck()` checks a project's keys. Facade calls, the integrations
+and other libraries' spans follow the project in use; an application with one project
+sends everything to the `default` project as before. Queued jobs carry the project's
+name: upgrade and restart queue workers before code queues work for a named project.
+See [docs/upgrade-to-0.7.md](docs/upgrade-to-0.7.md) for the migration guide.
+
+Compatibility: unchanged from 0.6.0 - Langfuse Cloud and self-hosted **v4.59.0+**;
+PHP 8.3-8.5; Laravel 12.x and 13.x; laravel/ai ^1.0; neuron-core/neuron-ai ^4.0;
+prism-php/prism 0.100-0.103; `open-telemetry/api` ^1.13, `open-telemetry/context`
+^1.4, `open-telemetry/sdk` ^1.18, `open-telemetry/exporter-otlp` ^1.6.
+
+### Added
+
+- **Several projects** - a `projects` array in `config/langfuse.php` adds named
+  projects, each with `public_key`, `secret_key` and `base_url`; the top-level keys
+  are the `default` project, and every other setting is shared.
+  `Langfuse::project('name')` returns that project's client, with traces,
+  observations, scores, prompts, the read API, `flush()`, `shutdown()` and
+  `authCheck()` sent with its keys to its base URL.
+- **The project in use** - inside a project's `observe()` or
+  `startActiveObservation()`, facade calls that name no project, the request
+  middleware and the Prism, Laravel AI and Neuron AI integrations record into that
+  project, and an integration keeps the project it started in until its call ends.
+- **Routing** - one `Langfuse::spanProcessor()` routes each span to one project:
+  the package's spans to their client's project, other libraries' spans to their
+  parent's, and a library span with no package ancestor to the project in use, the
+  default project outside one. Each project's pipeline is built when its first span
+  ends, so an unused project builds nothing.
+- **Queued jobs carry the project** - an application job queued in a named project
+  runs in it on the worker, even with OpenTelemetry disabled, and the export jobs
+  name their project and are sent with the worker's keys for it. A job naming a
+  project the worker does not have runs with Langfuse recording switched off; an
+  export job for one is dropped with a warning.
+- **`authCheck()`** on the client, the fake and the facade - one
+  `GET /api/public/projects`, uncached, redirects not followed. It never throws:
+  `false` comes with one `Langfuse auth check failed` warning giving the project and
+  the status or a `failure` (`missing_credentials`, `connection`, `timeout`,
+  `invalid_response`, `error`), never the keys; with `LANGFUSE_ENABLED=false` it
+  returns `false` without a request.
+- **Per-project fakes** - while faked, `Langfuse::project('name')` is that project's
+  own fake, for any well-formed name; `failAuthCheck()` makes a fake's
+  `authCheck()` return `false`.
+- Package spans carry the instrumentation scope attribute `langfuse.project`.
+
+### Changed
+
+- **Units of work** end every project they used at once: every open observation once,
+  most recently opened first, then each project's scores, then one span flush. A
+  client's own `flush()` and `shutdown()` act on its project only, and its shutdown
+  ends only the observations it opened and detaches only the contexts it attached.
+- **Trace claims are per project** - a `langfuse_trace_id` claim keeps a root from
+  being an app root only in the project it was made for. With several projects, a
+  claim on an incoming request is ignored and not passed on. Entering another
+  project's work keeps the OpenTelemetry trace but drops the outer project's claim,
+  propagated attributes and current observation.
+- **Prompts** - each project has its own prompt manager and pending prompt link; all
+  share one cache, a named project's entries under keys prefixed `project:<name>:`.
+- `setCurrentTrace()` throws an `InvalidArgumentException` for a trace of another
+  project.
+- `SendOtelBatchJob` and `SendScoresBatchJob` take the project name and resolve their
+  sender through `ProjectServices`; jobs queued by 0.5.0 and 0.6.0 drain to the
+  default project. `LangfuseSpanExporter` takes the project name, and
+  `LangfuseMiddleware` resolves the project in use instead of taking a client.
+- `Version::SDK_VERSION` is `0.7.0`.
+
+### Fixed
+
+- The exporter's own OTLP posts and score writes are no longer exported to Langfuse
+  when the HTTP client's scope is in `LANGFUSE_EXPORT_SCOPE_PREFIXES`, which made
+  every export produce another
+  ([#33](https://github.com/virgildotcodes/langfuse-laravel/issues/33)).
+- `Langfuse::fake()` installed while a real observation is active no longer opens its
+  observations through the real handle, sending them to Langfuse
+  ([#34](https://github.com/virgildotcodes/langfuse-laravel/issues/34)).
+- An observation opened through a retained fake handle after `shutdown()` is ended at
+  the end of the request or job, as with the real client
+  ([#47](https://github.com/virgildotcodes/langfuse-laravel/issues/47)).
+
 ## [0.6.0] - 2026-12-04
 
 Tracing runs on the OpenTelemetry PHP SDK. Every trace, span, generation and event

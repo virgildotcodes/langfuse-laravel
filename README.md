@@ -44,13 +44,14 @@ Observations are batched and flushed automatically. Zero-code auto-instrumentati
 - **Prompt management** - fetch, cache, compile, create, and list prompts with stale-while-revalidate caching
 - **Auto-instrumentation** - zero-code tracing for Prism, Laravel AI, and Neuron AI
 - **Automatic batching** - ended spans and scores sent in batches, with optional async dispatch via Laravel queues and trace sampling
+- **Several projects** - send different parts of an application to different Langfuse projects, each with its own keys and base URL
 - **Production-ready** - Octane compatible, graceful degradation, auto-end and auto-flush on shutdown, testing fakes
 
 ## Installation
 
 Requires PHP 8.3+ and Laravel 12 or 13. Tracing runs on the [OpenTelemetry PHP SDK](https://opentelemetry.io/docs/languages/php/), installed with the package. No PHP extensions beyond the core `hash`, `random_bytes` and `json`; `zlib` is only needed when you turn on `LANGFUSE_COMPRESSION`. The `protobuf` extension is optional, but if it is installed it must be 4.31 or newer (older versions conflict with the OpenTelemetry protobuf package).
 
-**Compatibility (0.6.0).** Traces go over OpenTelemetry (OTLP/JSON), scores to `POST /api/public/scores`, and reads use the v2/v3 APIs:
+**Compatibility (0.7.0).** Traces go over OpenTelemetry (OTLP/JSON), scores to `POST /api/public/scores`, and reads use the v2/v3 APIs:
 
 | Dependency | Supported |
 |---|---|
@@ -83,17 +84,41 @@ use VirgilDotCodes\Langfuse\LangfuseFacade as Langfuse;
 Langfuse::authCheck(); // true when Langfuse accepts the keys
 ```
 
-It never throws: `false` comes with a `Langfuse auth check failed` warning in the log saying why. It sends a request every time, so keep it out of your request path.
+It never throws: `false` comes with a `Langfuse auth check failed` warning in the log saying why - the status Langfuse answered, or a `failure` of `missing_credentials`, `connection`, `timeout`, `invalid_response` or `error` - never the keys. It sends a request every time, so keep it out of your request path.
 
 Already running OpenTelemetry? Add `Langfuse::spanProcessor()` to your own tracer provider and hand it over with `Langfuse::useTracerProvider($provider)` - see [Using your own OpenTelemetry provider](docs/tracing.md#using-your-own-opentelemetry-provider).
 
-Upgrading from 0.5? See [Upgrading to 0.6](docs/upgrade-to-0.6.md).
+Upgrading from 0.6? See [Upgrading to 0.7](docs/upgrade-to-0.7.md). From 0.5? See [Upgrading to 0.6](docs/upgrade-to-0.6.md) first.
 
 Optionally publish the configuration file:
 
 ```bash
 php artisan vendor:publish --tag=langfuse-config
 ```
+
+### Several projects
+
+The keys above are the `default` project. Add further Langfuse projects to the `projects` array of the published `config/langfuse.php`:
+
+```php
+'projects' => [
+    'team-eu' => [
+        'public_key' => env('LANGFUSE_TEAM_EU_PUBLIC_KEY', ''),
+        'secret_key' => env('LANGFUSE_TEAM_EU_SECRET_KEY', ''),
+        'base_url' => env('LANGFUSE_TEAM_EU_BASE_URL', 'https://cloud.langfuse.com'),
+    ],
+],
+```
+
+`Langfuse::project('team-eu')` is that project's client. Inside its `observe()`, facade calls that name no project, the integrations and other libraries' spans record into `team-eu` too, as do the jobs queued there:
+
+```php
+Langfuse::project('team-eu')->authCheck();
+
+Langfuse::project('team-eu')->observe('answer', fn() => $agent->run($question));
+```
+
+Everything else goes to the default project. See [Several projects](docs/tracing.md#several-projects).
 
 ## Examples
 
@@ -107,7 +132,7 @@ Working example projects for each integration, maintained upstream for axyr/lara
 
 Full documentation in the [`docs/`](docs/README.md) directory:
 
-- [Configuration](docs/configuration.md) - env vars, config publishing
+- [Configuration](docs/configuration.md) - env vars, config publishing, several projects
 - [Tracing](docs/tracing.md) - traces, active observations, propagated attributes, your own OpenTelemetry provider, masking
 - [Generations](docs/generations.md) - LLM generation tracking, usage and cost
 - [Spans and Events](docs/spans-and-events.md) - non-LLM work, event logging
@@ -122,6 +147,7 @@ Full documentation in the [`docs/`](docs/README.md) directory:
 - [Troubleshooting](docs/troubleshooting.md) - Langfuse v4 tracing, common issues
 - [Upgrading to 0.4](docs/upgrade-to-0.4.md) - what changed for Langfuse v4 and what you need to do
 - [Upgrading to 0.6](docs/upgrade-to-0.6.md) - the OpenTelemetry SDK tracing engine and what you need to do
+- [Upgrading to 0.7](docs/upgrade-to-0.7.md) - several Langfuse projects, `authCheck()`, and the rollout order for queued jobs
 
 See the [Changelog](CHANGELOG.md) for release history.
 

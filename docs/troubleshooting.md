@@ -37,6 +37,11 @@ keys:
   `LANGFUSE_REQUEST_TIMEOUT`.
 - `"failure":"invalid_response"` - something answered 2xx but did not name a
   project, such as a proxy or a login page.
+- `"failure":"error"` - anything else kept the request from an answer.
+
+With [several projects](configuration.md#several-projects), check each one with
+`Langfuse::project('team-eu')->authCheck()`; the warning's `project` names the one
+that failed.
 
 Every call sends one request, uncached, so use it to diagnose a setup or in a
 deploy check, not on every request. `OTEL_SDK_DISABLED` does not affect it.

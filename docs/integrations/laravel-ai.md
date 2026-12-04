@@ -81,6 +81,16 @@ $trace->end(output: $response->text);
 
 In a queued job, anything still open is ended and flushed after the attempt. In a long-running CLI command, call `Langfuse::shutdown()` at the end of each unit of work.
 
+## Several projects
+
+An agent invocation records into the [project in use](../tracing.md#the-project-in-use) when it starts (`PromptingAgent`, or `StreamingAgent` once a stream is first iterated) - the default project, or the project whose `observe()` it runs in - and keeps that project until it ends, through failover: its generations, tool spans, the trace it adopts or creates (that project's current trace, which it resets at the end of an invocation it owns) and the pending prompt it links. To record an agent into another project, run it inside that project's work:
+
+```php
+$response = Langfuse::project('team-eu')->observe('support', fn() => (new MyAgent)->prompt('Do something'));
+```
+
+A `LangfuseClientInterface` the container injects into your own classes is the default project's client: use `Langfuse::project('team-eu')`, or work inside that project's `observe()`, to reach another - and set a trace for an agent of `team-eu` with `Langfuse::project('team-eu')->setCurrentTrace()`.
+
 ---
 
 Previous: [Prism Integration](prism.md) | Next: [Neuron AI Integration](neuron-ai.md)
