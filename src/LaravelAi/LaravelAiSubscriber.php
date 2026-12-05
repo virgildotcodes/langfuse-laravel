@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace VirgilDotCodes\Langfuse\LaravelAi;
 
 use Closure;
-use Illuminate\Container\Container;
 use Laravel\Ai\Events\AgentFailed;
 use Laravel\Ai\Events\AgentFailedOver;
 use Laravel\Ai\Events\AgentPrompted;
@@ -18,7 +17,6 @@ use Laravel\Ai\Events\ToolInvoked;
 use Laravel\Ai\Responses\Data\TextUsage;
 use Laravel\Ai\Responses\Data\Usage as LaravelAiUsage;
 use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
-use VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\PromptInterface;
 use VirgilDotCodes\Langfuse\Dto\GenerationBody;
 use VirgilDotCodes\Langfuse\Dto\SpanBody;
@@ -30,6 +28,7 @@ use VirgilDotCodes\Langfuse\Objects\LangfuseGeneration;
 use VirgilDotCodes\Langfuse\Objects\LangfuseSpan;
 use VirgilDotCodes\Langfuse\Objects\LangfuseTrace;
 use VirgilDotCodes\Langfuse\Objects\NullLangfuseTrace;
+use VirgilDotCodes\Langfuse\Projects\ProjectInUse;
 use VirgilDotCodes\Langfuse\Prompt\CurrentPromptRegistry;
 
 class LaravelAiSubscriber
@@ -49,9 +48,16 @@ class LaravelAiSubscriber
     /** @var array<string, PromptInterface> */
     private array $managedPrompts = [];
 
+    /** @var array<string, ProjectInUse> The project each invocation started in, which records it to the end. */
+    private array $projects = [];
+
+    /**
+     * @param ?CurrentPromptRegistry $prompts When null, the pending prompt of
+     *                                        the project each invocation starts in.
+     */
     public function __construct(
         private readonly LangfuseConfig $config,
-        private readonly CurrentPromptRegistry $prompts = new CurrentPromptRegistry(),
+        private readonly ?CurrentPromptRegistry $prompts = null,
     ) {}
 
     /**
@@ -149,7 +155,7 @@ class LaravelAiSubscriber
 
     private function captureManagedPrompt(string $invocationId): void
     {
-        $managedPrompt = $this->prompts->consume();
+        $managedPrompt = $this->projectOf($invocationId)->prompts->consume();
 
         if ($managedPrompt !== null) {
             $this->managedPrompts[$invocationId] = $managedPrompt;
@@ -258,8 +264,10 @@ class LaravelAiSubscriber
     private function endInvocation(string $invocationId, LangfuseTrace $trace): void
     {
         $owned = isset($this->ownedInvocations[$invocationId]);
+        $langfuse = $this->projectOf($invocationId)->client;
 
         unset(
+            $this->projects[$invocationId],
             $this->traces[$invocationId],
             $this->ownedInvocations[$invocationId],
             $this->generations[$invocationId],
@@ -273,7 +281,7 @@ class LaravelAiSubscriber
 
         $trace->end();
 
-        $this->langfuse()->setCurrentTrace(new NullLangfuseTrace());
+        $langfuse->setCurrentTrace(new NullLangfuseTrace());
     }
 
     /**
@@ -318,7 +326,8 @@ class LaravelAiSubscriber
             return $this->traces[$invocationId];
         }
 
-        $existing = $this->langfuse()->currentTrace();
+        $langfuse = $this->projectOf($invocationId)->client;
+        $existing = $langfuse->currentTrace();
 
         if (! $existing instanceof NullLangfuseTrace) {
             $this->traces[$invocationId] = $existing;
@@ -326,8 +335,8 @@ class LaravelAiSubscriber
             return $existing;
         }
 
-        $trace = $this->langfuse()->trace($body());
-        $this->langfuse()->setCurrentTrace($trace);
+        $trace = $langfuse->trace($body());
+        $langfuse->setCurrentTrace($trace);
         $this->traces[$invocationId] = $trace;
         $this->ownedInvocations[$invocationId] = true;
 
@@ -365,15 +374,15 @@ class LaravelAiSubscriber
     }
 
     /**
-     * The client of the current request or job, resolved for each operation:
-     * this listener lives as long as its scope, but is built when the
-     * application boots, before any unit of work has used Langfuse.
+     * The client and pending prompt of the project the invocation started in -
+     * the project in use in the current request or job when its first event
+     * arrives - kept until it ends, so its retries, tools and answer record
+     * into that project too. Resolved per invocation: this subscriber lives as
+     * long as its scope, but is built when the application boots, before any
+     * unit of work has used Langfuse.
      */
-    private function langfuse(): LangfuseClientInterface
+    private function projectOf(string $invocationId): ProjectInUse
     {
-        /** @var LangfuseClientInterface $langfuse */
-        $langfuse = Container::getInstance()->make(LangfuseClientInterface::class);
-
-        return $langfuse;
+        return $this->projects[$invocationId] ??= ProjectInUse::resolve(prompts: $this->prompts);
     }
 }

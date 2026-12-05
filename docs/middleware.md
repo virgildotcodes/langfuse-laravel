@@ -16,6 +16,8 @@ Route::middleware(LangfuseMiddleware::class)->group(function () {
 
 The trace name is set to the route name, or `METHOD /path` as fallback. The authenticated user ID and request metadata are captured automatically.
 
+The trace goes to the [project in use](tracing.md#the-project-in-use) where the middleware runs - the default project, unless the request is handled inside another project's observation - and the route runs in that project, so unqualified facade calls and the integrations record into it. Nothing the caller sends chooses the project.
+
 The trace's root is the active OpenTelemetry span while the request is handled, so whatever starts a span inside it - `Langfuse::observe()`, an instrumented library, a job you queue, a request sent with [`Http::withLangfuseTracing()`](tracing.md#outgoing-http-requests) - nests under it in the same trace.
 
 The middleware ends the trace's root observation once the response is ready, with the response status as the trace output (`{"status": 200}`). When an exception reaches the middleware, the root ends as an `ERROR` with the exception message and the exception is rethrown.
@@ -29,8 +31,8 @@ Work that happens after the response is sent - `terminate()` middleware, deferre
 A request that arrives with W3C trace context headers continues the caller's trace:
 
 - `traceparent` and `tracestate` make the root the child of the caller's span, in the caller's trace. An invalid `traceparent` is ignored together with its `tracestate`, and the request starts a new trace.
-- `baggage` is kept for everything the request does. A `langfuse_trace_id` entry naming the incoming trace means a Langfuse SDK upstream already sent that trace's root, so this root is not marked as an app root; without it the root is marked as the app root of its trace in Langfuse.
-- The middleware adds `langfuse_trace_id` with the request's trace id to the baggage, so jobs it queues and requests it sends with `Http::withLangfuseTracing()` claim the trace the same way.
+- `baggage` is kept for everything the request does. A `langfuse_trace_id` entry naming the incoming trace means a Langfuse SDK upstream already sent that trace's root, so this root is not marked as an app root; without it the root is marked as the app root of its trace in Langfuse. With [several projects](configuration.md#several-projects) configured, an incoming claim is ignored - it cannot say which project it holds for - so the root is marked, and the claim is not passed on.
+- The middleware adds `langfuse_trace_id` with the request's trace id to the baggage when it sends the root, so jobs it queues and requests it sends with `Http::withLangfuseTracing()` claim the trace the same way, for the request's project (see [Roots and claims](tracing.md#roots-and-claims)).
 - The upstream sampled flag never decides whether Langfuse keeps the trace: the package-owned provider decides by trace id at `LANGFUSE_SAMPLE_RATE`, so a request the caller did not sample is still traced at a rate of 1.
 
 When the application's own OpenTelemetry instrumentation already made its server span active for the request, the middleware does not read the headers again - that instrumentation already did - and the root nests under that span instead. Any other active span - a worker's, say - does not stop the middleware continuing the trace the headers carry.

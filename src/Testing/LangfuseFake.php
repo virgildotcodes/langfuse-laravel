@@ -5,14 +5,18 @@ declare(strict_types=1);
 namespace VirgilDotCodes\Langfuse\Testing;
 
 use Closure;
+use Illuminate\Container\Container;
+use InvalidArgumentException;
 use OpenTelemetry\SDK\Trace\SpanDataInterface;
 use OpenTelemetry\SDK\Trace\SpanExporter\InMemoryExporter;
 use PHPUnit\Framework\Assert;
 use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
+use VirgilDotCodes\Langfuse\Config\ProjectsConfig;
 use VirgilDotCodes\Langfuse\Config\TracingConfig;
 use VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\PromptInterface;
 use VirgilDotCodes\Langfuse\Contracts\TraceContextResolverInterface;
+use VirgilDotCodes\Langfuse\Contracts\UnitOfWorkClientInterface;
 use VirgilDotCodes\Langfuse\Dto\CreatePromptBody;
 use VirgilDotCodes\Langfuse\Dto\IdGenerator;
 use VirgilDotCodes\Langfuse\Dto\PromptFactory;
@@ -21,6 +25,7 @@ use VirgilDotCodes\Langfuse\Dto\ScoreBody;
 use VirgilDotCodes\Langfuse\Dto\TraceBody;
 use VirgilDotCodes\Langfuse\Enums\ObservationType;
 use VirgilDotCodes\Langfuse\Exceptions\PromptNotFoundException;
+use VirgilDotCodes\Langfuse\Objects\CurrentTrace;
 use VirgilDotCodes\Langfuse\Objects\LangfuseGeneration;
 use VirgilDotCodes\Langfuse\Objects\LangfuseSpan;
 use VirgilDotCodes\Langfuse\Objects\LangfuseTrace;
@@ -36,6 +41,7 @@ use VirgilDotCodes\Langfuse\Tracing\EncodedSpans;
 use VirgilDotCodes\Langfuse\Tracing\LangfuseTracing;
 use VirgilDotCodes\Langfuse\Tracing\NullTraceContextResolver;
 use VirgilDotCodes\Langfuse\Tracing\OtlpJsonEncoder;
+use VirgilDotCodes\Langfuse\Tracing\ScopeStack;
 
 /**
  * Test double mirroring the full LangfuseClientInterface; its weighted method
@@ -46,9 +52,14 @@ use VirgilDotCodes\Langfuse\Tracing\OtlpJsonEncoder;
  * observation is recorded the moment it ends, exactly as it would be sent.
  * Nothing leaves the process, and nothing needs a Laravel application.
  *
+ * Langfuse::fake() hands it the application's tracing owner, open observation
+ * registry and scope stack, so the end of the application's unit of work ends
+ * what the fake left open together with everything else, while the fake still
+ * sees and shuts down only its own. A fake built on its own keeps them apart.
+ *
  * @SuppressWarnings("PHPMD.ExcessiveClassComplexity")
  */
-class LangfuseFake implements LangfuseClientInterface
+class LangfuseFake implements LangfuseClientInterface, UnitOfWorkClientInterface
 {
     use AssertsTracing;
     use FakesDatasets;
@@ -71,37 +82,52 @@ class LangfuseFake implements LangfuseClientInterface
 
     private bool $shuttingDown = false;
 
+    private bool $authCheckPasses = true;
+
     /** @var array<PromptInterface> */
     private array $promptResponses = [];
 
     /** @var array<CreatePromptBody> */
     private array $createdPrompts = [];
 
+    /** @var array<string, self> the fakes of other projects, by name */
+    private array $projects = [];
+
+    /** The fake whose project() created this one, which keeps every project's fake. */
+    private ?self $origin = null;
+
     /**
      * @param (Closure(): ((callable(mixed): mixed)|null))|null $mask reads a mask to apply to exported()
      *     when none was set on the fake itself, such as the application's Langfuse::mask()
-     * @param (Closure(): void)|null $markInUse marks the application as using Langfuse whenever the fake traces or scores
-     * @param (Closure(): void)|null $clearInUse clears that mark when the fake shuts down
+     * @param string $project the Langfuse project the fake stands in for
+     * @param LangfuseTracing|null $application the application's tracing owner, on which the fake marks its project in use
+     *     whenever it traces or scores, and whose spans are never the fake's
+     * @param OpenObservationRegistry $registry the unit of work's registry the fake's observations register in
+     * @param ScopeStack $scopes the unit of work's stack the fake's active observations attach to
      */
     public function __construct(
         private readonly CurrentPromptRegistry $promptRegistry = new CurrentPromptRegistry(),
         private readonly ?LangfuseConfig $config = null,
         private readonly TraceContextResolverInterface $contextResolver = new NullTraceContextResolver(),
         private readonly ?Closure $mask = null,
-        private readonly ?Closure $markInUse = null,
-        private readonly ?Closure $clearInUse = null,
+        private readonly string $project = ProjectsConfig::DEFAULT,
+        private readonly ?LangfuseTracing $application = null,
+        private readonly OpenObservationRegistry $registry = new OpenObservationRegistry(),
+        private readonly ScopeStack $scopes = new ScopeStack(),
     ) {
         $this->batcher = new RecordingScoreBatcher();
-        $this->observationRegistry = new OpenObservationRegistry();
+        $this->observationRegistry = $registry->ownedBy();
         $this->currentTrace = new NullLangfuseTrace();
         $this->recorded = new InMemoryExporter();
 
         $this->tracingConfig = self::tracingConfig($config);
-        $this->tracing = LangfuseTracing::recordingTo($this->recorded, $this->tracingConfig);
+        $this->tracing = LangfuseTracing::recordingTo($this->recorded, $this->tracingConfig, $project, $application);
         $this->activeObservations = new ActiveObservations(
             $this->observationRegistry,
             fn(string $name): LangfuseTrace => $this->trace(new TraceBody(name: $name)),
             $this->tracing,
+            $project,
+            $scopes,
         );
     }
 
@@ -136,6 +162,7 @@ class LangfuseFake implements LangfuseClientInterface
             tracing: $this->tracing,
             batcher: $this->batcher,
             registry: $this->observationRegistry,
+            project: $this->project,
         );
     }
 
@@ -163,9 +190,12 @@ class LangfuseFake implements LangfuseClientInterface
         return $this->currentTrace;
     }
 
+    /**
+     * Mirrors LangfuseClient: another project's trace is refused.
+     */
     public function setCurrentTrace(LangfuseTrace $trace): void
     {
-        $this->currentTrace = $trace;
+        $this->currentTrace = CurrentTrace::accepted($this->project, $trace);
     }
 
     public function observe(string $name, callable $fn, ObservationType $asType = ObservationType::Span): mixed
@@ -264,6 +294,21 @@ class LangfuseFake implements LangfuseClientInterface
         $this->batcher->flush();
     }
 
+    public function flushScores(): void
+    {
+        $this->batcher->flush();
+    }
+
+    /**
+     * Mirrors LangfuseClient, except that the observations the fake opened
+     * are kept, so assertions still see them once the unit of work is over.
+     */
+    public function forgetUnitOfWork(): void
+    {
+        $this->currentTrace = new NullLangfuseTrace();
+        $this->promptRegistry->clear();
+    }
+
     /**
      * Mirrors LangfuseClient, except that what was recorded is kept so
      * assertions can still see it.
@@ -280,28 +325,91 @@ class LangfuseFake implements LangfuseClientInterface
             $this->observationRegistry->endAll($failed);
             $this->batcher->flush();
         } finally {
-            $this->activeObservations->detachAll();
-            $this->currentTrace = new NullLangfuseTrace();
-            $this->promptRegistry->clear();
-
-            if ($this->clearInUse !== null) {
-                ($this->clearInUse)();
-            }
-
+            $this->activeObservations->detachOwn();
+            $this->forgetUnitOfWork();
+            $this->tracing->clearInUse(Container::getInstance(), $this->project);
             $this->shuttingDown = false;
         }
     }
 
     private function markInUse(): void
     {
-        if ($this->markInUse !== null) {
-            ($this->markInUse)();
+        $this->tracing->markInUse(Container::getInstance(), $this->project);
+    }
+
+    /**
+     * The fake of the named Langfuse project - this fake for its own project,
+     * otherwise one created on first use with its own recordings, prompts and
+     * credentials check. Any well-formed name is accepted: the projects need
+     * not be configured.
+     *
+     * @throws InvalidArgumentException for a name a project cannot have
+     */
+    public function project(string $name): self
+    {
+        if ($this->origin !== null) {
+            return $this->origin->project($name);
         }
+
+        if ($name === $this->project) {
+            return $this;
+        }
+
+        if (preg_match(ProjectsConfig::NAME_PATTERN, $name) !== 1) {
+            throw new InvalidArgumentException(sprintf('"%s" is not a valid Langfuse project name.', $name));
+        }
+
+        return $this->projects[$name] ??= $this->fakeOf($name);
+    }
+
+    /**
+     * The prompt this fake last resolved, which the integrations link to the
+     * next generation they record for its project.
+     *
+     * @internal for the integrations, through LangfuseProjects
+     */
+    public function pendingPrompts(): CurrentPromptRegistry
+    {
+        return $this->promptRegistry;
+    }
+
+    private function fakeOf(string $project): self
+    {
+        $fake = new self(
+            config: $this->config,
+            contextResolver: $this->contextResolver,
+            mask: $this->mask,
+            project: $project,
+            application: $this->application,
+            registry: $this->registry,
+            scopes: $this->scopes,
+        );
+        $fake->origin = $this;
+
+        return $fake;
     }
 
     public function isEnabled(): bool
     {
         return true;
+    }
+
+    /**
+     * True, like a real client with valid keys, until failAuthCheck().
+     */
+    public function authCheck(): bool
+    {
+        return $this->authCheckPasses;
+    }
+
+    /**
+     * Makes authCheck() return false, like a real client whose keys Langfuse rejects.
+     */
+    public function failAuthCheck(): self
+    {
+        $this->authCheckPasses = false;
+
+        return $this;
     }
 
     public function prompt(

@@ -32,7 +32,7 @@ it('releases a rate-limited span batch on a database queue for at most five minu
     Log::spy();
     Http::fake([QUEUED_OTEL_URL => Http::response('Too Many Requests', 429, ['Retry-After' => '86400'])]);
 
-    Queue::connection('database')->push(new SendOtelBatchJob(QUEUED_OTEL_JSON, 1));
+    Queue::connection('database')->push(new SendOtelBatchJob(QUEUED_OTEL_JSON, 1, 'default'));
     app('queue.worker')->runNextJob('database', 'default', new WorkerOptions());
 
     $row = DB::table('jobs')->sole();
@@ -45,7 +45,7 @@ it('reports a span batch a sync queue cannot retry instead of throwing', functio
     Log::spy();
     Http::fake([QUEUED_OTEL_URL => Http::response('Too Many Requests', 429, $headers)]);
 
-    Bus::dispatch((new SendOtelBatchJob(QUEUED_OTEL_JSON, 4))->onConnection('inline'));
+    Bus::dispatch((new SendOtelBatchJob(QUEUED_OTEL_JSON, 4, 'default'))->onConnection('inline'));
 
     Log::shouldHaveReceived('warning')
         ->with('Langfuse batch dropped: a sync queue cannot retry', ['status' => 429, 'spans' => 4])

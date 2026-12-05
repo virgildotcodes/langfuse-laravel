@@ -10,9 +10,12 @@ use OpenTelemetry\SDK\Trace\SpanProcessorInterface;
 use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
 use VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\TraceContextResolverInterface;
+use VirgilDotCodes\Langfuse\Objects\OpenObservationRegistry;
+use VirgilDotCodes\Langfuse\Projects\LangfuseProjects;
 use VirgilDotCodes\Langfuse\Prompt\CurrentPromptRegistry;
 use VirgilDotCodes\Langfuse\Testing\LangfuseFake;
 use VirgilDotCodes\Langfuse\Tracing\LangfuseTracing;
+use VirgilDotCodes\Langfuse\Tracing\ScopeStack;
 
 /**
  * @method static \VirgilDotCodes\Langfuse\Objects\LangfuseTrace trace(\VirgilDotCodes\Langfuse\Dto\TraceBody $body)
@@ -43,9 +46,14 @@ use VirgilDotCodes\Langfuse\Tracing\LangfuseTracing;
  * @method static void flush()
  * @method static void shutdown(bool $failed = false)
  * @method static bool isEnabled()
+ * @method static bool authCheck()
  * @method static \VirgilDotCodes\Langfuse\Contracts\PromptInterface prompt(string $name, ?int $version = null, ?string $label = null, string|array<int, array<string, mixed>>|null $fallback = null)
  * @method static \VirgilDotCodes\Langfuse\Contracts\PromptInterface|null createPrompt(\VirgilDotCodes\Langfuse\Dto\CreatePromptBody $body)
  * @method static \VirgilDotCodes\Langfuse\Dto\PromptListResponse|null listPrompts(?string $name = null, ?string $label = null, ?int $page = null, ?int $limit = null)
+ *
+ * Calls that name no project go to the project in use - inside
+ * `Langfuse::project('b')->observe()`, project `b` - and to the default
+ * project elsewhere; while faked, to that project's fake.
  *
  * @see \VirgilDotCodes\Langfuse\LangfuseClient
  */
@@ -55,10 +63,13 @@ class LangfuseFacade extends Facade
      * Swaps the client for a fake that records instead of sending. The fake
      * traces through its own in-memory setup; the application's mask still
      * applies to what it exports. As the real client does, the fake marks the
-     * application as using Langfuse - when it is installed and whenever it
-     * traces or scores - and its shutdown clears the mark, so the end of a
-     * request or job attempt shuts the fake down only when that unit of work
-     * used it.
+     * application as using Langfuse - when it is installed and whenever it or
+     * one of its handles traces or scores - and its shutdown clears the mark,
+     * so the end of a request or job attempt ends the fake's work only when
+     * that unit of work used it. It shares the unit of work's open
+     * observations and active contexts with the real clients, each still
+     * seeing only its own. While faked, project() gives each project a fake
+     * of its own.
      */
     public static function fake(): LangfuseFake
     {
@@ -70,14 +81,29 @@ class LangfuseFacade extends Facade
             app(LangfuseConfig::class),
             app(TraceContextResolverInterface::class),
             mask: static fn(): ?callable => $tracing->currentMask(),
-            markInUse: static fn() => $tracing->markInUse($app),
-            clearInUse: static fn() => $tracing->clearInUse($app),
+            application: $tracing,
+            registry: app(OpenObservationRegistry::class),
+            scopes: app(ScopeStack::class),
         );
 
         static::swap($fake);
+        $app->instance(LangfuseProjects::class, new LangfuseProjects($app, $fake));
         $tracing->markInUse($app);
 
         return $fake;
+    }
+
+    /**
+     * The client of a Langfuse project: `default` is the client every other
+     * facade call uses; another is one configured under `projects`, sending
+     * with that project's keys to its base URL. While faked, the fake of that
+     * project.
+     *
+     * @throws \InvalidArgumentException for a project that is not configured
+     */
+    public static function project(string $name): LangfuseClientInterface
+    {
+        return app(LangfuseProjects::class)->project($name);
     }
 
     /**
@@ -111,6 +137,18 @@ class LangfuseFacade extends Facade
     public static function mask(?callable $mask): void
     {
         self::tracing()->mask($mask);
+    }
+
+    /**
+     * Forwards a call that names no project to the client of the project in
+     * use.
+     *
+     * @param string $method
+     * @param array<int|string, mixed> $args
+     */
+    public static function __callStatic($method, $args): mixed
+    {
+        return app(LangfuseProjects::class)->current()->{$method}(...$args);
     }
 
     private static function tracing(): LangfuseTracing

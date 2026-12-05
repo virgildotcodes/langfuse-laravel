@@ -352,7 +352,7 @@ it('ends and exports the other open observations when one cannot say whether it 
         }
     });
 
-    $langfuse->shutdown();
+    $this->app->terminate();
 
     expect($root->hasEnded())->toBeTrue()
         ->and($child->hasEnded())->toBeTrue()

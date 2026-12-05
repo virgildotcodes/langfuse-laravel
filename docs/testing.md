@@ -98,9 +98,10 @@ you handed over.
 ### Testing the shutdown path
 
 `Langfuse::shutdown()` on the fake behaves like the real client: it ends every
-observation that is still open (as `ERROR` with `shutdown(failed: true)`, `WARNING`
-otherwise), flushes, restores the context active observations replaced, and resets
-the current trace and the pending prompt. The fake keeps what it recorded, so assertions still see it. The
+observation the fake opened that is still open (as `ERROR` with `shutdown(failed: true)`,
+`WARNING` otherwise), flushes, restores the context its active observations replaced,
+and resets the current trace and the pending prompt. A real client's observations,
+and another project's fake's, are left to their own shutdown or the end of the request. The fake keeps what it recorded, so assertions still see it. The
 application terminate hook and the end of every queue job attempt that used
 the fake call it for you, so a job run by a worker in your test is ended the same way.
 
@@ -111,6 +112,32 @@ $trace->span(new SpanBody(name: 'work'));
 Langfuse::shutdown();
 
 $fake->assertTraceEnded('job')->assertSpanEnded('work');
+```
+
+## Several projects
+
+While Langfuse is faked, every [project](tracing.md#several-projects) has a fake of its own, with its own recordings, prompts, read responses and credentials check. `Langfuse::project('team-eu')` returns it, and so does `$fake->project('team-eu')`; `Langfuse::fake()` itself is the default project's. Any well-formed name works, configured or not, so tests need no `projects` config; a name a project cannot have throws an `InvalidArgumentException`. Unqualified facade calls go to the fake of the [project in use](tracing.md#the-project-in-use), as they would to the real client:
+
+```php
+$fake = Langfuse::fake();
+
+Langfuse::project('team-eu')->observe('answer', fn() => $agent->run('Hi'));
+
+$fake->project('team-eu')->assertTraceCreated('answer');
+$fake->assertNothingSent(); // the default project's fake recorded nothing
+```
+
+Each fake's assertions see only its own project. The fakes share the request's open observations with the real clients, so the end of a request or job attempt ends what any of them left open, and each still sees only its own: a fake installed while a real observation is active never nests its work under it. What a fake recorded survives the end of the unit of work and its own `shutdown()`.
+
+## Checking credentials
+
+The fake's `authCheck()` returns `true`, like a real client with valid keys. `failAuthCheck()` makes it return `false`, per project:
+
+```php
+Langfuse::fake()->project('team-eu')->failAuthCheck();
+
+Langfuse::authCheck();                      // true
+Langfuse::project('team-eu')->authCheck(); // false
 ```
 
 ## Pre-configured prompts

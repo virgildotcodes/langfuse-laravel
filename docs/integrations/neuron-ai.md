@@ -72,7 +72,17 @@ A trace it adopted - from `LangfuseMiddleware` or from your own `setCurrentTrace
 
 ## Request grouping
 
-If you use `LangfuseMiddleware`, Neuron AI observations nest under the request trace automatically. In a queued job, anything still open is ended and flushed after the attempt; in a long-running CLI command, call `Langfuse::shutdown()` at the end of each unit of work. The listener resolves the Langfuse client and the managed-prompt registry of the current request or job for every event, so an agent that outlives one unit of work reports to the next.
+If you use `LangfuseMiddleware`, Neuron AI observations nest under the request trace automatically. In a queued job, anything still open is ended and flushed after the attempt; in a long-running CLI command, call `Langfuse::shutdown()` at the end of each unit of work. The listener resolves the Langfuse client and the managed-prompt registry of the current request or job when each run starts, so an agent that outlives one unit of work reports to the next.
+
+## Several projects
+
+A run records into the [project in use](../tracing.md#the-project-in-use) when it starts - the default project, or the project whose `observe()` it runs in - and keeps that project until it ends. A run nested in another of the same project shares its caller's trace, as before; runs started in different projects each keep their own trace, however they overlap. To record a run into another project, start it inside that project's work:
+
+```php
+$answer = Langfuse::project('team-eu')->observe('research', fn() => $agent->chat(new UserMessage($question)));
+```
+
+A `LangfuseClientInterface` the container injects into your own classes is the default project's client: use `Langfuse::project('team-eu')`, or work inside that project's `observe()`, to reach another.
 
 ---
 

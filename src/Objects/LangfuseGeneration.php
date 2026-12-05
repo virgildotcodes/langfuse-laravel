@@ -59,10 +59,10 @@ class LangfuseGeneration implements EndsOnShutdownInterface
         $this->attributes = new ObservationAttributes();
 
         // Opened through a handle kept past a manual shutdown, it is still work the unit's end must end.
-        $tracing->markInUse(Container::getInstance());
+        $tracing->markInUse(Container::getInstance(), $trace->project());
 
         $this->span = ObservationSpan::child(
-            $tracing->tracer(),
+            $tracing->tracer($trace->project()),
             $parent,
             $this->body->name ?? 'generation',
             $this->attributes->forObservation($this->body, $trace->getBody(), $trace->getRootObservationId()),
@@ -111,6 +111,7 @@ class LangfuseGeneration implements EndsOnShutdownInterface
         // as the trace's own spans do.
         return PropagatedAttributes::add(
             $this->span->storeInContext($context),
+            $this->trace->project(),
             (new TraceAttributes())->forExperimentRun($this->trace->getBody(), $this->trace->getRootObservationId()),
         );
     }
@@ -168,7 +169,7 @@ class LangfuseGeneration implements EndsOnShutdownInterface
     public function score(ScoreBody $score): void
     {
         // Scoring after a manual shutdown is still work the unit's end flushes.
-        $this->tracing->markInUse(Container::getInstance());
+        $this->tracing->markInUse(Container::getInstance(), $this->trace->project());
         $target = $this->span->hasOwnSpan()
             ? $score->withObservation($this->getTraceId(), $this->getId())
             : $score->withTraceId($this->getTraceId());

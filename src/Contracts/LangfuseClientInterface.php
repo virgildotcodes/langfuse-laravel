@@ -157,18 +157,34 @@ interface LangfuseClientInterface
 
     public function getExperiment(string $experimentId, string $fromStartTime, ?string $toStartTime = null): ?ExperimentResponse;
 
+    /**
+     * Exports the client's project's spans that have ended so far and sends
+     * its buffered scores, leaving other projects' buffered.
+     */
     public function flush(): void;
 
     /**
-     * Ends every observation that is still open - as an ERROR when $failed -
-     * flushes, restores the context active observations replaced, and resets
-     * the current trace and pending prompt for the next unit of work. The terminate hook and the end of every queue job attempt
-     * call it; call it yourself at the end of each unit of work of a
-     * long-running CLI command.
+     * Ends the observations this client opened that are still open - as an
+     * ERROR when $failed - flushes its project, detaches the contexts its own
+     * active observations made current, and resets its current trace and
+     * pending prompt for the next unit of work. Other clients' work - other
+     * projects', a fake's or a real client's - is left as it is. The end of
+     * each request and queue job attempt ends every project's open work once
+     * without it; a long-running CLI command calls it at the end of each unit
+     * of work, on the client of each project it used.
      */
     public function shutdown(bool $failed = false): void;
 
     public function isEnabled(): bool;
+
+    /**
+     * Asks Langfuse whether the keys are valid: true only when they name a
+     * project. Every call sends one request, so use it to diagnose a setup
+     * rather than on every request. Never throws: a rejection, an unexpected
+     * answer or a network failure returns false and logs one warning. False
+     * without a request when Langfuse is disabled or a key is missing.
+     */
+    public function authCheck(): bool;
 
     /**
      * @param string|array<int, array<string, mixed>>|null $fallback

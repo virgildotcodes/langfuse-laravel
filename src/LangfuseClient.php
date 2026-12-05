@@ -8,18 +8,22 @@ use Closure;
 use Illuminate\Container\Container;
 use Illuminate\Support\Facades\Log;
 use Throwable;
+use VirgilDotCodes\Langfuse\Api\ProjectApiClient;
 use VirgilDotCodes\Langfuse\Config\LangfuseConfig;
+use VirgilDotCodes\Langfuse\Config\ProjectsConfig;
 use VirgilDotCodes\Langfuse\Contracts\DatasetApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\DatasetItemApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\ExperimentApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\MetricsApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\ObservationApiClientInterface;
+use VirgilDotCodes\Langfuse\Contracts\ProjectApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\PromptApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\PromptInterface;
 use VirgilDotCodes\Langfuse\Contracts\ScoreApiClientInterface;
 use VirgilDotCodes\Langfuse\Contracts\ScoreBatcherInterface;
 use VirgilDotCodes\Langfuse\Contracts\TraceContextResolverInterface;
+use VirgilDotCodes\Langfuse\Contracts\UnitOfWorkClientInterface;
 use VirgilDotCodes\Langfuse\Dto\CreateDatasetBody;
 use VirgilDotCodes\Langfuse\Dto\CreateDatasetItemBody;
 use VirgilDotCodes\Langfuse\Dto\CreatePromptBody;
@@ -46,6 +50,7 @@ use VirgilDotCodes\Langfuse\Dto\ScoreQuery;
 use VirgilDotCodes\Langfuse\Dto\ScoreResponse;
 use VirgilDotCodes\Langfuse\Dto\TraceBody;
 use VirgilDotCodes\Langfuse\Enums\ObservationType;
+use VirgilDotCodes\Langfuse\Objects\CurrentTrace;
 use VirgilDotCodes\Langfuse\Objects\LangfuseGeneration;
 use VirgilDotCodes\Langfuse\Objects\LangfuseSpan;
 use VirgilDotCodes\Langfuse\Objects\LangfuseTrace;
@@ -56,17 +61,23 @@ use VirgilDotCodes\Langfuse\Prompt\PromptManager;
 use VirgilDotCodes\Langfuse\Tracing\ActiveObservations;
 use VirgilDotCodes\Langfuse\Tracing\LangfuseTracing;
 use VirgilDotCodes\Langfuse\Tracing\NullTraceContextResolver;
+use VirgilDotCodes\Langfuse\Tracing\ScopeStack;
 
 /**
  * @SuppressWarnings("PHPMD.ExcessiveParameterList")
  */
-class LangfuseClient implements LangfuseClientInterface
+class LangfuseClient implements LangfuseClientInterface, UnitOfWorkClientInterface
 {
     private LangfuseTrace $currentTrace;
 
     private bool $shuttingDown = false;
 
     private readonly ActiveObservations $activeObservations;
+
+    private readonly ProjectApiClientInterface $projectApiClient;
+
+    /** The client's view of the unit of work's open observations. */
+    private readonly OpenObservationRegistry $registry;
 
     public function __construct(
         private readonly ScoreBatcherInterface $batcher,
@@ -80,21 +91,23 @@ class LangfuseClient implements LangfuseClientInterface
         private readonly DatasetApiClientInterface $datasetApiClient,
         private readonly DatasetItemApiClientInterface $datasetItemApiClient,
         private readonly ExperimentApiClientInterface $experimentApiClient,
-        private readonly OpenObservationRegistry $registry = new OpenObservationRegistry(),
+        OpenObservationRegistry $registry = new OpenObservationRegistry(),
         private readonly CurrentPromptRegistry $promptRegistry = new CurrentPromptRegistry(),
         private readonly TraceContextResolverInterface $contextResolver = new NullTraceContextResolver(),
+        ?ProjectApiClientInterface $projectApiClient = null,
+        private readonly string $project = ProjectsConfig::DEFAULT,
+        ScopeStack $scopes = new ScopeStack(),
     ) {
+        $this->registry = $registry->ownedBy();
+        $this->projectApiClient = $projectApiClient ?? new ProjectApiClient($this->config);
         $this->currentTrace = new NullLangfuseTrace();
-        $this->activeObservations = new ActiveObservations(
-            $this->registry,
-            fn(string $name): LangfuseTrace => $this->trace(new TraceBody(name: $name)),
-            $this->tracing,
-        );
+        $startTrace = fn(string $name): LangfuseTrace => $this->trace(new TraceBody(name: $name));
+        $this->activeObservations = new ActiveObservations($this->registry, $startTrace, $this->tracing, $this->project, $scopes);
     }
 
     public function trace(TraceBody $body): LangfuseTrace
     {
-        $this->tracing->markInUse(Container::getInstance());
+        $this->tracing->markInUse(Container::getInstance(), $this->project);
 
         return new LangfuseTrace(
             body: $this->applyTraceContext(
@@ -103,6 +116,7 @@ class LangfuseClient implements LangfuseClientInterface
             tracing: $this->tracing,
             batcher: $this->batcher,
             registry: $this->registry,
+            project: $this->project,
         );
     }
 
@@ -151,9 +165,12 @@ class LangfuseClient implements LangfuseClientInterface
         return $this->currentTrace;
     }
 
+    /**
+     * @throws \InvalidArgumentException for a trace of another project; the reset to a NullLangfuseTrace is always allowed
+     */
     public function setCurrentTrace(LangfuseTrace $trace): void
     {
-        $this->currentTrace = $trace;
+        $this->currentTrace = CurrentTrace::accepted($this->project, $trace);
     }
 
     public function observe(string $name, callable $fn, ObservationType $asType = ObservationType::Span): mixed
@@ -193,7 +210,7 @@ class LangfuseClient implements LangfuseClientInterface
 
     public function score(ScoreBody $body): void
     {
-        $this->tracing->markInUse(Container::getInstance());
+        $this->tracing->markInUse(Container::getInstance(), $this->project);
 
         $this->batcher->enqueueScore($body->withEnvironment($this->config->environment));
     }
@@ -283,20 +300,28 @@ class LangfuseClient implements LangfuseClientInterface
     }
 
     /**
-     * Exports the spans that have ended so far and sends the buffered scores.
+     * Exports the client's project's spans that have ended so far and sends
+     * its buffered scores. Other projects' are left buffered.
      */
     public function flush(): void
     {
-        $this->tracing->forceFlush();
+        $this->tracing->forceFlush($this->project);
+        $this->batcher->flush();
+    }
+
+    public function flushScores(): void
+    {
         $this->batcher->flush();
     }
 
     /**
-     * Ends every open observation - as an ERROR when the unit of work failed -
-     * flushes spans and scores, and restores the context that was current
-     * before any active observation started. One step failing does not stop
-     * the next, and a shutdown started from inside one (an export job run
-     * inline, say) returns at once.
+     * Ends every observation the client opened that is still open - as an
+     * ERROR when the unit of work failed - flushes its project's spans and
+     * scores, and detaches the contexts its active observations made current.
+     * Other clients' work - other projects', a fake's - and the contexts they
+     * made current are left as they are. One step failing does not stop the
+     * next, and a shutdown started from inside one (an export job run inline,
+     * say) returns at once.
      */
     public function shutdown(bool $failed = false): void
     {
@@ -308,43 +333,46 @@ class LangfuseClient implements LangfuseClientInterface
 
         try {
             $this->registry->endAll($failed);
-            $this->attempt('spans', fn(): bool => $this->tracing->forceFlush());
-            $this->attempt('scores', fn() => $this->batcher->flush());
+            $this->attempt('spans', fn(): bool => $this->tracing->forceFlush($this->project));
+            $this->attempt('scores', $this->flushScores(...));
         } finally {
-            $this->restoreContext();
+            $this->attempt('context', $this->activeObservations->detachOwn(...), 'restore');
 
-            // The unit of work is over: drop the references so a long-running process
-            // that shuts down repeatedly does not accumulate them, and so the next
-            // unit of work starts without the ended trace or an unconsumed prompt.
-            $this->registry->reset();
-            $this->currentTrace = new NullLangfuseTrace();
-            $this->promptRegistry->clear();
-            $this->tracing->clearInUse(Container::getInstance());
+            $this->forgetUnitOfWork();
+            $this->tracing->clearInUse(Container::getInstance(), $this->project);
             $this->shuttingDown = false;
         }
     }
 
-    private function restoreContext(): void
+    /**
+     * Drops the references so a long-running process that shuts down
+     * repeatedly does not accumulate them, and so the next unit of work
+     * starts without the ended trace or an unconsumed prompt.
+     */
+    public function forgetUnitOfWork(): void
     {
-        try {
-            $this->activeObservations->detachAll();
-        } catch (Throwable $throwable) {
-            Log::warning('Langfuse shutdown could not restore the context', ['message' => $throwable->getMessage()]);
-        }
+        $this->registry->reset();
+        $this->currentTrace = new NullLangfuseTrace();
+        $this->promptRegistry->clear();
     }
 
-    private function attempt(string $what, Closure $flush): void
+    private function attempt(string $what, Closure $step, string $verb = 'flush'): void
     {
         try {
-            $flush();
+            $step();
         } catch (Throwable $throwable) {
-            Log::warning("Langfuse shutdown could not flush the {$what}", ['message' => $throwable->getMessage()]);
+            Log::warning("Langfuse shutdown could not {$verb} the {$what}", ['message' => $throwable->getMessage()]);
         }
     }
 
     public function isEnabled(): bool
     {
         return $this->config->enabled;
+    }
+
+    public function authCheck(): bool
+    {
+        return $this->projectApiClient->authCheck($this->project);
     }
 
     public function prompt(

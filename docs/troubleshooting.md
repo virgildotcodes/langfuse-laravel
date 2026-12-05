@@ -10,6 +10,42 @@ The package writes observations to the OTLP endpoint
 `POST /api/public/otel/v1/traces` and, since 0.5.0, scores to
 `POST /api/public/scores`. It no longer uses the deprecated ingestion endpoint.
 
+### Check your keys first
+
+`Langfuse::authCheck()` asks Langfuse (`GET /api/public/projects`) whether the
+configured keys belong to a project. Run it from `php artisan tinker`:
+
+```php
+VirgilDotCodes\Langfuse\LangfuseFacade::authCheck(); // true: the keys and LANGFUSE_BASE_URL are right
+```
+
+It never throws. `false` without a request means Langfuse is disabled
+(`LANGFUSE_ENABLED=false`). Otherwise it logs one warning saying why, never the
+keys:
+
+```
+[2026-12-04] local.WARNING: Langfuse auth check failed {"project":"default","status":401}
+```
+
+- `"status":401` or `403` - the keys are wrong, or belong to another region or
+  instance than `LANGFUSE_BASE_URL`.
+- `"status":3xx` or `404` - `LANGFUSE_BASE_URL` does not point at Langfuse; redirects
+  are not followed.
+- `"failure":"missing_credentials"` - `LANGFUSE_PUBLIC_KEY` or `LANGFUSE_SECRET_KEY`
+  is empty (often a cached config: run `php artisan config:clear`).
+- `"failure":"connection"` or `"timeout"` - Langfuse could not be reached within
+  `LANGFUSE_REQUEST_TIMEOUT`.
+- `"failure":"invalid_response"` - something answered 2xx but did not name a
+  project, such as a proxy or a login page.
+- `"failure":"error"` - anything else kept the request from an answer.
+
+With [several projects](configuration.md#several-projects), check each one with
+`Langfuse::project('team-eu')->authCheck()`; the warning's `project` names the one
+that failed.
+
+Every call sends one request, uncached, so use it to diagnose a setup or in a
+deploy check, not on every request. `OTEL_SDK_DISABLED` does not affect it.
+
 ### Nothing appears in Langfuse
 
 **In v4 an observation is only sent when it ends.** Nothing is queued while the
@@ -20,8 +56,9 @@ work is in flight, and an observation that never ends is never exported.
   and Octane requests are covered without extra code; queue jobs are covered
   the same way after every attempt.
 - In a long-running command, call `Langfuse::shutdown()` at the end of each
-  unit of work: it ends every open observation, flushes, and resets the current
-  trace.
+  unit of work: it ends the open observations of the project in use, flushes that
+  project, and resets its current trace. With several projects, call it on each
+  project the command used.
 - An observation ended by the shutdown hook - the trace's root included - is marked
   `WARNING` with the status message `ended by shutdown` (`ERROR` with
   `ended by shutdown after a failure` after a failed job attempt). Seeing those in
@@ -153,7 +190,7 @@ php artisan tinker
 ```php
 use VirgilDotCodes\Langfuse\LangfuseFacade as Langfuse;
 
-// Ends everything still open, then flushes
+// Ends what the project in use left open, then flushes that project
 Langfuse::shutdown();
 ```
 

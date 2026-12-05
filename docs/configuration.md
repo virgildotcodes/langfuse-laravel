@@ -93,6 +93,31 @@ Settings of the OpenTelemetry tracing engine sit in a nested `tracing` array of 
 
 A config file published before this array existed keeps working: a missing `tracing` key, or a missing key inside it, falls back to the default.
 
+## Several projects
+
+The top-level `public_key`, `secret_key` and `base_url` are the `default` project. Further Langfuse projects go in the `projects` array of `config/langfuse.php`, keyed by name:
+
+```php
+'projects' => [
+    'team-eu' => [
+        'public_key' => env('LANGFUSE_TEAM_EU_PUBLIC_KEY', ''),
+        'secret_key' => env('LANGFUSE_TEAM_EU_SECRET_KEY', ''),
+        'base_url' => env('LANGFUSE_TEAM_EU_BASE_URL', 'https://cloud.langfuse.com'),
+    ],
+],
+```
+
+- A name may contain letters, digits, hyphens and underscores, and is used exactly as written (`0` and `01` are different projects). `default` is reserved.
+- Each entry needs all three keys. `base_url` is required and never taken from the top level; surrounding whitespace and a trailing slash are removed. The keys may be empty, as at the top level, so an environment without them still boots; such a project fails `authCheck()`, and Langfuse rejects what it sends with a `401`, which is logged.
+- The package reads no environment variables for a named project itself: the entry's `env()` calls do. `LANGFUSE_<NAME>_PUBLIC_KEY`, `LANGFUSE_<NAME>_SECRET_KEY` and `LANGFUSE_<NAME>_BASE_URL`, with the name upper-cased and hyphens turned into underscores, is the convention the published config's example follows.
+- Each project has its own keys and base URL only. Every other setting applies to all projects: `enabled`, `queue`, `flush_at`, `request_timeout`, `prompt_cache_ttl`, `environment`, `release`, `service_name`, `compression`, `user_tracing`, `session_tracing`, `queue_max_payload_bytes`, `tracing.*`, the integration switches and `Langfuse::mask()`.
+
+A malformed entry throws an `InvalidArgumentException` when the config is loaded. A config file without a `projects` key has only the `default` project, and behaves as it did before 0.7.
+
+The name is the project's identity inside the application: queued jobs carry it, never the keys, and the worker looks the keys up in its own config when it runs the job. See [Upgrading to 0.7](upgrade-to-0.7.md#2-queued-jobs-and-rollout) before pointing an existing name at a different Langfuse project.
+
+Calls that name no project go to the default project, or to the project whose work they run in; `Langfuse::project('team-eu')` selects one explicitly. See [Several projects](tracing.md#several-projects) for how traces, spans and scores are routed, and check each project's keys with `Langfuse::project('team-eu')->authCheck()`.
+
 ## Disabling tracing
 
 Set `LANGFUSE_ENABLED=false`. Nothing is built: the package traces through OpenTelemetry's no-op tracer, so handles still work but record nothing, scores are dropped, and `Langfuse::spanProcessor()` returns OpenTelemetry's no-op processor, so a provider of your own that includes it keeps working. No code changes needed. Useful for local dev or test environments.

@@ -13,11 +13,14 @@ use OpenTelemetry\Context\ContextInterface;
 use OpenTelemetry\SDK\Trace\ReadableSpanInterface;
 use Symfony\Component\HttpFoundation\Response;
 use Throwable;
+use VirgilDotCodes\Langfuse\Config\ProjectsConfig;
 use VirgilDotCodes\Langfuse\Contracts\LangfuseClientInterface;
 use VirgilDotCodes\Langfuse\Dto\TraceBody;
 use VirgilDotCodes\Langfuse\Enums\ObservationLevel;
 use VirgilDotCodes\Langfuse\Objects\LangfuseTrace;
+use VirgilDotCodes\Langfuse\Projects\LangfuseProjects;
 use VirgilDotCodes\Langfuse\Tracing\LangfuseTracing;
+use VirgilDotCodes\Langfuse\Tracing\ProjectFrame;
 use VirgilDotCodes\Langfuse\Tracing\ScopeStack;
 use VirgilDotCodes\Langfuse\Tracing\TraceUserId;
 use VirgilDotCodes\Langfuse\Tracing\W3cTraceContext;
@@ -35,54 +38,76 @@ use VirgilDotCodes\Langfuse\Tracing\W3cTraceContext;
  * LangfuseTracing::activates()), so the APM's spans keep their own parent;
  * what is sent on still claims the trace for the root. The context is
  * restored once the request is handled, whatever happens.
+ *
+ * The request is traced into the Langfuse project in use where the middleware
+ * is entered - the default project, unless it runs inside another project's
+ * observation - and the route runs in that project's frame. What the caller
+ * sends never chooses the project. While the default project is the only one,
+ * a caller's baggage claim on the trace keeps the root from being the
+ * application's; with several, it does not, and only a root that is sent
+ * claims the trace for the jobs and requests the route sends on (see
+ * TraceClaim).
  */
 class LangfuseMiddleware
 {
+    /**
+     * @param ScopeStack $scopes the unit of work's stack, shared with the clients' active observations
+     */
     public function __construct(
-        private readonly LangfuseClientInterface $langfuse,
+        private readonly LangfuseProjects $projects,
         private readonly LangfuseTracing $tracing,
+        private readonly ScopeStack $scopes,
     ) {}
 
     public function handle(Request $request, Closure $next): Response
     {
-        if (! $this->langfuse->isEnabled()) {
+        $langfuse = $this->projects->current();
+
+        if (! $langfuse->isEnabled()) {
             return $next($request);
         }
 
-        $scopes = new ScopeStack();
+        $attached = [];
 
         try {
-            $scopes->attach($this->incomingContext($request));
+            $attached[] = $this->scopes->attach($this->incomingContext($request), $this);
 
-            $trace = $this->startTrace($request);
-            $scopes->attach($this->claimedBy($trace));
+            $trace = $this->startTrace($langfuse, $request);
+            $attached[] = $this->scopes->attach($this->claimedBy($trace), $this);
 
             return $this->handleWithin($trace, $request, $next);
         } finally {
-            $scopes->detachAll();
+            // Only what the middleware attached: an observation active around it stays active.
+            foreach (array_reverse($attached) as $id) {
+                $this->scopes->detach($id);
+            }
         }
     }
 
     /**
      * The context the request is handled under: the current one when it holds
-     * the application's own server span, otherwise the one the caller sent.
+     * the application's own server span, otherwise the one the caller sent -
+     * either way in the frame of the project in use where the middleware was
+     * entered, the default project's when no frame is set, so the route never
+     * runs unframed.
      */
     private function incomingContext(Request $request): ContextInterface
     {
         $current = Context::getCurrent();
         $span = Span::fromContext($current);
+        $frame = ProjectFrame::from($current) ?? ProjectsConfig::DEFAULT;
 
         // Only a server span the application's instrumentation recorded for this request outranks the headers.
         if ($span instanceof ReadableSpanInterface && $span->getKind() === SpanKind::KIND_SERVER) {
-            return $current;
+            return ProjectFrame::with($current, $frame);
         }
 
-        return W3cTraceContext::extract($request->headers->all());
+        return ProjectFrame::with(W3cTraceContext::extract($request->headers->all()), $frame);
     }
 
-    private function startTrace(Request $request): LangfuseTrace
+    private function startTrace(LangfuseClientInterface $langfuse, Request $request): LangfuseTrace
     {
-        $trace = $this->langfuse->trace(new TraceBody(
+        $trace = $langfuse->trace(new TraceBody(
             name: $request->route()?->getName() ?? $request->method() . ' ' . $request->path(),
             userId: TraceUserId::from($request->user()),
             metadata: [
@@ -92,7 +117,7 @@ class LangfuseMiddleware
             ],
         ));
 
-        $this->langfuse->setCurrentTrace($trace);
+        $langfuse->setCurrentTrace($trace);
 
         return $trace;
     }
@@ -106,7 +131,7 @@ class LangfuseMiddleware
     private function claimedBy(LangfuseTrace $trace): ContextInterface
     {
         $current = Context::getCurrent();
-        $claimed = $this->tracing->claimed($trace->storeInContext($current));
+        $claimed = $this->tracing->claimed($trace->storeInContext($current), $trace->project());
 
         return $this->tracing->activates(Span::fromContext($claimed), $current)
             ? $claimed

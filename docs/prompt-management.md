@@ -31,6 +31,10 @@ $messages = $prompt->compile(['name' => 'World']);
 
 Prompts are cached in-memory with a configurable TTL (`LANGFUSE_PROMPT_CACHE_TTL`). When the cache expires, the SDK revalidates from the API. If the API is unavailable, the stale cached version is returned.
 
+## Several projects
+
+Each [project](configuration.md#several-projects) has its own prompts. `Langfuse::project('team-eu')->prompt('movie-critic')` fetches `team-eu`'s prompt with its keys, and an unqualified `Langfuse::prompt()` fetches from the [project in use](tracing.md#the-project-in-use). Every project shares one in-memory cache and its TTL, with a named project's entries under keys of its own, so two projects' prompts of the same name never mix. `createPrompt()` and `listPrompts()` work per project the same way.
+
 ## Prompt metadata
 
 ```php
@@ -72,7 +76,7 @@ $prompt = Langfuse::createPrompt(new CreatePromptBody(
 
 When a prompt is resolved through `Langfuse::prompt()`, it is registered in a request-scoped `CurrentPromptRegistry`. The Laravel AI, Prism and Neuron AI auto-instrumentation consume it when they record their next generation, setting `promptName` and `promptVersion` on that generation. In the Langfuse UI this links the generation to the exact prompt version that produced it, enabling per-version metrics (cost, latency, evaluation scores).
 
-This is automatic: resolve the prompt via `Langfuse::prompt()`, run your agent or LLM call, and the generation is linked. Each resolved prompt links to at most one generation. Fallback prompts are never linked, since they do not exist as versions in Langfuse. With Laravel AI, the prompt is captured when the agent starts, so prompts resolved by tools or nested agents during the run link to their own generations rather than replacing the outer agent's prompt.
+This is automatic: resolve the prompt via `Langfuse::prompt()`, run your agent or LLM call, and the generation is linked. Each project keeps its own pending prompt: a prompt resolved through `team-eu`'s client links to the next generation an integration records into `team-eu`, and a generation recorded into another project in between neither takes it nor clears it. Each resolved prompt links to at most one generation. Fallback prompts are never linked, since they do not exist as versions in Langfuse. With Laravel AI, the prompt is captured when the agent starts, so prompts resolved by tools or nested agents during the run link to their own generations rather than replacing the outer agent's prompt.
 
 For manual tracing, link the prompt on the `GenerationBody` yourself:
 

@@ -42,6 +42,43 @@ final class OtlpWire
     }
 
     /**
+     * The names of the spans posted to each destination - the URL and the
+     * Authorization header together - in the order they were posted, each as
+     * often as it was posted.
+     *
+     * @return array<string, list<string>>
+     */
+    public static function namesByDestination(): array
+    {
+        $names = [];
+
+        foreach (Http::recorded() as [$request]) {
+            /** @var Request $request */
+            if (! str_ends_with($request->url(), self::OTLP_PATH)) {
+                continue;
+            }
+
+            /** @var array<string, mixed> $body */
+            $body = json_decode($request->body(), true, flags: JSON_THROW_ON_ERROR);
+            $destination = self::destination($request->url(), $request->header('Authorization')[0] ?? '');
+
+            foreach (self::spansOf($body) as $span) {
+                $names[$destination][] = $span['name'];
+            }
+        }
+
+        return $names;
+    }
+
+    /**
+     * How namesByDestination() names a destination.
+     */
+    public static function destination(string $url, string $authorization): string
+    {
+        return $url . ' ' . $authorization;
+    }
+
+    /**
      * Every span posted so far, keyed by span id.
      *
      * @return array<string, array<string, mixed>>

@@ -14,6 +14,7 @@ use VirgilDotCodes\Langfuse\Dto\ScoreListResponse;
 use VirgilDotCodes\Langfuse\Dto\ScoreQuery;
 use VirgilDotCodes\Langfuse\Dto\ScoreResponse;
 use VirgilDotCodes\Langfuse\Dto\ScoreWriteResult;
+use VirgilDotCodes\Langfuse\Tracing\ProjectFrame;
 
 /**
  * Owns every score call. Reads use v3; writes POST arrays of encoded scores
@@ -38,13 +39,15 @@ class ScoreApiClient implements ScoreApiClientInterface
      */
     public function send(array $scores): ScoreWriteResult
     {
-        try {
-            return $this->doSend($scores);
-        } catch (\Throwable $throwable) {
-            Log::warning('Langfuse score write error', ['message' => $throwable->getMessage()]);
+        return ProjectFrame::delivering(function () use ($scores): ScoreWriteResult {
+            try {
+                return $this->doSend($scores);
+            } catch (\Throwable $throwable) {
+                Log::warning('Langfuse score write error', ['message' => $throwable->getMessage()]);
 
-            return ScoreWriteResult::transportError($throwable->getMessage());
-        }
+                return ScoreWriteResult::transportError($throwable->getMessage());
+            }
+        });
     }
 
     public function get(string $scoreId): ?ScoreResponse

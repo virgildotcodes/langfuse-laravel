@@ -44,6 +44,7 @@ arch('only api clients use Http facade')
         'VirgilDotCodes\\Langfuse\\Api\DatasetApiClient',
         'VirgilDotCodes\\Langfuse\\Api\DatasetItemApiClient',
         'VirgilDotCodes\\Langfuse\\Api\ExperimentApiClient',
+        'VirgilDotCodes\\Langfuse\\Api\ProjectApiClient',
     ]);
 
 arch('facade extends base facade')
@@ -117,6 +118,10 @@ arch('otel trace api client implements its interface')
 arch('experiment api client implements its interface')
     ->expect('VirgilDotCodes\\Langfuse\\Api\ExperimentApiClient')
     ->toImplement('VirgilDotCodes\\Langfuse\\Contracts\ExperimentApiClientInterface');
+
+arch('project api client implements its interface')
+    ->expect('VirgilDotCodes\\Langfuse\\Api\ProjectApiClient')
+    ->toImplement('VirgilDotCodes\\Langfuse\\Contracts\ProjectApiClientInterface');
 
 arch('observation objects end on shutdown')
     ->expect([

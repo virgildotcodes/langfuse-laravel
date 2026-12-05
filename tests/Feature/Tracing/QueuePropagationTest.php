@@ -473,8 +473,8 @@ it('carries nothing in the package\'s own export jobs', function (object $job) {
 
     expect(queuePropagationStoredPayload())->not->toHaveKey('langfuse');
 })->with([
-    'spans' => fn() => new SendOtelBatchJob('{"resourceSpans":[]}', 0),
-    'scores' => fn() => new SendScoresBatchJob([]),
+    'spans' => fn() => new SendOtelBatchJob('{"resourceSpans":[]}', 0, 'default'),
+    'scores' => fn() => new SendScoresBatchJob([], 'default'),
 ]);
 
 it('runs an export job under no carried context, even one another hook disguised as an application job', function () {
@@ -483,7 +483,7 @@ it('runs an export job under no carried context, even one another hook disguised
         'langfuse' => ['traceparent' => sprintf('00-%s-%s-01', QUEUE_PROPAGATION_KEPT_TRACE_ID, QUEUE_PROPAGATION_UPSTREAM_SPAN_ID)],
     ]);
 
-    Queue::connection('database')->push(new SendOtelBatchJob('{"resourceSpans":[]}', 0));
+    Queue::connection('database')->push(new SendOtelBatchJob('{"resourceSpans":[]}', 0, 'default'));
 
     $payload = queuePropagationStoredPayload();
 
